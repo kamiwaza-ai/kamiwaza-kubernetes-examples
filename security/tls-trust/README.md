@@ -1,5 +1,17 @@
 # Custom TLS trust + BYO ingress cert
 
+> Kamiwaza 1.4: for an external model endpoint whose CA you cannot trust yet
+> during a trial, see [external-model-poc](external-model-poc/README.md).
+>
+> Kamiwaza 1.4 on GreyMatter, or with your own (BYO) edge certificate: the
+> install stops with `ENG-14728 preflight: ...` until you publish the edge CA.
+> See [edge-anchor](edge-anchor/README.md).
+>
+> Kamiwaza 1.4 with the extension operator: a `kamiwaza-trust-bundle` without
+> public roots (for example one built with `--no-baseline`) makes extensions
+> report `TrustBundleReady=False` / `TrustBundleIncomplete`. That is a warning
+> by default; see [Extension operator trust check](#extension-operator-trust-check-14).
+
 **Scenario:** make Kamiwaza platform pods trust a custom / enterprise / corporate PKI
 for **outbound** TLS (private Bedrock endpoints, internal HuggingFace mirrors, private
 registries, private object stores) **with verification left ON**, and serve the
@@ -18,6 +30,50 @@ corporate CA.
 > `SSL_VERIFY=False` stopgap is unnecessary — TLS verification stays ON.
 
 **Tags:** #security #tls #pki #ca-trust #bedrock #helm-values #ingress
+
+> **Kamiwaza 1.3.4 and later: use `global.trust.extraAnchors` instead.** The chart
+> takes the corporate root (and any issuing CA) as a value and adds it to the
+> trust store of Core, Ray and App Garden extension pods (and Keycloak, from
+> 1.4), beside the public roots; extensions receive it through `SSL_CERT_FILE` and the related CA
+> bundle variables. This covers external model endpoints behind a private CA
+> (private Bedrock, chat, embedding or reranking endpoints) with verification
+> left ON. The ConfigMap-builder recipe below is for 0.13.x; on 1.3.0 to 1.3.3,
+> upgrade to 1.3.4 or later for this value. The CA that signs the platform's own
+> domain goes in `global.trust.edgeAnchor.pem`; the chart publishes it and the
+> extra anchors into the `kamiwaza-edge-trust` ConfigMap, so do not create that
+> ConfigMap by hand. Exceptions: if your values set
+> `global.trust.edgeAnchor.publishedBySubstrate: true` (tenant BYO-Istio,
+> no-Istio or EZUA lanes; deprecated in 1.4) or `network.enabled: false`, the
+> chart publishes nothing, so put the root in the substrate's
+> `kamiwaza-edge-trust` (key `ca-certificates.crt`) instead.
+>
+> ```yaml
+> global:
+>   trust:
+>     extraAnchors:
+>       - name: corporate-root
+>         pem: |
+>           -----BEGIN CERTIFICATE-----
+>           ...
+>           -----END CERTIFICATE-----
+> ```
+>
+> Rerun `helm upgrade --install`. Changing only the anchors does not restart
+> Core's pods, so then run
+> `kubectl -n kamiwaza rollout restart deployment/core-api deployment/core-scheduler deployment/core-raycluster-head deployment/core-raycluster-worker`
+> (plus `deployment/core-retrieval-streamer` if you enabled it) and redeploy
+> extensions such as Kaizen.
+>
+> Do **not** set `core.scheduler.tlsInsecure` (`AUTH_GATEWAY_TLS_INSECURE`) to
+> work around a private CA. On 1.3.x it turns off verification on many of
+> Core's outbound calls; from 1.4, Core's outbound model calls verify every
+> external host regardless of it. It is passed to extensions as `KAMIWAZA_VERIFY_SSL=false`, which
+> Kaizen applies only to the platform's own origins, so it does not fix an
+> external endpoint (for a 1.4 trial, see
+> [external-model-poc](external-model-poc/README.md)). Without verification, anyone
+> who can make the platform hostname resolve elsewhere (site or corporate DNS,
+> or a foothold inside the cluster) can intercept the calls, including the
+> member tokens Kaizen forwards to the platform.
 
 ---
 
@@ -389,6 +445,65 @@ Secret `root-ca` (ns `kamiwaza`, key `ca.crt`) and is included by default.
 > The script is **idempotent** — re-running it re-harvests, re-dedupes, and re-applies
 > the ConfigMap, which is exactly what you do on CA rotation (then roll the pods; see
 > [Recovery](#recovery--rollback-bad-ca)).
+
+### Extension operator trust check (1.4)
+
+With the extension operator running extensions (`extensionOperator.enabled: true`
+and `core.extensionRuntime.mode: operator`; in the default `direct` mode the
+operator does not reconcile extensions and this check does not run), extension pods
+mount `kamiwaza-trust-bundle` as `SSL_CERT_FILE`, which replaces the image trust
+store. The operator checks the bundle and sets `TrustBundleReady=False` on the
+extension when it holds no public roots (`TrustBundleIncomplete`, for example a
+`--no-baseline` build), when only `kamiwaza-edge-trust` exists
+(`TrustBundleMissing`), or when `ca-certificates.crt` is missing or not valid PEM
+(`TrustBundleInvalid`).
+
+- **Default: warn.** The extension stays `Ready`. Keep this on a sealed air gap,
+  where a `--no-baseline` bundle is legitimate and missing public roots cost
+  nothing.
+- **Strict:** set the value below to fail the extension (phase `Failed`,
+  `Ready=False`) instead. The chart sets `KAMIWAZA_REQUIRE_COMPLETE_TRUST_BUNDLE`
+  on the operator. Installing the `extension-operator` chart on its own, the key
+  is `extensions.trust.requireCompleteBundle`.
+
+```yaml
+extensionOperator:
+  extensions:
+    trust:
+      requireCompleteBundle: true # default false (warn)
+```
+
+To clear the condition, rebuild the bundle with the public baseline: drop
+`--no-baseline` and pass `--baseline-file <mozilla/system CA PEM>`. Do not rely on
+the default harvest here: once `core.trustManager.enabled` mounts the old bundle on
+`core-scheduler`, the harvest reads that bundle back and the public roots stay
+missing. The operator reconciles trust changes on its own. Check an extension with:
+
+```bash
+kubectl get kamiwazaextension -n <namespace> <name> \
+  -o jsonpath='{.status.conditions[?(@.type=="TrustBundleReady")]}'
+```
+
+### Extension operator layout (1.4)
+
+Operator mode also needs Core and the extension operator to agree on
+namespaces, and the operator must reach Core's workload registrar through the
+edge. The chart checks this at render and stops with the value to set. On a
+substrate hand-off that collapses every product namespace onto one
+(`global.namespaces.*: kamiwaza`):
+
+```yaml
+global:
+  namespaces:
+    sandboxes: kamiwaza-sandboxes # the operator's sandbox namespace
+extensionOperator:
+  enabled: true
+  extensionsNamespace: kamiwaza # must equal global.namespaces.extensions
+  workloadRegistrar:
+    # On Istio an https URL must name the platform domain; the gateway
+    # Service name resets the TLS handshake.
+    apiUrl: https://<global.domain>/api/v1/delegated-workloads
+```
 
 ### 3. Merge the values snippet into `cluster/values/overrides.yaml`
 
