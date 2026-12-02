@@ -31,6 +31,10 @@ Three things, and they are the reason a relaxed scope is a defensible choice rat
 
 All-namespace watch is an explicit relaxed authority boundary. It is not a fallback for a missing RoleBinding in bounded mode.
 
+## Publishing trust does not make a namespace serve models
+
+A namespace in `trust.targetNamespaces` receives the trust distribution, so its workloads can verify protected backends. It does not become a place where the platform serves models. A `ModelDeployment` is served by the `KamiwazaPlatform` in its own namespace: that platform projects the model's transport policy, its Core API is the only caller the model's NetworkPolicy admits, and Core lists models in its own namespace. A model created in a target namespace that has no platform reports `Ready=False` with reason `PlatformNotInNamespace` and gets no workload. Create models in the platform's namespace.
+
 ## The signer's name is scope-aware
 
 The signer's objects are qualified by the platform's namespace and name — `kamiwaza-<namespace>-<platform>-transport-signer` — because the manager namespace is shared. Two platforms managed by one manager would otherwise render one signer over the other's, and the loser would be signing with the winner's authority. That is a relaxed-scope hazard specifically: at single-namespace scope there is only ever one.
@@ -119,3 +123,5 @@ Nothing here changes it. The scope decision already exists on every installation
 | `scope-conflict-refused-values.yaml`     | `helm template` against the operator chart — **refused on purpose** with the message quoted above. The control, `../namespace-scopes/same-namespace-values.yaml` through the same command, renders completely, so the refusal is this file's and not the chart's mood.                                                                                                                                   |
 
 The two transport fragments are policy fragments rather than Kubernetes objects, so neither was checked with `kubectl`. The hop shapes match a live operator install that reached `Ready=True`: `MutualTLS` with a named client identity on `CoreToKeyValueStore`, an exact `WorkloadIdentityX509` identity on `CoreToRetrievalStreamer`, and `WorkloadIdentityJWT` with `OfflineTokenReview` on `ExtensionToCore`. What a fragment cannot prove on its own is that its `targetNamespaces` match the chart's approved list on your installation — that pairing is yours to keep, and step 1 of the verification above is how you read it back.
+
+The bounded scope was also run live on a three-node cluster, with the manager watching the platform namespace and one tenant namespace, both in `allowedTargetNamespaces` and `trust.targetNamespaces`. The platform reached `Ready=True` at the new policy revision. Both namespaces held `kamiwaza-trust-bundle` with the same digest and policy revision and no owner reference. Neither namespace held an authority Secret, and `kubectl auth can-i get secrets` against the manager namespace printed `no` for both default ServiceAccounts. The signer ran in the manager namespace, and the tenant namespace received only its target and Core runtime Roles. A `ModelDeployment` in the tenant namespace reported `PlatformNotInNamespace`; the same object in the platform namespace received its policy projection and a Pod.
