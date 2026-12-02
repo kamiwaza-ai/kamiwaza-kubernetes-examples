@@ -172,7 +172,7 @@ kubectl -n "${GATEWAY_NAMESPACE}" get gateway "${GATEWAY_NAME}" \
   -o jsonpath='{range .status.listeners[*]}{.name}{"\t"}{range .conditions[*]}{.type}={.status}{" "}{end}{"\n"}{end}'
 ```
 
-`source` is `ExternallyObserved` or `AdminAttested` and never `PlatformObserved`. `allowed: false` with a reason is the fail-closed state, not an error: the platform publishes no `cac-login` route for an unproven edge. The route sends `/api/auth/cac/login` (exact match) to Service `core-api` port `7779`. Core owns the only `BackendTLSPolicy` for that Service.
+`source` is `ExternallyObserved` or `AdminAttested` and never `PlatformObserved`. While no control is proven, `source` is empty and `reason` names the first unproven control. `allowed: false` with a reason is the fail-closed state, not an error: the platform publishes no `cac-login` route for an unproven edge. The route sends `/api/auth/cac/login` (exact match) to Service `core-api` port `7779`. Core owns the only `BackendTLSPolicy` for that Service.
 
 ## Failure reasons
 
