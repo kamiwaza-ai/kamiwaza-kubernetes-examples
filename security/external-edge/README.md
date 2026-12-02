@@ -49,9 +49,10 @@ That is the result with the chart default `adminPolicy.dependencies.gatewayAPI.v
 | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | [transport-policy-fragment.yaml](transport-policy-fragment.yaml)                             | the edge plane of one transport policy: listener, redirect, backend TLS, client certificates |
 | [gateway-listener-contract.yaml](gateway-listener-contract.yaml)                             | reference shape for the administrator's Gateway listeners (not for applying as-is)           |
+| [gateway-frontend-validation.yaml](gateway-frontend-validation.yaml)                         | reference shape for the Gateway's frontend client-certificate validation                     |
 | [edge-client-authority-collision-refused.yaml](edge-client-authority-collision-refused.yaml) | refused on purpose: the edge client authority shares a ConfigMap with the trust bundle       |
 
-The frontend client-certificate stanza lives in [../cac/gateway-frontend-validation.yaml](../cac/gateway-frontend-validation.yaml), with the CAC/PIV origin contract beside it. It is kept out of the listener file here because those fields need v1.5.0 while the listener fields work on every supported bundle, and one manifest that half-applies is worse than two that state their floor.
+The frontend client-certificate stanza lives in [gateway-frontend-validation.yaml](gateway-frontend-validation.yaml). The requirement gates which clients reach the Gateway. The platform forwards no certificate identity to an origin, because certificate login is out of the initial scope (operator ADR-0073). The stanza is kept out of the listener file here because those fields need v1.5.0 while the listener fields work on every supported bundle, and one manifest that half-applies is worse than two that state their floor.
 
 ## Prerequisites
 
@@ -87,9 +88,7 @@ The frontend client-certificate stanza lives in [../cac/gateway-frontend-validat
 
    The policy ConfigMap is immutable, so a changed document needs a new revision. Without the `gatewayAPI` attestation in the fragment, the manager refuses `clientCertificate` with `EdgeFeatureUnsupported`.
 
-3. **Publish the edge conformance evidence** if `forwardingMode` is set. Gateway API standardizes no client-certificate header, so certificate identity reaches the origin only through administrator-owned edge behaviour, and the platform credits it only against recorded, revision-bound evidence. The record shape is [../cac/edge-conformance-evidence.example.yaml](../cac/edge-conformance-evidence.example.yaml).
-
-4. **Add the frontend client-certificate validation** to your Gateway from [../cac/gateway-frontend-validation.yaml](../cac/gateway-frontend-validation.yaml). Create its authority ConfigMap yourself until the operator publishes it.
+3. **Add the frontend client-certificate validation** to your Gateway from [gateway-frontend-validation.yaml](gateway-frontend-validation.yaml). Create its authority ConfigMap yourself until the operator publishes it.
 
 ## Verification
 
@@ -124,7 +123,7 @@ The operator accepts these policy fields and validates them, but no component ac
 
 - `edge.httpsRedirect`: `routing.SchemeRedirect()` exists and nothing calls it, so the platform HTTPRoutes carry no redirect filter.
 - `edge.listenerCertificate: PlatformIssued` and `listenerCertificateSecretName`: the operator issues no listener Secret. Create it yourself.
-- `edge.clientCertificate`: the operator publishes no edge client-authority ConfigMap and writes no frontend validation. Apply it to your own Gateway from the CAC example.
+- `edge.clientCertificate`: the operator publishes no edge client-authority ConfigMap and writes no frontend validation. Apply it to your own Gateway from [gateway-frontend-validation.yaml](gateway-frontend-validation.yaml).
 
 `edge.backendTLS` and the Gateway API attestation are enforced.
 
@@ -142,4 +141,4 @@ The two policy files were rendered with `helm template` of the operator chart on
 | `edge-client-authority-collision-refused.yaml` | **refused on purpose**: `the edge client authority set must not share ConfigMap "kamiwaza-trust-bundle" with the server trust bundle` (`EdgeInsecureValidationDetected`).                                                                          |
 | `gateway-listener-contract.yaml`               | `kubectl apply --dry-run=server --validate=strict` against a cluster with Gateway API v1.6 standard-channel CRDs — accepted.                                                                                                                       |
 
-`../cac/gateway-frontend-validation.yaml` was accepted by the same server dry run. On Gateway API v1.4 the API server drops or refuses `spec.tls`, which is why the floor exists.
+`gateway-frontend-validation.yaml` was accepted by the same server dry run. On Gateway API v1.4 the API server drops or refuses `spec.tls`, which is why the floor exists.

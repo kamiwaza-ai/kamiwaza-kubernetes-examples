@@ -56,10 +56,6 @@ adminPolicy:
         mode: RequireValid
         # The defect: this is the trust bundle's name.
         authorityConfigMapName: kamiwaza-trust-bundle
-        forwardingMode: ExternalEdgeHeader
-        externalEvidenceRef:
-          name: edge-conformance
-          key: result.json
 
     internal:
       defaultTransport: PlatformTLS

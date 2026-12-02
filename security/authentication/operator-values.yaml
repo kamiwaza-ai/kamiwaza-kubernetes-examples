@@ -4,7 +4,6 @@ manager:
     - kw-auth-oidc
     - kw-auth-saml
     - kw-auth-ldap
-    - kw-auth-cac
   watchAnyNamespace: false
 # The transport section below needs the transport manager's RBAC.
 rbac:
@@ -17,7 +16,6 @@ adminPolicy:
     - kw-auth-oidc
     - kw-auth-saml
     - kw-auth-ldap
-    - kw-auth-cac
   storage:
     allowedClassNames:
       - example-rwo
@@ -115,7 +113,6 @@ adminPolicy:
       - auth-oidc.example.invalid
       - auth-saml.example.invalid
       - auth-ldap.example.invalid
-      - auth-cac.example.invalid
     allowedSuffixes: []
   transport:
     issuance:
@@ -141,7 +138,6 @@ adminPolicy:
         - kw-auth-oidc
         - kw-auth-saml
         - kw-auth-ldap
-        - kw-auth-cac
       additionalAuthorities:
         - name: enterprise-root-2026
           description: Retiring enterprise root, retained for the rotation overlap
@@ -160,13 +156,6 @@ adminPolicy:
       listenerCertificateSecretName: kamiwaza-gateway-tls
       httpsRedirect: RequireWhenSupported
       backendTLS: RequireWhenSupported
-      clientCertificate:
-        mode: RequireValid
-        authorityConfigMapName: kamiwaza-edge-client-ca
-        forwardingMode: ExternalEdgeHeader
-        externalEvidenceRef:
-          name: edge-conformance
-          key: result.json
     internal:
       defaultTransport: PlatformTLS
       workloadIngressFloor: true
@@ -218,12 +207,6 @@ adminPolicy:
         secretRef:
           name: kamiwaza-egress-directory
         commonName: kamiwaza-directory-egress
-        validity: 2160h
-        renewBefore: 360h
-      - name: cac-edge-client
-        secretRef:
-          name: kamiwaza-cac-edge-client
-        commonName: kamiwaza-cac-edge
         validity: 2160h
         renewBefore: 360h
     egress:
@@ -379,60 +362,6 @@ adminPolicy:
               type: GroupRole
               source: memberOf
               target: groups
-      jitAdmission: Allowed
-      requiredClaims: *sharedRequiredClaims
-      authorizationProjection: ReBACOnly
-      tenantContext: RequiredClaimThenReBAC
-      assurance: *sharedAssurance
-      session: *sharedSession
-      failureMode: FailClosed
-    - name: cac
-      methods:
-        - name: cac
-          type: X509CAC
-          providerID: cac
-          enabled: true
-          clientCARef:
-            name: cac-client-authorities
-            key: authorities.pem
-          certificatePolicy:
-            requiredExtendedKeyUsages:
-              - ClientAuth
-              - PIVAuthentication
-            requiredPolicyOIDs:
-              - 1.3.6.1.4.1.99999.1.2
-            sourceIdentity: CustomOID
-            sourceIdentityOID: 1.3.6.1.4.1.99999.1.1
-            allowedIssuerKeyIDs:
-              - example-issuer-key-identifier
-            minimumKeyPolicy: FipsApproved
-          revocation:
-            mode: Both
-            required: true
-            maxEvidenceAge: 24h
-            failureMode: FailClosed
-            evidenceSource:
-              name: cac-revocation-evidence
-              key: evidence.json
-          edge:
-            capability: ClientCertificateAuthentication
-            backendAuthentication: MutualTLS
-            backendClientIdentityRef: cac-edge-client
-            externalEvidenceRef:
-              name: edge-conformance
-              key: result.json
-            protectedPath: /api/auth/cac/login
-            directAccessPolicy: Deny
-            sanitizeHeaders: AllCertificateVerificationEdgeAuthAndUserIdentityHeaders
-            requiredEvidence:
-              - ClientCertificateEnforced
-              - HeadersSanitized
-              - BackendAuthenticated
-              - PathRestricted
-              - DirectOriginDenied
-          certificateHeader: Client-Cert
-          certificateChainHeader: Client-Cert-Chain
-          maxHeaderBytes: 32768
       jitAdmission: Allowed
       requiredClaims: *sharedRequiredClaims
       authorizationProjection: ReBACOnly

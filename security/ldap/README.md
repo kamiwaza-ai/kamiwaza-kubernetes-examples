@@ -100,7 +100,6 @@ For script-based validation and troubleshooting, use `docs/OPERATOR_GUIDE.md`.
 
 - Lab users are **`alice`**, **`bob`**, and **`carol`**, sharing the generated `demo-user-password`. `alice` is in the `admin` and `user` groups; the others are in `user`.
 - `dc=kamiwaza,dc=local` is the stock example base DN and `users.example.invalid` is a reserved non-resolvable domain (RFC 6761). Both are synthetic. Replace them for anything real.
-- CAC/PIV certificate login is documented in [`security/cac`](../cac), not here.
 
 ## Operator gap
 
@@ -127,4 +126,4 @@ rm -rf security/ldap/local-secrets
 | `auth-profile-fragment.yaml` and `transport-policy-fragment.yaml`           | Merged into [../authentication/operator-values.yaml](../authentication/operator-values.yaml), rendered with `helm template`, and loaded through the manager's policy loader: accepted. |
 | Keycloak admin access (port-forward, `admin`, Secret `kamiwaza-user-admin`) | Token request and a read of the realm's user-storage components against an operator-managed Keycloak: both succeeded. No change was made.                                              |
 | `keycloak-federation/*.sh`                                                  | `bash -n` syntax check.                                                                                                                                                                |
-| Operator gap                                                                | Read from the operator auth component: only `BuiltInKeycloak` and `X509CAC` methods have a configurator.                                                                               |
+| Operator gap                                                                | Read from the operator auth component: only `BuiltInKeycloak` methods have a configurator.                                                                                             |

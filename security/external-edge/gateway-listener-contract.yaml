@@ -8,7 +8,7 @@
 #
 # The client-certificate half of the contract is not here. It lives in
 # `spec.tls.frontend.default.validation`, needs Gateway API >= 1.5.0, and is
-# shown in ../cac/gateway-frontend-validation.yaml. Keeping it out of this
+# shown in gateway-frontend-validation.yaml. Keeping it out of this
 # file is deliberate: these listener fields work on every supported bundle,
 # and the frontend fields are silently pruned below 1.5.0, so mixing them
 # would produce one manifest that half-applies without saying so.

@@ -73,14 +73,6 @@ adminPolicy:
         # servers the platform trusts -- and one name for both means whichever
         # is written last silently replaces the other.
         authorityConfigMapName: kamiwaza-edge-client-ca
-        # Gateway API standardizes no client-certificate header and cannot
-        # interpolate connection state, so forwarding is fulfilled outside the
-        # operator by the administrator's edge and credited only against
-        # recorded conformance evidence.
-        forwardingMode: ExternalEdgeHeader
-        externalEvidenceRef:
-          name: edge-conformance
-          key: result.json
 
     internal:
       defaultTransport: PlatformTLS

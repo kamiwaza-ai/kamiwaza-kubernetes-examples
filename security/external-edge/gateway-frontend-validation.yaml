@@ -44,11 +44,11 @@ spec:
           # AllowInsecureFallback admits an absent certificate and an invalid
           # certificate alike, so it is not a "verify if presented" option; a
           # Gateway reporting that mode is treated as contract failure and
-          # certificate login stays closed.
+          # reported as EdgeInsecureValidationDetected.
           mode: AllowValidOnly
           caCertificateRefs:
             - group: ""
               kind: ConfigMap
-              # The client-authority ConfigMap the selected profile names in
-              # `clientCARef`.
-              name: cac-client-authorities
+              # The client-authority ConfigMap named by
+              # `transport.edge.clientCertificate.authorityConfigMapName`.
+              name: kamiwaza-edge-client-ca
