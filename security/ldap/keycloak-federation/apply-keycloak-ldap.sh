@@ -4,8 +4,8 @@
 # Requires: bash, curl, jq
 #
 # Defaults (export before running to override):
-#   KEYCLOAK_URL              https://kamiwaza.test
-#   KEYCLOAK_ADMIN_PASSWORD   from kubectl secret kamiwaza/keycloak-admin when unset and kubectl works
+#   KEYCLOAK_URL              https://localhost:8443 (kubectl -n kamiwaza port-forward svc/keycloak 8443:443)
+#   KEYCLOAK_ADMIN_PASSWORD   from kubectl secret kamiwaza/kamiwaza-user-admin when unset and kubectl works
 #   LDAP_BIND_PASSWORD        read-only federation bind credential; from kubectl secret
 #                             ldap/openldap-secret key federation-bind-password when unset
 #

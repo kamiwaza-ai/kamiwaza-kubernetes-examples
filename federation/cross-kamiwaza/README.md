@@ -2,19 +2,23 @@
 
 ## Purpose
 
-Declare two independent Kamiwaza clusters that trust and reach each other without merging trust domains or transferring resource authority. Each cluster accepts its own one-way `FederationLink`; mutual connectivity requires both links.
+Declare two independent Kamiwaza installations that trust each other without merging trust domains or transferring resource authority. Each installation accepts its own one-way `FederationLink`. Mutual trust needs both links.
 
 ## Contract status
 
-`federation.kamiwaza.io/v1alpha1 FederationLink` and `adminPolicy.federation` are proposed operator contracts. The current operator does not install this CRD or reconcile these fields. `kubectl kustomize` can render each cluster now; server-side apply must remain blocked until the API, CEL rules, status contract, and controller described here exist.
+This scenario is a proposed contract. The current operator does not support it:
 
-No routing implementation appears in public intent or status. A reviewed release still pins its selected protocol-plane image in administrator-owned release data.
+- The operator serves no `FederationLink` kind. The compatibility matrix lists `FederationLink` as `Proposed` with reason `LifecycleGateIncomplete`.
+- The operator chart rejects `adminPolicy.federation`: `additional properties 'federation' not allowed`.
+- ADR-0062 removed the governed protocol plane. The earlier version of this scenario sent remote requests through that plane. No operator or Core path now forwards a request to a remote installation. This scenario therefore checks link trust and identity only.
 
-## Grounded design
+You can render each side now. A server-side apply fails until the API, CEL rules, status contract, chart values, and controller exist. The proposed group is `federation.kamiwaza.ai`, which follows ADR-0065.
 
-SPIFFE federation relationships are one-way. Each side explicitly configures the foreign trust domain, bundle endpoint, and endpoint profile. Bundles remain distinct. Mutual authentication therefore needs reciprocal acceptance, not a shared root or one cluster controlling the other.
+## Design
 
-Kubernetes Gateway API supplies provider-neutral attachment and route status. The platform operator owns local trust projection, local route configuration, and observed status. Platform authorization continues to own model, agent, and tool grants.
+- SPIFFE federation is one-way. Each side names the foreign trust domain, the bundle endpoint, and the endpoint profile. Bundles stay distinct. Mutual authentication needs two acceptances, not a shared root.
+- The operator owns local trust projection and observed status. Core authorization owns model, agent, and tool grants.
+- The remote endpoint is the remote Core API, `core-api` in namespace `kamiwaza`, through the remote Gateway. The local side accepts only the exact remote `core-api` SPIFFE identity.
 
 References:
 
@@ -23,21 +27,20 @@ References:
 
 ## Boundaries
 
-- Tenant `FederationLink` contains only desired state and an administrator profile reference.
-- Administrator profile binds remote cluster ID, protocol destination class, trust domain, bundle endpoint, bundle destination class, and exact accepted workload identities. Each destination class solely owns its reviewed host and port.
-- Remote membership grants no resource access. Configure a narrow resource-owner grant for `federation-contract-model` before running the check.
-- Bundle refresh uses the last verified bundle for at most `maximumBundleStaleness`. New remote authentication fails after that bound.
-- Decision-service failure denies before remote backend I/O.
-- Suspension and deletion remove local acceptance and route state only. They never delete remote objects or the reciprocal link.
+- A `FederationLink` holds only desired state and an administrator profile reference.
+- The administrator profile binds the remote cluster ID, destination class, trust domain, bundle endpoint, bundle destination class, and exact accepted identities. Each destination class owns its reviewed host and port.
+- Remote membership grants no resource access.
+- Bundle refresh uses the last verified bundle for at most `maximumBundleStaleness`. New remote authentication fails after that time.
+- Suspension and deletion remove local acceptance only. They never delete remote objects or the reciprocal link.
 
-## Files and contexts
+## Files
 
-| Cluster | Administrator policy              | Tenant entry point                |
-| ------- | --------------------------------- | --------------------------------- |
-| east    | `admin/east-policy-fragment.yaml` | `cluster-east/kustomization.yaml` |
-| west    | `admin/west-policy-fragment.yaml` | `cluster-west/kustomization.yaml` |
+| Side | Administrator policy              | Tenant entry point                |
+| ---- | --------------------------------- | --------------------------------- |
+| east | `admin/east-policy-fragment.yaml` | `cluster-east/kustomization.yaml` |
+| west | `admin/west-policy-fragment.yaml` | `cluster-west/kustomization.yaml` |
 
-Use two explicit kubeconfig contexts. Never run both Kustomizations against one cluster.
+Each side uses the platform from its own [operator quickstart](../../operator/quickstart/) in namespace `kamiwaza`. Use two kubeconfig contexts. Never apply both sides to one cluster.
 
 ## Render now
 
@@ -46,40 +49,38 @@ kubectl kustomize cluster-east
 kubectl kustomize cluster-west
 ```
 
-## Apply after operator support exists
+The `adminPolicy.transport.egress` part of each fragment is valid now. The `adminPolicy.federation` part is not.
 
-Merge each policy fragment into the corresponding cluster's [shared operator installation](../../operator/quickstart/) and update that release through the chart upgrade workflow. Create the existing `federation-check-token` Secret in each namespace from a short-lived token for a principal with the documented remote grant; do not commit the token.
+## Steps after operator support exists
 
-Each `platform.yaml` carries one intentionally non-pullable, provider-neutral image pin only to satisfy the current CRD shape. Replace `spec.images.pinned` with the complete reviewed release inventory and replace `example-rwo` before apply.
+1. Record each operator release revision.
+2. Merge each policy fragment into its side's operator release with `helm upgrade --reuse-values`. This step changes the shared install. Union `transport.egress.destinations` with the existing entries.
+3. Apply and verify each side:
 
-Each check Job mounts the operator-projected `kamiwaza-trust-bundle` ConfigMap and verifies the namespace-local protocol-plane certificate. Cleartext and certificate verification bypasses are outside this contract.
+   ```bash
+   kubectl --context kamiwaza-east apply --server-side --field-manager=platform-operator-user -k cluster-east
+   kubectl --context kamiwaza-west apply --server-side --field-manager=platform-operator-user -k cluster-west
+   kubectl --context kamiwaza-east -n kamiwaza wait --for=condition=Ready federationlink/west --timeout=10m
+   kubectl --context kamiwaza-west -n kamiwaza wait --for=condition=Ready federationlink/east --timeout=10m
+   kubectl --context kamiwaza-east -n kamiwaza logs job/federation-check
+   kubectl --context kamiwaza-west -n kamiwaza logs job/federation-check
+   ```
 
-```bash
-kubectl --context kamiwaza-east diff --server-side --field-manager=platform-operator-user -k cluster-east
-kubectl --context kamiwaza-west diff --server-side --field-manager=platform-operator-user -k cluster-west
-kubectl --context kamiwaza-east apply --server-side --field-manager=platform-operator-user -k cluster-east
-kubectl --context kamiwaza-west apply --server-side --field-manager=platform-operator-user -k cluster-west
-kubectl --context kamiwaza-east -n kw-federation-east wait --for=condition=Ready federationlink/west --timeout=10m
-kubectl --context kamiwaza-west -n kw-federation-west wait --for=condition=Ready federationlink/east --timeout=10m
-kubectl --context kamiwaza-east -n kw-federation-east logs job/federation-check
-kubectl --context kamiwaza-west -n kw-federation-west logs job/federation-check
-```
-
-Expected status includes `TrustBundleReady`, `RemoteIdentityVerified`, `TransportReady`, and `Ready`, all for the observed generation. Status exposes remote cluster ID and trust domain, never credentials or implementation identity.
+Expected: each link reports `TrustBundleReady`, `RemoteIdentityVerified`, `TransportReady`, and `Ready` for the observed generation. Status shows the remote cluster ID and trust domain, and never shows credentials.
 
 ## Failure exercises
 
-1. Block one bundle endpoint. Existing verified connections may finish within their bound. Status becomes degraded. New remote authentication fails after `15m`.
-2. Restore the endpoint. Bundle refresh and traffic recover without editing either link.
-3. Set east `FederationLink.spec.state` to `Suspended`. East-to-west traffic stops. West-to-east remains governed by west's independent link.
-4. Restore `Active`. Reconciliation reuses the same profile and does not recreate remote state.
-5. Rotate a foreign bundle with an overlap window. Both accepted generations work during overlap; the retired key fails after overlap.
+1. Block one bundle endpoint. Status becomes degraded. New remote authentication fails after `15m`.
+2. Restore the endpoint. Bundle refresh recovers without edits to either link.
+3. Set east `spec.state` to `Suspended`. East stops accepting west. West keeps its independent link.
+4. Set `Active` again. Reconciliation reuses the same profile.
+5. Rotate a foreign bundle with an overlap window. Both generations work during the overlap. The retired key fails after the overlap.
 
 ## Cleanup
-
-Delete each Kustomization from its own context. Confirm remote resources and retained platform data remain.
 
 ```bash
 kubectl --context kamiwaza-east delete -k cluster-east
 kubectl --context kamiwaza-west delete -k cluster-west
+helm --kube-context kamiwaza-east rollback kamiwaza-platform-operator <east-revision> -n kamiwaza-system
+helm --kube-context kamiwaza-west rollback kamiwaza-platform-operator <west-revision> -n kamiwaza-system
 ```

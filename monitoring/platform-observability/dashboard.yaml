@@ -1,49 +1,61 @@
+# Dashboard intent for the operator's own Prometheus metrics. The metrics carry
+# a `controller` label. They carry no platform or namespace label, because one
+# manager serves every platform it watches.
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: kamiwaza-platform-dashboard
-  namespace: kw-observability
+  namespace: kamiwaza-examples
   labels:
     grafana_dashboard: "1"
 data:
   dashboard.json: |
     {
-      "title": "Kamiwaza platform health",
+      "title": "Kamiwaza platform operator health",
       "schemaVersion": 39,
       "panels": [
         {
-          "title": "Reconcile errors",
+          "title": "Reconcile errors by controller",
           "type": "timeseries",
           "targets": [
             {
-              "expr": "sum(rate(kamiwaza_reconcile_total{result=\"error\",platform=\"kamiwaza\",namespace=\"kw-observability\"}[5m]))"
+              "expr": "sum by (controller) (rate(kamiwaza_operator_reconciliations_total{result=\"error\"}[5m]))"
             }
           ]
         },
         {
-          "title": "Blocked components",
+          "title": "Blocked platforms",
           "type": "stat",
           "targets": [
             {
-              "expr": "sum(kamiwaza_component_condition{status=\"false\",namespace=\"kw-observability\"})"
+              "expr": "sum(kamiwaza_operator_blocked_platforms)"
             }
           ]
         },
         {
-          "title": "Dependency waits",
-          "type": "logs",
+          "title": "Unavailable extensions",
+          "type": "stat",
           "targets": [
             {
-              "expr": "{namespace=\"kw-observability\"} |= `DependencyUnavailable`"
+              "expr": "sum(kamiwaza_operator_unavailable_extensions)"
             }
           ]
         },
         {
-          "title": "Reconcile duration",
+          "title": "Condition transitions",
           "type": "timeseries",
           "targets": [
             {
-              "expr": "histogram_quantile(0.95,sum by (le)(rate(kamiwaza_reconcile_duration_seconds_bucket{namespace=\"kw-observability\"}[5m])))"
+              "expr": "sum by (condition, status, reason) (increase(kamiwaza_operator_condition_transitions_total[15m]))"
+            }
+          ]
+        },
+        {
+          "title": "Reconcile duration p95",
+          "type": "timeseries",
+          "targets": [
+            {
+              "expr": "histogram_quantile(0.95, sum by (le, controller) (rate(kamiwaza_operator_reconcile_duration_seconds_bucket[5m])))"
             }
           ]
         }

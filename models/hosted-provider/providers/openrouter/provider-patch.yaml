@@ -1,11 +1,3 @@
 - op: replace
-  path: /spec/modelID
+  path: /spec/modelId
   value: openai/gpt-4o-mini
-- op: replace
-  path: /spec/external
-  value:
-    providerProfileRef:
-      name: openrouter
-    credentialSecretRef:
-      name: model-provider-openrouter
-      key: credential

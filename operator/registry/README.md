@@ -8,7 +8,8 @@ This registry is external substrate. It has no `KamiwazaPlatform` owner referenc
 
 ## Prerequisites
 
-- The `kamiwaza-examples` namespace exists.
+- The [quickstart](../quickstart/) installation, with its namespace and the
+  `kamiwaza-image-pull` Secret.
 - A dynamic RWO StorageClass and at least `100Gi` of capacity.
 - Access to the release-pinned registry image.
 - `htpasswd` for the lab credential procedure below.
@@ -83,12 +84,14 @@ curl --silent --output /dev/null --write-out '%{http_code}\n' \
 
 That response proves transport reachability but not credentials. Perform an authenticated push/pull with the approved client before using the registry for model artifacts.
 
-## Connect immutable policy
+## Connect the admin policy
 
-The default operator values expect:
+The chart default selects no model artifact store. The overlay
+[operator-values.yaml](operator-values.yaml) selects this registry:
 
 ```yaml
 adminPolicy:
+  revision: examples-registry-r1
   modelRegistry:
     type: OCIRegistry
     endpoint: registry.kamiwaza-examples.svc.cluster.local:5000
@@ -97,11 +100,46 @@ adminPolicy:
     passwordKey: password
 ```
 
-Keep this endpoint and Secret local to the target namespace. Do not embed credentials in the endpoint, chart values, custom resource, or repository.
+The admin policy is immutable. A changed policy needs a new `revision`.
+Upgrade the shared operator release with the quickstart values and this
+overlay, in that order:
+
+```bash
+helm upgrade kamiwaza-platform-operator \
+  "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
+  --version "${CHART_VERSION}" \
+  --namespace kamiwaza-examples-system \
+  --values ../quickstart/operator-values.local.yaml \
+  --values operator-values.yaml \
+  --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
+  --set-json 'image.pullSecrets=["kamiwaza-image-pull"]' \
+  --rollback-on-failure \
+  --timeout=10m
+```
+
+The operator gives Core the endpoint and the credential Secret. Core waits
+until `kamiwaza-registry-credentials` exists. Keep the endpoint and the Secret
+local to the platform namespace. Do not embed credentials in the endpoint,
+chart values, custom resource, or repository.
+
+The `modelArtifacts` platform component reports the store. The operator
+continuity probe needs a reviewed artifact, which the chart does not select, so
+the component reports `DisabledByPlan` with reason `ModelArtifactReviewUnset`.
+That is the expected result for this lab:
+
+```bash
+kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+  -o jsonpath='{range .status.components[?(@.name=="modelArtifacts")]}{.state}{"\t"}{.reason}{"\n"}{end}'
+kubectl -n kamiwaza-examples get configmap core-config \
+  -o jsonpath='{.data.KAMIWAZA_MODEL_REGISTRY}{"\n"}'
+```
 
 ## Cleanup
 
-Remove the Deployment, Service, ConfigMap, and ServiceAccount only when no platform uses the registry. PVC and Secret deletion are separate administrator decisions:
+First upgrade the operator release without this overlay and with a new
+`adminPolicy.revision`, so that no platform uses the registry. Then remove the
+Deployment, Service, ConfigMap, and ServiceAccount. PVC and Secret deletion are
+separate administrator decisions:
 
 ```bash
 kubectl -n kamiwaza-examples delete --ignore-not-found \

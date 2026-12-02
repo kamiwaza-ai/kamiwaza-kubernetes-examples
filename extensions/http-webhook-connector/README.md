@@ -2,43 +2,107 @@
 
 ## Purpose
 
-Receive a signed webhook, queue it durably, deliver it to a bounded receiver, and prove duplicate requests create one accepted result. `ExtensionRuntime` and `Extension` replace the deprecated `KamiwazaExtension` shape: administrator runtime policy and owner package intent now have separate RBAC boundaries.
+Receive a signed webhook through the Gateway, queue it durably, deliver it to a bounded receiver, and prove that duplicate requests create one accepted result.
 
-## Grounded design
+## Contract
 
-Connector behavior lives in a SHA-256-verified artifact. Tenant intent cannot redefine images, routes, service graphs, storage classes, or platform identity.
+- `Extension` is `extensions.kamiwaza.io/v1alpha1` with `type: connector`. It names the package digest, the public domain, the state, one existing Secret, and pass-through configuration.
+- The component graph is in ConfigMap `extension-bundle-33df55e26c2f`, key `bundle.yaml`, format `extensions.kamiwaza.ai/bundle-v1alpha1`. Its bytes hash to `sha256:33df55e26c2fe7d64a181eae282f68ab949a7a4bee0439c91ac91e48f62ce308`. If you change one byte, compute the new digest and change the ConfigMap name and `spec.package.digest`.
+- The `connector` component declares `route: {path: /hooks, port: 8080}`. The operator publishes an HTTPRoute for `spec.domain` on the administrator-approved Gateway. It also adds a NetworkPolicy rule that admits the Gateway namespace to port 8080.
+- `spec.domain` must be in `adminPolicy.domains`. A route with no domain, or no approved Gateway, is refused.
+- The connector state volume becomes a PVC with no owner reference.
+- The operator uses the Secret only when it carries the binding annotations `extensions.kamiwaza.ai/bound-extension` and `extensions.kamiwaza.ai/bound-package-digest`.
+- Pod labels are `kamiwaza.ai/extension` and `kamiwaza.ai/component`.
 
 ## Prerequisites
 
-- Shared manager installed through the [operator quickstart](../../operator/quickstart/) with this scenario's `operator-values.yaml` applied as administrator policy.
-- Dynamic `example-rwo` StorageClass, administrator Gateway for `webhook.example.invalid`, Gateway namespace `gateway-system`, and TLS Secret `kamiwaza-gateway-tls`.
-- Existing Secret `webhook-signing` with key `WEBHOOK_SECRET`; never commit its value.
-- Published trust bundle plus the administrator-owned enforcing proxy and conformance evidence named in values. The operator does not install that proxy.
+- The [shared operator quickstart](../../operator/quickstart/) is installed.
+- An administrator Gateway listener for `webhook.kamiwaza.example.test` on port 443. Its `allowedRoutes` must admit namespace `kw-webhook`. Its certificate must cover that name. This example does not change the Gateway.
+- The CA certificate that signs the listener certificate.
+- The in-cluster Service name of the Gateway data plane. Put it in `GATEWAY_ADDRESS` in `webhook-check.yaml`.
+- A default StorageClass for the receiver PVC. The connector PVC uses the first entry of `adminPolicy.storage.allowedClassNames`.
+- Nodes can pull `docker.io/library/python` by digest.
 
-`extension.yaml` carries ConfigMap `extension-bundle-349be8c9080a`. Its exact `bundle.yaml` bytes hash to `sha256:349be8c9080ad4da77fc089aa40840fa9fdd9795f9fbdf08ed3bf9e0948ca00f`. Changing one byte requires a new digest and ConfigMap name.
+Replace `webhook.kamiwaza.example.test` in `extension.yaml`, `operator-values.yaml`, and `webhook-check.yaml` if you use a different name.
 
-## Apply and verify
+## Steps
+
+1. Record the current operator release revision. You use it to revert.
+
+   ```bash
+   helm -n kamiwaza-examples-system history kamiwaza-platform-operator --max 1
+   ```
+
+2. Create the namespace, the bound Secret, and the Gateway CA ConfigMap.
+
+   ```bash
+   kubectl apply --server-side -f namespace.yaml
+   kubectl -n kw-webhook create secret generic webhook-signing \
+     --from-literal=WEBHOOK_SECRET="$(openssl rand -hex 32)"
+   kubectl -n kw-webhook annotate secret webhook-signing \
+     extensions.kamiwaza.ai/bound-extension=webhook-connector \
+     extensions.kamiwaza.ai/bound-package-digest=sha256:33df55e26c2fe7d64a181eae282f68ab949a7a4bee0439c91ac91e48f62ce308
+   kubectl -n kw-webhook create configmap gateway-ca --from-file=ca.crt=/path/to/gateway-ca.crt
+   ```
+
+3. Merge the fragment into the operator release. This step changes the shared install.
+
+   Helm replaces lists. In the fragment, make each list the union of the entries the release already has and the scenario entries:
+
+   | Value                                          | Scenario entry                  |
+   | ---------------------------------------------- | ------------------------------- |
+   | `manager.watchNamespaces`                      | `kw-webhook`                    |
+   | `adminPolicy.extensions.allowedNamespaces`     | `kw-webhook`                    |
+   | `adminPolicy.transport.trust.targetNamespaces` | `kw-webhook`                    |
+   | `adminPolicy.images.allowedRepositoryPrefixes` | `docker.io/library/`            |
+   | `adminPolicy.domains.allowedDomains`           | `webhook.kamiwaza.example.test` |
+
+   Keep `kamiwaza-examples`, the platform domain, and every other existing entry.
+
+   ```bash
+   helm upgrade kamiwaza-platform-operator <operator-chart> -n kamiwaza-examples-system \
+     --reuse-values -f operator-values.yaml
+   ```
+
+4. Apply the scenario and wait for Ready.
+
+   ```bash
+   kubectl diff --server-side --field-manager=extension-owner -k .
+   kubectl apply --server-side --field-manager=extension-owner -k .
+   kubectl -n kw-webhook wait --for=condition=Ready extension/webhook-connector --timeout=15m
+   ```
+
+5. Run the check Job.
+
+   ```bash
+   kubectl apply --server-side --field-manager=extension-owner -f webhook-check.yaml
+   kubectl -n kw-webhook wait --for=condition=Complete job/webhook-check --timeout=5m
+   ```
+
+## Verification
 
 ```bash
-kubectl diff --server-side --field-manager=extension-owner -k .
-kubectl apply --server-side --field-manager=extension-owner -k .
-kubectl -n kw-webhook wait --for=condition=Ready extension/webhook-connector --timeout=15m
 kubectl -n kw-webhook logs job/webhook-check
+kubectl -n kw-webhook get httproute,networkpolicy,pvc
 ```
 
-Expected result is `accepted: 1` for `example-event-001` after two signed submissions. The connector stores accepted work before delivery, uses bounded jittered retry during receiver outage, and never logs body or signature.
+Expected: the log is `{"idempotencyKey": "example-event-001", "accepted": 1}` after two signed submissions. One HTTPRoute exists for the connector.
 
-To prove outage recovery, apply `receiver-unavailable.yaml`, submit a unique signed event, confirm `/hooks/healthz` reports one queued event, then reapply `receiver.yaml`. Delivery must complete without creating a second accepted key. These are desired-state changes; do not delete generated pods.
+To prove outage recovery:
 
-## Current API boundaries
+1. Apply `receiver-unavailable.yaml`. The receiver scales to 0.
+2. Delete the completed Job, change the key `example-event-001` in `webhook-check.yaml` to a new value, and apply the Job again. The Job waits for delivery.
+3. In a second shell, query the queue: `kubectl -n kw-webhook exec deploy/webhook-connector-connector-62b557d2c4 -- python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8080/hooks/healthz').read().decode())"`. Expect `{"queued": 1}`.
+4. Apply `receiver.yaml`. Delivery completes, and the Job reports `"accepted": 1`.
 
-The clean extension artifact supports ports, dependencies, routes, resources, and durable/scratch volumes. It does not expose arbitrary health-probe or per-extension egress fields. Deployment availability is the current health signal, while outbound authority is administrator policy for the closed `ExtensionExternalAPI` consumer class. This scenario therefore validates that those platform-level controls remain effective rather than reintroducing the deprecated tenant-owned network surface.
+The connector stores accepted work before delivery. It retries with bounded jitter. It never logs the body or the signature.
 
 ## Cleanup
 
 ```bash
-kubectl -n kw-webhook delete job/webhook-check extension/webhook-connector extensionruntime/webhooks deployment/webhook-receiver service/webhook-receiver
-kubectl -n kw-webhook get pvc
+kubectl delete -f webhook-check.yaml
+kubectl delete -k .
+helm rollback kamiwaza-platform-operator <revision-from-step-1> -n kamiwaza-examples-system
 ```
 
-Review `webhook-results` and the extension state PVC before deleting either. Gateway, proxy, trust, and Secret prerequisites remain external.
+`kubectl delete -k .` deletes the namespace, which removes both PVCs, the Secret, and the CA ConfigMap. To keep the data, delete only the Extension, the ConfigMap, and the check Job. The Gateway listener stays.

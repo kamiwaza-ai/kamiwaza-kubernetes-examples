@@ -12,7 +12,7 @@ adminPolicy:
           bundleDestinationClass: west-bundle
           endpointProfile: HttpsSpiffe
           acceptedIdentities:
-            - spiffe://west.kamiwaza.example/ns/kw-federation-west/sa/kamiwaza-dataplane
+            - spiffe://west.kamiwaza.example/ns/kamiwaza/sa/core-api
           maximumBundleStaleness: 15m
         failurePolicy: FailClosed
   transport:
@@ -36,7 +36,7 @@ adminPolicy:
         - name: west-platform
           kind: PlatformInformation
           hosts:
-            - protocol.west.kamiwaza.example
+            - api.west.kamiwaza.example
           ports:
             - 443
           transport: MutualTLS
@@ -46,5 +46,5 @@ adminPolicy:
             workloadIdentityX509:
               trustDomain: west.kamiwaza.example
               acceptedIdentities:
-                - spiffe://west.kamiwaza.example/ns/kw-federation-west/sa/kamiwaza-dataplane
+                - spiffe://west.kamiwaza.example/ns/kamiwaza/sa/core-api
           enforcementMode: PolicyAwareDialer

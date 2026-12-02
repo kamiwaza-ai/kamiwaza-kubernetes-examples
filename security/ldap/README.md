@@ -19,9 +19,10 @@
 
 ## Prerequisites
 
-- Kamiwaza deployed with Keycloak from your **pinned release chart** (or merge `values-snippet.yaml` and re-sync first). This example pins its own images; it selects no chart version, because the Keycloak your platform runs comes from your release.
-- Secret `keycloak-admin` in namespace `kamiwaza`.
+- A platform the operator reconciles in namespace `kamiwaza`, with `spec.components.identityAndAccess.enabled: true`. The operator then runs Keycloak (Service `keycloak`, port 443) and keeps the master-realm administrator password in Secret `kamiwaza-user-admin` key `password`. This example pins its own images; the Keycloak image comes from the platform's pinned image set.
+- Network reach from the Keycloak pod to Service `openldap.ldap` on port 389. The operator's `keycloak` NetworkPolicy restricts ingress only, so no egress rule is needed by default. Add one if your cluster applies an egress default-deny.
 - `kubectl` with kustomize support, plus `curl` and `jq` on the workstation that applies the federation.
+- Permission to change the Keycloak `kamiwaza` realm. The federation is realm configuration that the operator does not own and does not revert. On a shared install, ask its owner first.
 
 ## Steps
 
@@ -38,31 +39,37 @@ kubectl apply -k security/ldap
 # 3) wait for the bootstrap Job, which also proves the bind account is read-only
 kubectl -n ldap wait --for=condition=complete job/ldap-bootstrap-import --timeout=300s
 
-# 4) apply the declarative federation from your workstation
+# 4) reach the Keycloak admin API; the operator routes only /realms, /resources,
+#    and the discovery document through the Gateway, not /admin
+kubectl -n kamiwaza port-forward svc/keycloak 8443:443 &
+
+# 5) apply the declarative federation from your workstation
+#    (KEYCLOAK_INSECURE_TLS=1: the certificate names the Service, not localhost)
 cd security/ldap/keycloak-federation
-./apply-keycloak-ldap.sh
-./validate-keycloak-ldap.sh
+KEYCLOAK_INSECURE_TLS=1 ./apply-keycloak-ldap.sh
+KEYCLOAK_INSECURE_TLS=1 ./validate-keycloak-ldap.sh
 ```
 
 Hex rather than base64: these values are written into LDIF, where a value beginning with a space or a colon has to be base64-encoded to be read back correctly.
 
 ## Layout
 
-| Group                  | Paths                                                        | Purpose                                                                        |
-| ---------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------ |
-| **Manifests**          | `kustomization.yaml`, `namespace.yaml`, `openldap/`, `jobs/` | Runnable resources (`kubectl apply -k .`)                                      |
-| **Federation bundle**  | `keycloak-federation/`                                       | Declarative Keycloak LDAP provider, mappers, and apply/validate/revert scripts |
-| **Auth profile**       | `auth-profile-fragment.yaml`                                 | Loadable `profiles` fragment; merge as `authProfiles` in the policy document   |
-| **Egress destination** | `transport-policy-fragment.yaml`                             | Loadable `transport` fragment; merge under `transport.egress.destinations`     |
-| **Sample data**        | `ldap-samples/`                                              | Optional LDIF for labs, with no passwords in it                                |
-| **Runbook**            | `docs/OPERATOR_GUIDE.md`                                     | Step-by-step operations and troubleshooting                                    |
-| **Values snippet**     | `values-snippet.yaml`                                        | Re-enables Keycloak when an environment has auth disabled                      |
+| Group                  | Paths                                                        | Purpose                                                                                        |
+| ---------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| **Manifests**          | `kustomization.yaml`, `namespace.yaml`, `openldap/`, `jobs/` | Runnable resources (`kubectl apply -k .`)                                                      |
+| **Federation bundle**  | `keycloak-federation/`                                       | Declarative Keycloak LDAP provider, mappers, and apply/validate/revert scripts                 |
+| **Auth profile**       | `auth-profile-fragment.yaml`                                 | Loadable `profiles` fragment; merge as `adminPolicy.authProfiles` in the operator chart values |
+| **Egress destination** | `transport-policy-fragment.yaml`                             | Loadable `transport` fragment; merge under `adminPolicy.transport.egress.destinations`         |
+| **Sample data**        | `ldap-samples/`                                              | Optional LDIF for labs, with no passwords in it                                                |
+| **Runbook**            | `docs/OPERATOR_GUIDE.md`                                     | Step-by-step operations and troubleshooting                                                    |
 
 ## The lab directory is not the contract
 
 The directory in `openldap/` serves plaintext LDAP on the cluster network. That is a teaching directory: it is enough to exercise federation, and it does **not** satisfy the transport a real federation requires.
 
 [auth-profile-fragment.yaml](auth-profile-fragment.yaml) is the shape administrator policy takes for a directory you actually own: `ldaps://`, or `ldap://` with `startTlsRequired: true`, because a plaintext bind puts the credential on the network before any upgrade; a declared `Directory` egress destination the platform's policy-aware dialer reaches it through; and the same read-only edit mode, referenced bind credential, closed mapper vocabulary, and bounded synchronization this lab uses.
+
+The operator accepts this profile, but does not apply it yet. See [Operator gap](#operator-gap).
 
 ## Verify
 
@@ -94,3 +101,30 @@ For script-based validation and troubleshooting, use `docs/OPERATOR_GUIDE.md`.
 - Lab users are **`alice`**, **`bob`**, and **`carol`**, sharing the generated `demo-user-password`. `alice` is in the `admin` and `user` groups; the others are in `user`.
 - `dc=kamiwaza,dc=local` is the stock example base DN and `users.example.invalid` is a reserved non-resolvable domain (RFC 6761). Both are synthetic. Replace them for anything real.
 - CAC/PIV certificate login is documented in [`security/cac`](../cac), not here.
+
+## Operator gap
+
+The operator accepts a `LDAPThroughKeycloak` method in `adminPolicy.authProfiles`, and `auth-profile-fragment.yaml` loads. The operator has no runtime configurator for that method. A platform that selects the profile reports `ProviderIntentUntranslatable` on the identity capability and does not configure Keycloak. Until the operator implements the method, the workstation bundle in `keycloak-federation/` is the supported path. It writes the same read-only provider through the Keycloak admin API.
+
+## Cleanup
+
+```bash
+# with the port-forward from step 4 still open
+cd security/ldap/keycloak-federation
+KEYCLOAK_INSECURE_TLS=1 ./revert-keycloak-ldap.sh
+cd -
+kubectl delete -k security/ldap
+rm -rf security/ldap/local-secrets
+```
+
+`revert-keycloak-ldap.sh` removes only the provider, mappers, and role mappings named in `manifest.json`. It also removes the users it imported unless you set `REVERT_SKIP_REMOVE_IMPORTED_USERS=1`.
+
+## How this example was validated
+
+| Item                                                                        | Validated with                                                                                                                                                                         |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kustomization.yaml` (`namespace.yaml`, `openldap/`, `jobs/`)               | `kubectl apply -k --dry-run=server --validate=strict` with throwaway `local-secrets/` files: every object accepted.                                                                    |
+| `auth-profile-fragment.yaml` and `transport-policy-fragment.yaml`           | Merged into [../authentication/operator-values.yaml](../authentication/operator-values.yaml), rendered with `helm template`, and loaded through the manager's policy loader: accepted. |
+| Keycloak admin access (port-forward, `admin`, Secret `kamiwaza-user-admin`) | Token request and a read of the realm's user-storage components against an operator-managed Keycloak: both succeeded. No change was made.                                              |
+| `keycloak-federation/*.sh`                                                  | `bash -n` syntax check.                                                                                                                                                                |
+| Operator gap                                                                | Read from the operator auth component: only `BuiltInKeycloak` and `X509CAC` methods have a configurator.                                                                               |

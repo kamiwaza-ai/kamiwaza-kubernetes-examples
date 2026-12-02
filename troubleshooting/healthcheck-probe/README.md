@@ -50,7 +50,7 @@ A `failureThreshold: 1` startup probe with a short delay kills the container on 
 
 ## Step 2 — reproduce the probe by hand (the decisive step)
 
-Probes run *inside* the container. Reproduce the exact check during a `Running` window.
+Probes run _inside_ the container. Reproduce the exact check during a `Running` window.
 If the pod is in a 5-minute backoff, force a fresh start first:
 
 ```bash
@@ -80,7 +80,7 @@ app doesn't serve.
 
 ---
 
-## Step 3 — find what the app *does* serve
+## Step 3 — find what the app _does_ serve
 
 Probe the likely real endpoints to find the one that returns `2xx`:
 
@@ -100,10 +100,10 @@ done
 
 ## The two failure classes and their fixes
 
-| Class | Tell | Fix surface |
-| --- | --- | --- |
-| **Wrong target** (path/port/scheme) | hand-run probe returns 404/refused; a different path returns 200 | point the probe at the correct path/port |
-| **Too aggressive** (cold start) | hand-run probe returns 200 when run late, but the app needs > the probe's grace to first respond | raise `failureThreshold` / `initialDelaySeconds` / add `startPeriod` |
+| Class                               | Tell                                                                                             | Fix surface                                                          |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| **Wrong target** (path/port/scheme) | hand-run probe returns 404/refused; a different path returns 200                                 | point the probe at the correct path/port                             |
+| **Too aggressive** (cold start)     | hand-run probe returns 200 when run late, but the app needs > the probe's grace to first respond | raise `failureThreshold` / `initialDelaySeconds` / add `startPeriod` |
 
 ---
 
@@ -114,54 +114,53 @@ your change is reverted on the next reconcile.
 
 ### A. Kamiwaza extension (operator-owned)
 
-Extension pods (`kamiwaza-extensions` ns, managed by `kamiwaza-extension-operator`)
-get their probes from the `KamiwazaExtension` CR's `services[].healthCheck`. Editing the
-Deployment directly is futile — the operator re-renders it. Patch the CR:
+The Kamiwaza Platform Operator (`kamiwaza-platform-operator`, in `kamiwaza-system` by default) renders extension Deployments. It re-renders a Deployment that you edit directly, so change the owner instead. Extension workloads run in the namespace named by the administrator policy value `extensions.runtimeNamespace`.
+
+**Native `Extension` (`extensions.kamiwaza.io/v1alpha1`).** The probe comes from the pinned extension artifact, not from the custom resource. Each component in the artifact declares `health` with either `path` and `port` (HTTP) or `exec.command`, plus `initialDelaySeconds`, `periodSeconds`, `timeoutSeconds`, `failureThreshold`, and `startPeriod`. The operator renders one `health` block as the startup, liveness, and readiness probes. To fix the probe:
+
+1. Correct the component `health` in the extension artifact source.
+2. Publish the new artifact and record its digest.
+3. Point the `Extension` at the new digest:
 
 ```bash
-# services is an ordered list; confirm the index/name first
-kubectl -n kamiwaza-extensions get kamiwazaextension <cr> \
+kubectl -n <ext-ns> patch extensions.extensions.kamiwaza.io <name> --type=merge \
+  -p '{"spec":{"package":{"digest":"sha256:<new-artifact-digest>"}}}'
+```
+
+The operator verifies the digest before it renders. An artifact that does not hash to the declared digest is refused.
+
+**Legacy `KamiwazaExtension` (`extensions.kamiwaza.io/v1alpha1`).** This kind is deprecated and frozen (ADR-0020), and the API server prints a deprecation warning. The operator still reconciles it. Its probes come from `spec.services[].healthCheck`. Patch the custom resource:
+
+```bash
+# services is an ordered list; confirm the index and name first
+kubectl -n <ext-ns> get kamiwazaextensions.extensions.kamiwaza.io <cr> \
   -o jsonpath='{range .spec.services[*]}{.name}{"\n"}{end}'
 
 # guarded JSON patch (test the name at the index you target)
-kubectl -n kamiwaza-extensions patch kamiwazaextension <cr> --type=json -p '[
+kubectl -n <ext-ns> patch kamiwazaextensions.extensions.kamiwaza.io <cr> --type=json -p '[
   {"op":"test","path":"/spec/services/<i>/name","value":"frontend"},
   {"op":"replace","path":"/spec/services/<i>/healthCheck/exec/command",
    "value":["node","-e","fetch(\"http://127.0.0.1:3000/<basePath>/health\").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]}
 ]'
 ```
 
-The `healthCheck` schema also supports `httpGet` (`path`, `port`, `scheme`, `httpHeaders`)
-and `tcpSocket`, plus `initialDelaySeconds` / `periodSeconds` / `timeoutSeconds` /
-`startPeriod` / `failureThreshold`. Prefer `httpGet` with an explicit `path` when the
-image's baked-in `exec` script hard-codes the wrong route:
+The `healthCheck` schema also supports `httpGet` (`path`, `port`, `scheme`, `httpHeaders`) and `tcpSocket`, plus `initialDelaySeconds`, `periodSeconds`, `timeoutSeconds`, `startPeriod`, and `failureThreshold`. Prefer `httpGet` with an explicit `path` when the baked-in `exec` script of the image hard-codes the wrong route:
 
 ```bash
-kubectl -n kamiwaza-extensions patch kamiwazaextension <cr> --type=json -p '[
+kubectl -n <ext-ns> patch kamiwazaextensions.extensions.kamiwaza.io <cr> --type=json -p '[
   {"op":"test","path":"/spec/services/<i>/name","value":"frontend"},
-  {"op":"replace","path":"/spec/services/<i>/healthCheck/httpGet",
+  {"op":"remove","path":"/spec/services/<i>/healthCheck/exec"},
+  {"op":"add","path":"/spec/services/<i>/healthCheck/httpGet",
    "value":{"path":"/<basePath>/health","port":3000}},
   {"op":"replace","path":"/spec/services/<i>/healthCheck/failureThreshold","value":3}
 ]'
 ```
 
-### B. Helm-deployed service (chart-owned)
+If Core created the `KamiwazaExtension` from App Garden, Core can write the old probe again. Make the same change in the App Garden template.
 
-Set the probe in values and re-sync — never `kubectl edit` the Deployment:
+### B. Platform component (operator-owned)
 
-```yaml
-<component>:
-  livenessProbe:
-    httpGet: { path: /<basePath>/health, port: http }
-    initialDelaySeconds: 15
-    failureThreshold: 3
-  readinessProbe:
-    httpGet: { path: /<basePath>/health, port: http }
-```
-
-```bash
-helmfile -f cluster/helmfile.yaml.gotmpl -e <env> sync
-```
+The operator renders every platform component (Core, Keycloak, the frontend, the metadata catalog, and so on) from the `KamiwazaPlatform`. Neither the platform chart nor the custom resource exposes probe overrides. A wrong probe on a platform component is an operator defect: collect the evidence from Step 1 and Step 2 and report it. Do not patch the Deployment; the operator reverts the change.
 
 ### C. Plain Deployment you own
 
@@ -173,22 +172,24 @@ Edit the manifest in source and re-apply (`kubectl apply -f`), or
 ## Verify the fix
 
 ```bash
-# 1. the OWNER now carries the corrected probe (extension example):
-kubectl -n kamiwaza-extensions get deploy <cr>-<svc> \
-  -o jsonpath='{.spec.template.spec.containers[0].startupProbe}{"\n"}'
+# 1. The rendered Deployment carries the corrected probe:
+kubectl -n <ns> get deploy <deployment> \
+  -o jsonpath='{range .spec.template.spec.containers[*]}{.name}{": "}{.startupProbe}{"\n"}{end}'
 
-# 2. a fresh pod goes Ready and STAYS at 0 restarts:
-kubectl -n <ns> get pods -l <selector> -w     # Ctrl-C once Ready 1/1
+# 2. A new Pod becomes Ready and stays at 0 restarts:
+kubectl -n <ns> get pods -l <selector> -w     # Ctrl-C when Ready 1/1
 
-# 3. (extensions) the CR reports healthy:
-kubectl -n kamiwaza-extensions get kamiwazaextension <cr> \
+# 3a. Native Extension: the Ready condition is True.
+kubectl -n <ext-ns> get extensions.extensions.kamiwaza.io <name> \
+  -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}{"\t"}{.status.conditions[?(@.type=="Ready")].reason}{"\n"}'
+
+# 3b. Legacy KamiwazaExtension: the phase is Running and every service is ready.
+kubectl -n <ext-ns> get kamiwazaextensions.extensions.kamiwaza.io <cr> \
   -o jsonpath='phase={.status.phase} {range .status.services[*]}{.name}=ready:{.ready} {end}{"\n"}'
 # expect: phase=Running ... <svc>=ready:true
 ```
 
-**Pass:** new pod is `1/1 Running` with `restartCount: 0`, the old crashlooping
-ReplicaSet scales to 0, and (for extensions) the CR is `phase: Running`, all services
-`ready: true`.
+**Pass:** the new Pod is `1/1 Running` with `restartCount: 0`, and the old ReplicaSet scales to 0. A native `Extension` reports `Ready=True`. A legacy `KamiwazaExtension` reports `phase: Running` and `ready: true` for every service.
 
 ---
 
@@ -203,7 +204,7 @@ A real case from this platform:
   `http://127.0.0.1:3000/health`.
 - **Found:** app uses `basePath=/workrooms` (`KAMIWAZA_APP_PATH=/workrooms`), so
   `/health` → **404** but `/workrooms/health` → **200**.
-- **Fixed:** patched the `KamiwazaExtension` CR's `services[frontend].healthCheck.exec.command`
+- **Fixed:** patched the legacy `KamiwazaExtension` CR's `services[frontend].healthCheck.exec.command`
   to fetch `/workrooms/health`. Operator re-rendered the Deployment; new pod went
   `1/1 Running`, 0 restarts; CR `phase: Running`, `2/2 services ready`.
 

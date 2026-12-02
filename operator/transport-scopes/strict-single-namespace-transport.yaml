@@ -12,7 +12,7 @@
 # to verify its backend against, whatever the manager can see.
 #
 # What stays out of this namespace no matter how narrow the scope is: the
-# authority keys. They exist only in the manager/security namespace, in
+# authority keys. They exist only in the manager namespace, in
 # exact-name Secrets the isolated signer reads through the API. A namespace
 # administrator here cannot read or mount one, and this fragment has no field
 # that would let them.
@@ -51,7 +51,9 @@ transport:
     defaultTransport: PlatformTLS
     workloadIngressFloor: true
     hops:
-      - name: CoreToApplicationDatabase
+      # Core authenticates to its key-value store with a certificate from a
+      # named client identity.
+      - name: CoreToKeyValueStore
         transport: PlatformTLS
         authentication:
           type: MutualTLS
@@ -60,8 +62,9 @@ transport:
             clientIdentityRef: core-client
       # Verification is per identity even inside one namespace. Trust-domain
       # membership is not authorization, and an empty accepted list is invalid
-      # rather than permissive.
-      - name: CoreToKeyValueStore
+      # rather than permissive. The streamer accepts only the Core API
+      # ServiceAccount.
+      - name: CoreToRetrievalStreamer
         transport: PlatformTLS
         authentication:
           type: WorkloadIdentityX509
@@ -69,7 +72,7 @@ transport:
           workloadIdentityX509:
             trustDomain: kamiwaza-examples.example.com
             acceptedIdentities:
-              - "spiffe://kamiwaza-examples.example.com/ns/kamiwaza-examples/sa/kamiwaza-core"
+              - "spiffe://kamiwaza-examples.example.com/ns/kamiwaza-examples/sa/core-api"
 
   clientIdentities:
     - name: core-client

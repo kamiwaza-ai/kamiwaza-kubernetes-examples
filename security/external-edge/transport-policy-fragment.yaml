@@ -1,93 +1,145 @@
 # The edge half of one transport policy, as a loadable fragment.
 #
-# Merge the `transport` section into the AdminCapabilityPolicy document the
-# operator chart mounts at /etc/kamiwaza-policy/policy.yaml and bump
-# `adminPolicy.revision`. The fragment has `transport` at the root because that
-# is what the published schema declares and what the operator's own loader
-# accepts, so it can be validated on its own before it is merged.
+# This is a Helm values file for the operator release. Apply it on top of your
+# operator values with a new `adminPolicy.revision`; see the README.
 #
 # The platform never creates the Gateway. It owns the listener certificate,
 # HTTPRoute, BackendTLSPolicy, and the edge client-authority ConfigMap, and it
 # proves the outcome from the Gateway's own status. Everything below is intent
 # the administrator's Gateway must satisfy, not configuration of a Gateway.
 #
+# In this operator release, only `backendTLS` and the Gateway API attestation
+# change what the operator writes. The operator accepts and validates the
+# listener certificate, `httpsRedirect`, and `clientCertificate` fields, but
+# it does not yet issue the listener Secret, emit the redirect filter, or
+# publish the edge client authority. The README lists these gaps.
+#
 # Every name here is a placeholder. No credential, certificate body, private
 # host, or proxy URL appears in this file: the only host is the reserved
 # documentation domain, and the material the platform issues is referenced by
 # object name.
-transport:
-  issuance:
-    # The zero-configuration mode. It reaches no certificate controller, so
-    # this fragment works on a cluster that has none installed.
-    mode: PlatformIssued
+rbac:
+  # The chart refuses adminPolicy.transport without the transport manager RBAC.
+  transportManager:
+    enabled: true
+adminPolicy:
+  dependencies:
+    gatewayAPI:
+      # Edge client certificates need Gateway API v1.5.0 or later. The chart
+      # default (>=1.4.0) makes the operator refuse clientCertificate with
+      # EdgeFeatureUnsupported. State only what the installed bundle is.
+      versionConstraint: ">=1.5.0 <2.0.0"
+      # The Extended features the installed implementation serves. Attest only
+      # what it does serve.
+      attestedFeatures:
+        - BackendTLSPolicy
+        - HTTPRouteSchemeRedirect
+  transport:
+    issuance:
+      # The zero-configuration mode. It reaches no certificate controller, so
+      # this fragment works on a cluster that has none installed.
+      mode: PlatformIssued
 
-  trust:
-    bundleConfigMapName: kamiwaza-trust-bundle
-    publicRoots: Include
-    # Publication is per namespace because a BackendTLSPolicy authority
-    # reference is namespace-local and cannot point at a central namespace.
-    targetNamespaces:
-      - kamiwaza-examples
+    trust:
+      bundleConfigMapName: kamiwaza-trust-bundle
+      publicRoots: Include
+      # Publication is per namespace because a BackendTLSPolicy authority
+      # reference is namespace-local and cannot point at a central namespace.
+      targetNamespaces:
+        - kamiwaza-examples
 
-  floor:
-    minimumTLSVersion: TLS1.2
-    hostnameVerification: Required
+    floor:
+      minimumTLSVersion: TLS1.2
+      hostnameVerification: Required
 
-  edge:
-    listenerCertificate: PlatformIssued
-    # The Secret the administrator's listener references through
-    # `certificateRefs`. The platform writes it; the Gateway reads it.
-    listenerCertificateSecretName: kamiwaza-gateway-tls
-    # Scheme redirect and BackendTLSPolicy are Extended Gateway API features.
-    # RequireWhenSupported emits them where the GatewayClass advertises the
-    # feature and reports EdgeFeatureUnsupported where it does not, rather than
-    # emitting an object the implementation will reject.
-    httpsRedirect: RequireWhenSupported
-    backendTLS: RequireWhenSupported
-    clientCertificate:
-      # RequireValid is the only expressible mode. The insecure fallback mode
-      # admits an absent and an invalid certificate alike, so it is not a
-      # "verify if presented" option and the platform never selects it.
-      mode: RequireValid
-      # A ConfigMap distinct from the trust bundle above. The two answer
-      # different questions -- which clients may authenticate, and which
-      # servers the platform trusts -- and one name for both means whichever
-      # is written last silently replaces the other.
-      authorityConfigMapName: kamiwaza-edge-client-ca
-      # Gateway API standardizes no client-certificate header and cannot
-      # interpolate connection state, so forwarding is fulfilled outside the
-      # operator by the administrator's edge and credited only against
-      # recorded conformance evidence.
-      forwardingMode: ExternalEdgeHeader
-      externalEvidenceRef:
-        name: edge-conformance
-        key: result.json
+    edge:
+      listenerCertificate: PlatformIssued
+      # The Secret the administrator's listener references through
+      # `certificateRefs`. The platform writes it; the Gateway reads it.
+      listenerCertificateSecretName: kamiwaza-gateway-tls
+      # Scheme redirect and BackendTLSPolicy are Extended Gateway API features.
+      # RequireWhenSupported emits them where the GatewayClass advertises the
+      # feature and reports EdgeFeatureUnsupported where it does not, rather than
+      # emitting an object the implementation will reject.
+      httpsRedirect: RequireWhenSupported
+      backendTLS: RequireWhenSupported
+      clientCertificate:
+        # RequireValid is the only expressible mode. The insecure fallback mode
+        # admits an absent and an invalid certificate alike, so it is not a
+        # "verify if presented" option and the platform never selects it.
+        mode: RequireValid
+        # A ConfigMap distinct from the trust bundle above. The two answer
+        # different questions -- which clients may authenticate, and which
+        # servers the platform trusts -- and one name for both means whichever
+        # is written last silently replaces the other.
+        authorityConfigMapName: kamiwaza-edge-client-ca
+        # Gateway API standardizes no client-certificate header and cannot
+        # interpolate connection state, so forwarding is fulfilled outside the
+        # operator by the administrator's edge and credited only against
+        # recorded conformance evidence.
+        forwardingMode: ExternalEdgeHeader
+        externalEvidenceRef:
+          name: edge-conformance
+          key: result.json
 
-  internal:
-    defaultTransport: PlatformTLS
-    workloadIngressFloor: true
-    hops:
-      # The gateway terminates public TLS and re-originates to each published
-      # backend. Without these hops the request travels in clear inside the
-      # cluster after the edge has already terminated it.
-      - name: GatewayToCore
-        transport: PlatformTLS
-        authentication:
-          type: None
-      - name: GatewayToFrontend
-        transport: PlatformTLS
-        authentication:
-          type: None
-      - name: GatewayToIdentityProvider
-        transport: PlatformTLS
-        authentication:
-          type: None
+    internal:
+      defaultTransport: PlatformTLS
+      workloadIngressFloor: true
+      hops:
+        # The minimum Core hops; the migration scenario explains each one.
+        - name: CoreToApplicationDatabase
+          transport: PlatformTLS
+          authentication:
+            type: None
+        - name: InitializationJobToDatastore
+          transport: PlatformTLS
+          authentication:
+            type: None
+        - name: CoreToDistributedCompute
+          transport: PlatformTLS
+          authentication:
+            type: WorkloadIdentityX509
+            maxConnectionAge: 30m
+            workloadIdentityX509:
+              trustDomain: kamiwaza-examples.example.com
+              acceptedIdentities:
+                - spiffe://kamiwaza-examples.example.com/ns/kamiwaza-examples/sa/core-api
+                - spiffe://kamiwaza-examples.example.com/ns/kamiwaza-examples/sa/core-ray
+                - spiffe://kamiwaza-examples.example.com/ns/kamiwaza-examples/sa/core-scheduler
+        - name: CoreToRetrievalStreamer
+          transport: PlatformTLS
+          authentication:
+            type: WorkloadIdentityX509
+            maxConnectionAge: 30m
+            workloadIdentityX509:
+              trustDomain: kamiwaza-examples.example.com
+              acceptedIdentities:
+                - spiffe://kamiwaza-examples.example.com/ns/kamiwaza-examples/sa/core-api
+        - name: DistributedComputeInternal
+          transport: MeshDelegated
+          evidenceSource: AdminAttested
+          authentication:
+            type: None
+        # The gateway terminates public TLS and re-originates to each published
+        # backend. Without these hops the request travels in clear inside the
+        # cluster after the edge has already terminated it.
+        - name: GatewayToCore
+          transport: PlatformTLS
+          authentication:
+            type: None
+        - name: GatewayToFrontend
+          transport: PlatformTLS
+          authentication:
+            type: None
+        - name: GatewayToIdentityProvider
+          transport: PlatformTLS
+          authentication:
+            type: None
 
-  egress:
-    # The complete denied set. A regulated profile requires all four, and no
-    # profile permits fewer.
-    deniedNetworks:
-      - Loopback
-      - LinkLocal
-      - CloudMetadata
-      - PrivateRanges
+    egress:
+      # The complete denied set. No profile permits fewer.
+      deniedNetworks:
+        - Loopback
+        - LinkLocal
+        - CloudMetadata
+        - PrivateRanges

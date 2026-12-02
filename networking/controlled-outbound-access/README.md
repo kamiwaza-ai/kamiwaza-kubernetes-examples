@@ -1,42 +1,157 @@
 # Controlled outbound access
 
-## Purpose
+Let one extension reach one administrator-approved destination class through
+an external enforcing proxy. Direct, unlisted, IP-literal, and link-local
+requests stay denied.
 
-Allow one extension to reach one administrator-approved destination class through an external enforcing proxy. Direct, unlisted, IP-literal, and link-local requests remain denied.
+**Tags:** #networking #egress #extensions #enforcing-proxy
 
-## Grounded design
+## How it works
 
-Network infrastructure is an explicit prerequisite. The operator never installs or configures a proxy, mesh, CNI, or DNS policy. Administrator policy owns hosts, ports, trust, proxy authority, and conformance evidence.
+- The administrator declares the destination class `reviewed-echo` and the
+  proxy `egress-proxy` in `adminPolicy.transport.egress`.
+- The `Extension` selects the class by name in
+  `spec.networking.destinationClassRefs`. It names no host, port, proxy, or
+  credential.
+- The operator sets `HTTPS_PROXY` and `NO_PROXY` on the extension containers.
+  It projects the trust bundle and denies direct external egress with the
+  platform-owned NetworkPolicy `kamiwaza-egress-boundary-extension`.
+- The operator projects the proxy only while the protected proxy evidence is
+  current. Without it, the extension reports `EgressEnforcementUnavailable`
+  and stays closed.
+
+The operator never installs or configures a proxy, mesh, CNI, or DNS policy.
+For the full destination-class vocabulary, see
+[security/egress](../../security/egress/).
 
 ## Prerequisites
 
-- Administrator-owned TLS proxy Service `egress-proxy` in `egress-system`, labeled `app.kubernetes.io/name=egress-authority`.
-- Existing ConfigMaps `enterprise-trust` and `proxy-conformance` in manager security scope.
-- Existing Secret `extension-egress` in `kw-controlled-egress` with `HTTPS_PROXY` and `DESTINATION_URL`. Set the destination to the reviewed HTTPS echo authority. Do not commit values.
-- CNI enforcement of Kubernetes NetworkPolicy.
+- The [fresh platform quickstart](../../operator/quickstart/) inputs. This
+  scenario adds one overlay to release 2.
+- A CNI that enforces Kubernetes NetworkPolicy.
+- An administrator-owned TLS forward proxy. It listens at
+  `egress-proxy.egress-system.svc.cluster.local:3128`. It allows only the
+  hosts and ports of `reviewed-echo`, and it verifies names, resolved
+  addresses, redirects, and DNS rebinding.
+- A reviewed HTTPS echo service that returns the query arguments as JSON (for
+  example, `/get?marker=kamiwaza-egress`). Replace `echo.example.invalid` in
+  `operator-values.yaml` with its host.
 
-The proxy must verify destination name, port, resolution, redirects, DNS rebinding, and policy revision before loading credentials. The operator only projects references and NetworkPolicy.
+## Files
 
-## Apply and check
+| File                                         | Owner         | Purpose                                                      |
+| -------------------------------------------- | ------------- | ------------------------------------------------------------ |
+| [operator-values.yaml](operator-values.yaml) | Administrator | Release 2 overlay: transport egress class and proxy          |
+| [extension.yaml](extension.yaml)             | Tenant        | Package ConfigMap and the `Extension` that selects the class |
+| [egress-checks.yaml](egress-checks.yaml)     | Tester        | Ingress for the check, and the check Job                     |
+
+## 1. Create the administrator objects
+
+Create these objects in the manager namespace. Do not commit them.
 
 ```bash
-kubectl apply --server-side --field-manager=platform-operator-user -k .
-kubectl -n kw-controlled-egress wait --for=condition=Ready extension/outbound-client --timeout=10m
-kubectl -n kw-controlled-egress logs job/egress-check
+kubectl -n kamiwaza-examples-system create configmap egress-proxy-trust \
+  --from-file=ca.crt="${EGRESS_PROXY_CA_FILE:?Set the proxy CA file}"
 ```
 
-The check sends only a destination class. The extension obtains proxy and destination endpoints from an existing Secret and logs neither. One proxy request must return the expected marker. Four active probes must fail: unlisted public authority, direct approved-authority bypass, IP literal, and `169.254.169.254`.
+The proxy owner produces the conformance evidence after a test of the proxy
+against policy revision `examples-controlled-egress-r1`. Evidence older than
+24 hours is stale.
 
-## Contract gap exposed
+```bash
+kubectl -n kamiwaza-examples-system create configmap proxy-conformance \
+  --from-literal=result.json="$(cat <<EOF
+{"proxy":"egress-proxy","observedAt":"$(date -u +%Y-%m-%dT%H:%M:%SZ)","policyRevision":"examples-controlled-egress-r1","enforcesDestinationPolicy":true,"enforcedClasses":["reviewed-echo"]}
+EOF
+)"
+```
 
-Current clean `Extension` API has no typed destination-class field. `config.destinationClasses` is preserved JSON, so the operator cannot validate the selection or publish egress status from it. This scenario therefore requires both active NetworkPolicy/proxy checks and fails the tenant-policy boundary until a supported class-selection contract exists. Do not move the host or proxy URL into tenant intent.
+## 2. Install the operator with the egress policy
 
-Stop the external proxy in a disposable cluster. The extension must report an egress dependency wait with bounded retry and stay closed. Restore the same proxy and require recovery. An unknown class is terminal until intent changes; it is not retried as an outage.
+Install release 2 as the quickstart shows, with this overlay after the
+quickstart values:
+
+```bash
+helm upgrade --install kamiwaza-platform-operator \
+  "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
+  --version "${CHART_VERSION}" \
+  --namespace kamiwaza-examples-system \
+  --values ../../operator/quickstart/operator-values.local.yaml \
+  --values operator-values.yaml \
+  --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
+  --set-json 'image.pullSecrets=["kamiwaza-image-pull"]' \
+  --rollback-on-failure \
+  --timeout=10m
+```
+
+Then install or keep release 3 from the quickstart, and wait for
+`KamiwazaPlatform` `Ready=True`.
+
+## 3. Create the extension Secret
+
+The extension reads the destination URL from an existing Secret. The Secret
+must carry two binding annotations, so `Extension` write access cannot read an
+unrelated Secret.
+
+```bash
+DIGEST=$(awk '/digest: sha256:/ {print $2; exit}' extension.yaml)
+kubectl -n kamiwaza-examples create secret generic extension-egress \
+  --from-literal=DESTINATION_URL="https://${ECHO_HOST:?Set the echo host}/get?marker=kamiwaza-egress" \
+  --dry-run=client -o yaml |
+  kubectl annotate --local -f - -o yaml \
+    extensions.kamiwaza.ai/bound-extension=outbound-client \
+    extensions.kamiwaza.ai/bound-package-digest="${DIGEST}" |
+  kubectl apply --server-side -f -
+```
+
+## 4. Apply the extension and run the check
+
+```bash
+kubectl apply --server-side --field-manager=platform-operator-user -f extension.yaml
+kubectl -n kamiwaza-examples wait --for=condition=Ready \
+  extension.extensions.kamiwaza.io/outbound-client --timeout=10m
+kubectl -n kamiwaza-examples delete job/egress-check --ignore-not-found
+kubectl apply --server-side --field-manager=platform-operator-user -f egress-checks.yaml
+kubectl -n kamiwaza-examples wait --for=condition=complete job/egress-check --timeout=5m
+kubectl -n kamiwaza-examples logs job/egress-check
+```
+
+The check sends only a class name to the extension. The extension sends one
+request through the proxy, which must return the marker. Four probes must
+fail: an unlisted public host, a direct request that skips the proxy, an IP
+literal, and `169.254.169.254`.
+
+## Verification
+
+```bash
+kubectl -n kamiwaza-examples get extension.extensions.kamiwaza.io outbound-client \
+  -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.reason}{"\n"}{end}'
+kubectl -n kamiwaza-examples get networkpolicy kamiwaza-egress-boundary-extension
+kubectl -n kamiwaza-examples get deployment -l kamiwaza.ai/extension=outbound-client \
+  -o jsonpath='{range .items[*].spec.template.spec.containers[*].env[*]}{.name}{"\n"}{end}' |
+  grep -E '^(HTTPS_PROXY|NO_PROXY)$'
+```
+
+- The extension reports `Ready=True`.
+- The container has `HTTPS_PROXY` and `NO_PROXY` from the operator.
+- The check log prints `approved proxy path passed; four bypass paths denied`.
+
+## Failure modes
+
+- Delete the `proxy-conformance` ConfigMap, or let it become older than 24
+  hours. The extension reports `EgressEnforcementUnavailable`. The operator
+  removes the proxy projection, and the extension stays closed. Restore
+  current evidence to recover.
+- Change `destinationClassRefs` to a class that policy does not declare. The
+  extension reports `DestinationUndeclared` until the intent changes.
 
 ## Cleanup
 
 ```bash
-kubectl delete -k .
+kubectl -n kamiwaza-examples delete job/egress-check networkpolicy/egress-check-to-client --ignore-not-found
+kubectl delete -f extension.yaml
+kubectl -n kamiwaza-examples delete secret extension-egress
 ```
 
-Do not delete the external proxy, trust source, evidence object, or its credentials. Reapply must be a no-op.
+Do not delete the proxy, its trust ConfigMap, or its evidence while another
+workload selects the class.

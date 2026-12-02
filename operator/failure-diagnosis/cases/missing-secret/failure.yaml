@@ -1,15 +1,17 @@
+# Fault: a hosted model names a credential Secret that does not exist in the
+# namespace. The serving controller reports Ready=False with reason
+# ProviderCredentialPending and phase Pending. Creating the Secret repairs it;
+# the ModelDeployment itself does not change.
 apiVersion: serving.kamiwaza.io/v1alpha1
 kind: ModelDeployment
 metadata:
-  name: missing-secret-model
-  namespace: kw-failure-diagnosis
+  name: failure-missing-secret
 spec:
-  deploymentID: missing-secret-model
-  modelID: missing-secret-model
-  state: Running
+  deploymentId: 7d88a20c-007a-4c40-92b7-a31a74f3ad56
+  modelId: openai/gpt-4o-mini
+  state: running
   external:
-    providerProfileRef:
-      name: openrouter
+    provider: openrouter
     credentialSecretRef:
-      name: absent-provider-credential
+      name: failure-provider-credential
       key: credential

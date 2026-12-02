@@ -1,11 +1,15 @@
+# The package artifact. The operator reads it from this ConfigMap and verifies
+# that its SHA-256 digest equals spec.package.digest of the Extension. The
+# ConfigMap name is extension-bundle- plus the first 12 hex digits of the
+# digest. Change one byte of bundle.yaml and you must recompute both.
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: extension-bundle-406ea49e9072
-  namespace: kw-controlled-egress
+  name: extension-bundle-0c334d4b3097
+  namespace: kamiwaza-examples
 data:
   bundle.yaml: |
-    apiVersion: extensions.kamiwaza.io/bundle-v1alpha1
+    apiVersion: extensions.kamiwaza.ai/bundle-v1alpha1
     components:
     - name: client
       image: docker.io/library/python@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1
@@ -83,68 +87,20 @@ data:
         kind: scratch
 ---
 apiVersion: extensions.kamiwaza.io/v1alpha1
-kind: ExtensionRuntime
-metadata:
-  name: controlled-egress
-  namespace: kw-controlled-egress
-spec:
-  domain: egress.example.invalid
-  identity:
-    contractVersions:
-      - v1
----
-apiVersion: extensions.kamiwaza.io/v1alpha1
 kind: Extension
 metadata:
   name: outbound-client
-  namespace: kw-controlled-egress
-  labels:
-    kamiwaza.io/runtime: controlled-egress
+  namespace: kamiwaza-examples
 spec:
+  type: service
   package:
-    repository: example.invalid/kamiwaza/extensions/outbound-client
-    version: 1.0.0
-    digest: sha256:406ea49e9072e9fcfb87c435ff6c004d62999a4b10fe44348e98a5a79551b867
-  state: Running
+    digest: sha256:0c334d4b3097ea677e45f2643a2c4649fb728ebd2f7b7cde256be95b2f6ad14e
+  state: running
   secrets:
     existing:
       name: extension-egress
-  config:
-    destinationClasses:
+  networking:
+    # The only outbound grant. The class is declared in administrator policy.
+    # The Extension names no host, port, proxy, or credential.
+    destinationClassRefs:
       - reviewed-echo
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: outbound-client-egress
-  namespace: kw-controlled-egress
-spec:
-  podSelector:
-    matchLabels:
-      kamiwaza.io/extension: outbound-client
-      kamiwaza.io/component: client
-  policyTypes:
-    - Egress
-  egress:
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: kube-system
-          podSelector:
-            matchLabels:
-              k8s-app: kube-dns
-      ports:
-        - protocol: UDP
-          port: 53
-        - protocol: TCP
-          port: 53
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: egress-system
-          podSelector:
-            matchLabels:
-              app.kubernetes.io/name: egress-authority
-      ports:
-        - protocol: TCP
-          port: 3128

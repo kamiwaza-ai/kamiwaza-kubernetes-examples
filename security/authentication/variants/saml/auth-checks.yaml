@@ -56,7 +56,7 @@ spec:
                   return document
 
 
-              reject(base + "/v1/models", headers={"Authorization": "Bearer malformed"})
+              reject(base + "/api/models/", headers={"Authorization": "Bearer malformed"})
               reject(
                   base + "/realms/kamiwaza/broker/enterprise-saml/endpoint",
                   b"<invalid/>",

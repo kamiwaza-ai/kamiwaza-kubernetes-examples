@@ -13,7 +13,7 @@ Every value in this directory is an obviously synthetic placeholder. No credenti
 | Requiring and verifying the client certificate                                                             | administrator     | Gateway API frontend validation; the platform reads `Programmed`, `ResolvedRefs`, `Accepted` |
 | Forwarding the verified certificate, sanitizing headers, bounding the path, keeping clients off the origin | administrator     | recorded conformance evidence the platform reads by exact name                               |
 | Strict parsing, revocation freshness, principal mapping, session policy                                    | platform (origin) | enforced per request; fail-closed                                                            |
-| Which operation is forwarded, which Service serves it, which authorities validate                          | platform          | standard `HTTPRoute`, `BackendTLSPolicy`, and client-authority `ConfigMap` only              |
+| Which operation is forwarded, which Service serves it, which authorities validate                          | platform          | standard `HTTPRoute` and client-authority `ConfigMap` only                                   |
 
 Certificate forwarding is **not expressible in the routing standard**. Gateway API defines no client-certificate header and cannot interpolate connection state, and it exposes no revocation check anywhere. So the platform emits no provider resource kind, no adapter, and no vendor CRD for the edge; it states the public intent and reports somebody else's observation as exactly that. Adding another ingress implementation changes the edge, not the platform.
 
@@ -71,6 +71,8 @@ So the origin closes it per request — it accepts certificate fields only on th
 
 ## What the auth origin enforces
 
+This is the origin contract the platform depends on. The Core image the operator pins today does not implement it, and the operator does not configure it. See [Operator gaps](#operator-gaps).
+
 - strict RFC 8941 parsing of `Client-Cert` and `Client-Cert-Chain`; a field that does not decode exactly is refused, never repaired, because a parser that fixes a nearly-right field cannot tell a conformant edge from a caller who guessed the encoding;
 - configured size and chain-length limits, and rejection of duplicate singleton or malformed fields, before any identity processing;
 - certificate time, required usage and policy, and source-identity extraction by named strategy — never a regex over a subject, which is how an attacker-chosen field becomes the principal;
@@ -87,63 +89,73 @@ CAC/PIV proves an authentication event and a source identity. It grants nothing.
 
 The platform provides none of this:
 
-| You supply                                                                                      | Where it goes                                                                           |
-| ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| The TLS edge itself, and its conformance evidence                                               | your infrastructure; the evidence object named in `edge.externalEvidenceRef`            |
-| A conformant Gateway with frontend validation in `AllowValidOnly` mode, on Gateway API >= 1.5.0 | [gateway-frontend-validation.yaml](gateway-frontend-validation.yaml) is the shape       |
-| The approved client certificate authority bundle                                                | `local-secrets/client-authorities.pem`, published as ConfigMap `cac-client-authorities` |
-| The edge workload identity for the proxy-origin hop                                             | `edge.backendClientIdentityRef` in administrator policy                                 |
-| The edge shared secret and the principal secret                                                 | Secret `cac-edge-origin`, generated locally (at least 32 characters each)               |
-| The issuer names your PKI publishes                                                             | Secret `cac-edge-origin` key `allowed-issuers`                                          |
-| Revocation data, refreshed inside its TTL                                                       | Secret `cac-revocation-source`, mounted read-only into the origin                       |
-| A published `AuthProfile` in administrator policy                                               | [auth-profile-fragment.yaml](auth-profile-fragment.yaml), merged into `policy.yaml`     |
-
-The revocation document the origin reads is a JSON object with a `generated_at` timestamp and the revoked serials your PKI publishes. This example ships no copy of it and no field for it: those serials are certificate identifiers, and the file belongs in a Secret you create outside this repository.
+| You supply                                                                                      | Where it goes                                                                                                                 |
+| ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| The TLS edge itself, and its conformance evidence                                               | ConfigMap `cac-edge-conformance` in the operator release namespace, named in `edge.externalEvidenceRef`                       |
+| Revocation evidence, refreshed inside `maxEvidenceAge`                                          | ConfigMap `cac-revocation-evidence` in the operator release namespace, named in `revocation.evidenceSource`                   |
+| Assurance evidence                                                                              | ConfigMap `cac-assurance-evidence` in the operator release namespace, named in `assurance.evidenceRef`                        |
+| A conformant Gateway with frontend validation in `AllowValidOnly` mode, on Gateway API >= 1.5.0 | [gateway-frontend-validation.yaml](gateway-frontend-validation.yaml) is the shape                                             |
+| The approved client certificate authority bundle                                                | `local-secrets/client-authorities.pem`, published as ConfigMap `cac-client-authorities`                                       |
+| The edge workload identity for the proxy-origin hop                                             | `transport.clientIdentities[]` entry `cac-edge-client`, named by `edge.backendClientIdentityRef`                              |
+| A published auth profile in administrator policy                                                | [auth-profile-fragment.yaml](auth-profile-fragment.yaml), merged into `adminPolicy.authProfiles` of the operator chart values |
 
 ## Files
 
-| File                                                                             | Purpose                                                                           |
-| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| [auth-profile-fragment.yaml](auth-profile-fragment.yaml)                         | a loadable `profiles` fragment; merge it as `authProfiles` in the policy document |
-| [platform-profile-selection.yaml](platform-profile-selection.yaml)               | merge patch selecting the approved profile by name                                |
-| [gateway-frontend-validation.yaml](gateway-frontend-validation.yaml)             | reference shape for the administrator-owned Gateway                               |
-| [edge-conformance-evidence.example.yaml](edge-conformance-evidence.example.yaml) | shape of the five conformance records (not for applying)                          |
-| [revocation-evidence.example.yaml](revocation-evidence.example.yaml)             | shape of the revocation record (not for applying)                                 |
-| [core-values-snippet.yaml](core-values-snippet.yaml)                             | auth-origin configuration for the Helmfile lifecycle                              |
-| [kustomization.yaml](kustomization.yaml)                                         | generates `cac-edge-origin` and `cac-client-authorities` from local files         |
+| File                                                                             | Purpose                                                                |
+| -------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| [auth-profile-fragment.yaml](auth-profile-fragment.yaml)                         | a loadable `profiles` fragment; merge it as `adminPolicy.authProfiles` |
+| [platform-profile-selection.yaml](platform-profile-selection.yaml)               | merge patch selecting the approved profile by name                     |
+| [gateway-frontend-validation.yaml](gateway-frontend-validation.yaml)             | reference shape for the administrator-owned Gateway                    |
+| [edge-conformance-evidence.example.yaml](edge-conformance-evidence.example.yaml) | shape of the five conformance records (not for applying)               |
+| [revocation-evidence.example.yaml](revocation-evidence.example.yaml)             | shape of the revocation record (not for applying)                      |
+| [kustomization.yaml](kustomization.yaml)                                         | generates `cac-client-authorities` from a local file                   |
+
+## Prerequisites
+
+- An operator release you may change. Step 3 replaces the immutable admin policy, which restarts the manager with a new revision. Do not run this on a shared install without its owner's approval.
+- An administrator-owned Gateway on Gateway API 1.5.0 or later, named by `adminPolicy.routing.gateway`.
+- The `GatewayToCore` hop on `PlatformTLS`. Certificate login refuses a plaintext Core origin (`HopUnprotected`).
+- The external TLS edge and its conformance run.
 
 ## Steps
 
-1. **Stand up and prove the edge.** Every scenario in the conformance matrix of the edge contract has to pass, and the run has to produce the five records plus the revocation record. Login stays closed until it does.
+1. **Stand up and prove the edge.** Every scenario in the conformance matrix of the edge contract has to pass. The run produces the five records plus the revocation record. Login stays closed until it does.
 
-2. **Create the local material and apply the generated objects:**
+2. **Publish the client authorities:**
 
-```bash
-mkdir -p security/cac/local-secrets
-openssl rand -base64 48 | tr -d '\n' > security/cac/local-secrets/edge-shared-secret
-openssl rand -base64 48 | tr -d '\n' > security/cac/local-secrets/principal-secret
-printf '["<issuer distinguished names your PKI publishes>"]' > security/cac/local-secrets/allowed-issuers
-cp <your client authority bundle>.pem security/cac/local-secrets/client-authorities.pem
-kubectl diff -k security/cac
-kubectl apply -k security/cac
-```
+   ```bash
+   mkdir -p security/cac/local-secrets
+   cp <your client authority bundle>.pem security/cac/local-secrets/client-authorities.pem
+   kubectl diff -k security/cac
+   kubectl apply -k security/cac
+   ```
 
-3. **Publish the profile.** `auth-profile-fragment.yaml` has the root key `profiles`, which is what the published schema declares and what the operator's own loader accepts, so it can be validated before it is merged. Merge its list as `authProfiles` into the AdminCapabilityPolicy document the operator chart mounts, and bump `adminPolicy.revision`. The policy ConfigMap is immutable, so a changed document needs a new revision; evidence recorded against the old revision is downgraded to attestation, and a regulated profile refuses it, so re-record the conformance evidence after the bump.
+3. **Publish the profile.** Merge the `profiles` list of `auth-profile-fragment.yaml` as `adminPolicy.authProfiles` in the operator chart values. In the same values, declare the transport client identity `cac-edge-client` and `transport.edge.clientCertificate`. [../authentication/operator-values.yaml](../authentication/operator-values.yaml) shows both. Without the client identity the manager refuses the policy with `client identity "cac-edge-client" is not declared (ClientIdentityInvalid)`. Set a new `adminPolicy.revision`, because the policy ConfigMap is immutable. Then upgrade the operator release:
+
+   ```bash
+   helm upgrade kamiwaza-platform-operator "${OPERATOR_CHART}" \
+     --namespace kamiwaza-system --reuse-values --values operator-values.cac.yaml \
+     --atomic --timeout=10m
+   ```
+
+   Evidence recorded against the old revision is downgraded to attestation, and a regulated profile refuses it. Re-record the conformance evidence after the upgrade, into the operator release namespace.
 
 4. **Point the Gateway at the authorities.** Add `spec.tls.frontend.default.validation` to the administrator-owned Gateway as shown in `gateway-frontend-validation.yaml`. On Gateway API 1.4 and below these fields are silently pruned, which leaves no client-certificate requirement at all.
 
 5. **Select the profile:**
 
-```bash
-kubectl -n kamiwaza patch kamiwazaplatform kamiwaza \
-  --type merge --patch-file security/cac/platform-profile-selection.yaml
-```
-
-6. **Configure the origin.** On the Helmfile lifecycle, merge `core-values-snippet.yaml` into `cluster/values/overrides.yaml` and sync. Setting `AUTH_GATEWAY_CAC_EDGE_PROFILE=rfc9440` is what selects the strict contract; leaving it unset keeps the installation's existing behaviour unchanged.
+   ```bash
+   kubectl -n kamiwaza patch kamiwazaplatform kamiwaza \
+     --type merge --patch-file security/cac/platform-profile-selection.yaml
+   ```
 
 ## Verification
 
 ```bash
+# The selected profile.
+kubectl -n kamiwaza get kamiwazaplatform kamiwaza \
+  -o jsonpath='{range .status.capabilities[?(@.name=="identityAndAccess")]}{.allowed}{"\t"}{.reason}{"\n"}{end}'
+
 # The published certificate-login verdict: allowed, evidence class, and reason.
 kubectl -n kamiwaza get kamiwazaplatform kamiwaza \
   -o jsonpath='{range .status.capabilities[?(@.name=="certificateLogin")]}{.allowed}{"\t"}{.source}{"\t"}{.reason}{"\n"}{end}'
@@ -152,17 +164,15 @@ kubectl -n kamiwaza get kamiwazaplatform kamiwaza \
 kubectl -n kamiwaza get kamiwazaplatform kamiwaza \
   -o jsonpath='{range .status.advisories[?(@.capability=="certificateLogin")]}{.reason}{"\t"}{.message}{"\n"}{end}'
 
-# The standard objects the platform publishes for the protected operation.
+# The forwarding route the platform publishes only for a proven edge.
 kubectl -n kamiwaza get httproute cac-login -o yaml
-kubectl -n kamiwaza get backendtlspolicy cac-login-origin
-kubectl -n kamiwaza get configmap cac-client-authorities
 
 # The listener proof the platform credits: all three, at the observed generation.
-kubectl -n kamiwaza get gateway kamiwaza-gateway \
+kubectl -n "${GATEWAY_NAMESPACE}" get gateway "${GATEWAY_NAME}" \
   -o jsonpath='{range .status.listeners[*]}{.name}{"\t"}{range .conditions[*]}{.type}={.status}{" "}{end}{"\n"}{end}'
 ```
 
-`source` is `ExternallyObserved` or `AdminAttested` and never `PlatformObserved`. `allowed: false` with a reason is the fail-closed state, not an error: the platform publishes no forwarding route for an unproven edge.
+`source` is `ExternallyObserved` or `AdminAttested` and never `PlatformObserved`. `allowed: false` with a reason is the fail-closed state, not an error: the platform publishes no `cac-login` route for an unproven edge. The route sends `/api/auth/cac/login` (exact match) to Service `core-api` port `7779`. Core owns the only `BackendTLSPolicy` for that Service.
 
 ## Failure reasons
 
@@ -178,8 +188,30 @@ kubectl -n kamiwaza get gateway kamiwaza-gateway \
 | `ClientCertificateRejected`         | chain, time, usage, policy, or revocation check failed     | terminal for that attempt     |
 | `IdentityContextIncomplete`         | source identity, assurance, or ReBAC pre-admission missing | terminal for that attempt     |
 
-## Migration from the previous version of this example
+## Operator gaps
 
-The previous version configured a specific ingress product directly: vendor `Middleware` and `IngressRoute` kinds, non-standard forwarded-certificate field names, and a **plaintext copy of the edge shared secret in a Middleware header**, which put the credential in a values file, in Git, and in every rendered manifest. None of that is part of this contract and the platform emits none of it.
+The operator publishes the certificate-login capability, the status, and the `cac-login` route. It does not configure the auth origin, so a proven edge still cannot complete a login:
 
-An installation still running that configuration keeps working: the auth origin's legacy forwarded-header flow is unchanged and remains the default, and `AUTH_GATEWAY_CAC_EDGE_PROFILE` unset means exactly today's behaviour. Moving to the contract above means moving your edge to the canonical RFC 9440 fields, proving the five outcomes, and rotating the shared secret that was previously committed.
+- The operator projects no certificate-login setting into Core. Core reads `AUTH_GATEWAY_CERTIFICATE_ENABLED`, `AUTH_GATEWAY_MTLS_REQUIRED`, `AUTH_GATEWAY_EDGE_SHARED_SECRET`, `AUTH_GATEWAY_CERTIFICATE_ALLOWED_ISSUERS`, and the revocation cache settings. The operator sets none of them, and `KamiwazaPlatform` has no field that carries them. Core therefore keeps certificate login disabled.
+- The strict RFC 9440 origin profile described in [What the auth origin enforces](#what-the-auth-origin-enforces) is not in the Core image the operator pins.
+
+The earlier Helmfile values snippet for the origin is removed. The operator lifecycle does not read Helmfile values.
+
+## Cleanup
+
+Remove the profile selection, then the authorities. Restore the previous operator values with a new revision.
+
+```bash
+kubectl -n kamiwaza patch kamiwazaplatform kamiwaza --type json \
+  -p '[{"op":"remove","path":"/spec/components/identityAndAccess/profileRef"}]'
+kubectl delete -k security/cac
+```
+
+## How this example was validated
+
+| File                                                                       | Validated with                                                                                                                                                                                                                                                                                                          |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auth-profile-fragment.yaml`                                               | Merged as `adminPolicy.authProfiles` into [../authentication/operator-values.yaml](../authentication/operator-values.yaml), rendered with `helm template`, and loaded through the manager's policy loader: accepted. Merged into the chart defaults alone, it is refused for the undeclared `cac-edge-client` identity. |
+| `platform-profile-selection.yaml`                                          | `kubectl patch --type merge --dry-run=server` against a live `KamiwazaPlatform`: accepted, `profileRef` is `cac-piv`.                                                                                                                                                                                                   |
+| `kustomization.yaml`, `*.example.yaml`, `gateway-frontend-validation.yaml` | `kubectl apply --dry-run=server --validate=strict` (the kustomization with a throwaway self-signed authority file): accepted. The Gateway accepted `spec.tls.frontend` on a Gateway API 1.5 install.                                                                                                                    |
+| Operator gaps                                                              | Read from the operator auth component and from Core `develop` settings.                                                                                                                                                                                                                                                 |

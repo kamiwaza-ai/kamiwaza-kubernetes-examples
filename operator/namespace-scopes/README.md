@@ -14,9 +14,11 @@ Choose where the shared manager runs and which namespaces it can watch. Placemen
 
 `manager.watchAnyNamespace: false` requires a non-empty `watchNamespaces` list. `manager.watchAnyNamespace: true` requires that list to be empty and still requires explicit `adminPolicy.allowedTargetNamespaces` entries.
 
+Each values file also sets `adminPolicy.extensions.platformNamespace` and `adminPolicy.extensions.runtimeNamespace`. The chart defaults both to `kamiwaza`. The chart refuses a platform namespace that is not a target namespace, and a runtime namespace that is not an approved extension namespace. The default extension sandbox (`sandbox: Namespaced`, provider `ExtensionManaged`) runs in the runtime namespace, so that namespace must also be watched.
+
 Watch scope is only half of the decision. Where the trust distribution is published, and which workload identities are accepted, is transport policy, and it has to agree with the scope chosen here: a namespace the manager can see but the policy does not name gets no distribution, and a `BackendTLSPolicy` authority reference is namespace-local so it cannot borrow another namespace's copy. The paired transport policy for each scope is in [transport-scopes](../transport-scopes/).
 
-Use the [canonical operator installation](../quickstart/#4-install-the-shared-manager)
+Use the [canonical operator installation](../quickstart/)
 with exactly one values file below. On an existing release, apply the selected
 scope through the [chart upgrade workflow](../chart-upgrades/) and wait for the
 manager rollout. Never install a second manager to change watch scope.
@@ -57,7 +59,7 @@ This mode uses a cluster-wide cache and a non-sensitive ClusterRole. Secret muta
 kubectl -n kamiwaza-examples-system get deployment,serviceaccount,role,rolebinding
 kubectl -n kamiwaza-examples get role,rolebinding
 kubectl auth can-i --as=system:serviceaccount:kamiwaza-examples-system:kamiwaza-platform-operator \
-  get kamiwazaplatforms.platform.kamiwaza.io -n kamiwaza-examples
+  get kamiwazaplatforms.platform.kamiwaza.ai -n kamiwaza-examples
 kubectl auth can-i --as=system:serviceaccount:kamiwaza-examples-system:kamiwaza-platform-operator \
   get nodes
 kubectl auth can-i --as=system:serviceaccount:kamiwaza-examples-system:kamiwaza-platform-operator \
@@ -68,7 +70,7 @@ For a separately placed bounded manager, the first authorization check must retu
 
 ## Invariants
 
-- One manager Deployment and one ServiceAccount run all three controllers.
+- One manager Deployment and one ServiceAccount run every controller: platform, extensions, and model serving.
 - Tenant resources cannot widen the watch set, immutable policy, or RBAC overlays.
 - The manager does not create Namespaces.
-- Optional destructive cleanup, sandbox, host discovery, dynamic RBAC, cross-namespace resources, and SCC integration require separate administrator-installed overlays and matching immutable policy.
+- Destructive cleanup, host discovery, cross-namespace resources, and transport authority stay off until the administrator enables them in chart values (`rbac.destructiveCleanup`, `adminPolicy.extensions.hostDiscovery`, `adminPolicy.extensions.allowCrossNamespaceResources`, `rbac.transportManager`). Namespaced sandbox capacity and namespaced dynamic RBAC are on by default and stay inside the watched namespaces.

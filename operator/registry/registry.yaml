@@ -87,6 +87,9 @@ spec:
     spec:
       serviceAccountName: registry
       automountServiceAccountToken: false
+      # The quickstart pull Secret. The image is in a private registry.
+      imagePullSecrets:
+        - name: kamiwaza-image-pull
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532

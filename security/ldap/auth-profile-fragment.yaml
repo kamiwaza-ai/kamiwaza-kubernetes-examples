@@ -2,11 +2,10 @@
 #
 # This file is a loadable auth-profile fragment: its root key is `profiles`,
 # which is what the published schema declares and what the operator's own
-# loader accepts, so it can be checked before it is merged. Inside the whole
-# AdminCapabilityPolicy document (`policy.yaml`) the same list is `authProfiles`
-# — one document holds several kinds of profile and an unqualified `profiles`
-# would not say which. Rename the key when you merge; do not paste this root
-# into the document.
+# loader accepts, so it can be checked before it is merged. In the
+# operator chart values the same list is `adminPolicy.authProfiles`; the chart
+# renders it into the AdminCapabilityPolicy document (`policy.yaml`). Rename the
+# key when you merge; do not paste this root into the values.
 #
 # The egress destination this method reaches the directory through is a
 # separate loadable fragment, transport-policy-fragment.yaml, because it merges

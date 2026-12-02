@@ -38,8 +38,8 @@ adminPolicy:
     requireDigests: true
     allowedRepositoryPrefixes:
       - ghcr.io/kamiwaza-internal/
+      - cgr.dev/kamiwaza/
       - ghcr.io/authzed/
-      - ghcr.io/agentgateway/
     pullSecretNames:
       - registry-pull
   modelRegistry:
@@ -51,7 +51,8 @@ adminPolicy:
   metadataCatalog:
     provider: DataHub
   observability:
-    allowedModes: [Disabled]
+    allowedModes:
+      - Disabled
     approvedSinks: []
     monitoring:
       enabled: false
@@ -71,6 +72,8 @@ adminPolicy:
     hostDiscovery: Disabled
     sandbox: Disabled
     dynamicRBAC: Disabled
+    platformNamespace: kw-metadata-catalog
+    runtimeNamespace: kw-metadata-catalog
   dependencies:
     certManager:
       managementPolicy: External

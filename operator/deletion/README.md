@@ -1,85 +1,121 @@
 # Delete a platform and retain data
 
-Delete a `KamiwazaPlatform` with the default `RetainData` policy while preserving PVCs, Secrets, external resources, and independent extension roots.
+Uninstall the platform release with the default `RetainData` policy. Verify that PVCs, generated Secrets, database contents, and independent extension and model roots stay. Then install the release again and verify that the new platform uses the retained data.
 
 **Tags:** #operator #deletion #retention #recovery
 
-This workflow deletes the platform root and its ordinary stateless children. Run only with current backups and an approved recovery plan. It intentionally does not automate `DeleteAll`.
+This workflow deletes the `KamiwazaPlatform` and its stateless children. The platform is unavailable until the reinstall is Ready. Run it only on a disposable installation or with current backups and an approved recovery plan. For `RetainAll` and `DeleteAll`, use [retention and recovery](../retention-recovery/).
 
-The commands use the dedicated `kamiwaza-examples` namespace. Replace it only
-after selecting and recording the intended platform namespace.
+## How deletion works
 
-## Deletion policies
+Helm is the complete install interface (ADR-0066). `helm uninstall` of the platform release deletes the `KamiwazaPlatform`. The operator finalizer then applies `spec.deletionPolicy`:
 
-| Policy       | Result                                                                                                                                         |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `RetainData` | Delete ordinary owned stateless children; retain PVCs, Secrets, database contents, external certificate material, and extension roots          |
-| `RetainAll`  | Orphan platform children for inspection or later transfer                                                                                      |
-| `DeleteAll`  | Delete retained platform Secrets and PVCs selected by exact platform UID; requires policy, RBAC overlay, and UID/generation-bound confirmation |
+| Policy       | Result                                                                                                                                       |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RetainData` | Default. Deletes stateless owned children. Keeps PVCs, generated and referenced Secrets, database contents, and extension and model roots.   |
+| `RetainAll`  | Orphans every platform child for inspection or later transfer.                                                                               |
+| `DeleteAll`  | Also deletes retained PVCs and Secrets labeled with the exact platform UID. Needs administrator policy, an RBAC overlay, and a confirmation. |
 
-`KamiwazaPlatform` and `KamiwazaExtension` are independent aggregate roots. Neither owns the other.
+`KamiwazaPlatform`, `Extension`, and `KamiwazaExtension` are independent roots. `ModelDeployment` is serving intent that Core writes. Platform deletion does not delete any of them.
 
-## 1. Confirm the safe policy and capture inventory
+A reinstall with the same `spec.clusterID` binds retained data to the new platform. The operator relabels retained PVCs and Secrets that carry the same `platform.kamiwaza.ai/cluster-id` with the new platform UID. It reuses each existing generated Secret by name and never rewrites its data.
 
-```bash
-kubectl -n kamiwaza-examples get kamiwazaplatform kamiwaza \
-  -o custom-columns=NAME:.metadata.name,UID:.metadata.uid,POLICY:.spec.deletionPolicy,PHASE:.status.phase
-PLATFORM_UID="$(kubectl -n kamiwaza-examples get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')"
-test -n "${PLATFORM_UID}"
-kubectl -n kamiwaza-examples get pvc,secret \
-  -l "platform.kamiwaza.io/uid=${PLATFORM_UID}" \
-  -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid
-kubectl -n kamiwaza-examples get kamiwazaextensions.extensions.kamiwaza.io
-```
+## Prerequisites
 
-Require `spec.deletionPolicy` to be `RetainData` or omitted. Capture PVC UIDs and Secret content hashes through an approved non-printing procedure.
+- The [quickstart](../quickstart/) platform release `kamiwaza` is installed in namespace `kamiwaza-examples`, reports `Ready=True`, and its values declare `spec.clusterID`.
+- Your copy of the quickstart `platform-values.local.yaml` is available. The reinstall must use the same values.
+- Permission to `exec` into the database pods, to read the PostgreSQL system identifier.
 
-## 2. Start deletion
-
-Do not uninstall the manager first. It must process the platform finalizer and report retained identities.
+## 1. Confirm the policy and capture the baseline
 
 ```bash
-kubectl -n kamiwaza-examples delete kamiwazaplatform kamiwaza --wait=false
-kubectl -n kamiwaza-examples get kamiwazaplatform kamiwaza -w
+NS=kamiwaza-examples
+kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
+  -o custom-columns=UID:.metadata.uid,CLUSTER:.spec.clusterID,POLICY:.spec.deletionPolicy,VERSION:.status.currentVersion
+OLD_UID="$(kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')"
+test -n "${OLD_UID}"
+kubectl -n "${NS}" get pvc,secret -l "platform.kamiwaza.ai/uid=${OLD_UID}" \
+  -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid,VERSION:.metadata.resourceVersion \
+  > /tmp/deletion-retained-before.txt
+kubectl -n "${NS}" exec core-postgres-0 -- \
+  psql -U core -d postgres -tAc 'select system_identifier from pg_control_system()' \
+  > /tmp/deletion-core-db-before.txt
+kubectl -n "${NS}" exec keycloak-postgres-0 -- \
+  psql -U keycloak -d postgres -tAc 'select system_identifier from pg_control_system()' \
+  > /tmp/deletion-identity-db-before.txt
+kubectl -n "${NS}" get kamiwazaextensions.extensions.kamiwaza.io,extensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io \
+  -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid \
+  > /tmp/deletion-roots-before.txt
 ```
 
-While the root is finalizing, inspect `status.retainedResources` and Events in another terminal:
+Require `POLICY` to be `RetainData`. The PostgreSQL system identifier is created once by `initdb`. The same value after recovery proves that the database was not initialized again.
+
+## 2. Uninstall the platform release
+
+Do not uninstall the operator release first. The manager must run the platform finalizer.
 
 ```bash
-kubectl -n kamiwaza-examples get kamiwazaplatform kamiwaza \
-  -o jsonpath='{range .status.retainedResources[*]}{.kind}{"\t"}{.namespace}{"\t"}{.name}{"\t"}{.reason}{"\n"}{end}'
-kubectl -n kamiwaza-examples get events --sort-by=.metadata.creationTimestamp
+helm -n "${NS}" uninstall kamiwaza
+kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
+  -o jsonpath='{range .status.retainedResources[*]}{.identity.kind}{"\t"}{.identity.name}{"\t"}{.reason}{"\n"}{end}'
+kubectl -n "${NS}" wait --for=delete kamiwazaplatform/kamiwaza --timeout=10m
 ```
 
-Do not remove the finalizer manually.
+The second command shows the retained inventory while the finalizer runs. It can report `NotFound` if deletion is already complete. Never remove the finalizer by hand.
 
 ## 3. Verify retention and isolation
 
-After the root disappears:
-
 ```bash
-kubectl -n kamiwaza-examples wait \
-  --for=delete kamiwazaplatform/kamiwaza \
-  --timeout=10m
-kubectl -n kamiwaza-examples get pvc,secret \
-  -l "platform.kamiwaza.io/uid=${PLATFORM_UID}" \
-  -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid
-kubectl -n kamiwaza-examples get kamiwazaextensions.extensions.kamiwaza.io
+kubectl -n "${NS}" get pvc,secret -l "platform.kamiwaza.ai/uid=${OLD_UID}" \
+  -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid,VERSION:.metadata.resourceVersion \
+  > /tmp/deletion-retained-after.txt
+diff /tmp/deletion-retained-before.txt /tmp/deletion-retained-after.txt
+kubectl -n "${NS}" get kamiwazaextensions.extensions.kamiwaza.io,extensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io \
+  -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid \
+  > /tmp/deletion-roots-after.txt
+diff /tmp/deletion-roots-before.txt /tmp/deletion-roots-after.txt
+kubectl -n "${NS}" get deployments -l app.kubernetes.io/managed-by=kamiwaza-platform-operator
 ```
 
-Require retained PVC and Secret identities to match the baseline. Extension roots and extension-owned children must remain. Ordinary platform-owned stateless resources may be garbage-collected.
+Both diffs must be empty. Stateless platform Deployments are gone or terminating. Extension children stay.
 
-## Recovery
+## 4. Recover
 
-Create a compatible replacement root in the same namespace and reference retained identities through supported existing-Secret and storage fields. Run [adoption Preview](../adoption/) before transferring compatible unowned resources. Verify PVC UIDs, Secret hashes, database identity, and endpoints before Explicit adoption.
+Install the platform release again with the same chart version and values. `CHART_REPOSITORY` and `CHART_VERSION` are the quickstart variables.
 
-## About `DeleteAll`
+```bash
+helm upgrade --install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
+  --version "${CHART_VERSION}" \
+  --namespace "${NS}" \
+  --values platform-values.local.yaml
+helm -n "${NS}" test kamiwaza --timeout 35m
+NEW_UID="$(kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')"
+test "${NEW_UID}" != "${OLD_UID}"
+```
 
-`DeleteAll` requires all of the following:
+`helm test` passes only when the platform reports `Ready=True` for its current generation.
 
-- Immutable policy sets `operations.deleteAllAllowed: true`.
-- The manager has the scope-matched destructive-cleanup RBAC overlay.
-- `spec.deletionPolicy` is `DeleteAll`.
-- `spec.destructiveConfirmation` is exactly `delete:<platform UID>:<resulting generation>` in the same isolated spec update.
+## 5. Verify recovery
 
-Because the operation is irreversible and the token depends on live UID and generation, this repository does not provide a copy-paste command. Follow the reviewed release deletion procedure and verify the live object after the confirmation patch before issuing deletion.
+```bash
+kubectl -n "${NS}" get pvc,secret -l "platform.kamiwaza.ai/uid=${NEW_UID}" \
+  -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid
+kubectl -n "${NS}" get pvc,secret -l "platform.kamiwaza.ai/uid=${OLD_UID}" -o name
+kubectl -n "${NS}" exec core-postgres-0 -- \
+  psql -U core -d postgres -tAc 'select system_identifier from pg_control_system()' \
+  | diff /tmp/deletion-core-db-before.txt -
+kubectl -n "${NS}" exec keycloak-postgres-0 -- \
+  psql -U keycloak -d postgres -tAc 'select system_identifier from pg_control_system()' \
+  | diff /tmp/deletion-identity-db-before.txt -
+```
+
+Pass criteria:
+
+- Every PVC and Secret UID from `/tmp/deletion-retained-before.txt` now carries the new platform UID label.
+- No PVC or Secret still carries the old platform UID label. Known operator gap: the generated `kamiwaza-svc-credentials` Secret keeps the old label, because the operator's retained Secret list does not name it. Record it if it shows. A later `DeleteAll` does not select it.
+- Both database system identifiers are unchanged.
+- You can sign in with the same administrator credential as before.
+
+## Cleanup
+
+None. The platform runs again on the retained data.

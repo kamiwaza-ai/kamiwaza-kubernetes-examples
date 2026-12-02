@@ -12,7 +12,7 @@ adminPolicy:
           bundleDestinationClass: east-bundle
           endpointProfile: HttpsSpiffe
           acceptedIdentities:
-            - spiffe://east.kamiwaza.example/ns/kw-federation-east/sa/kamiwaza-dataplane
+            - spiffe://east.kamiwaza.example/ns/kamiwaza/sa/core-api
           maximumBundleStaleness: 15m
         failurePolicy: FailClosed
   transport:
@@ -36,7 +36,7 @@ adminPolicy:
         - name: east-platform
           kind: PlatformInformation
           hosts:
-            - protocol.east.kamiwaza.example
+            - api.east.kamiwaza.example
           ports:
             - 443
           transport: MutualTLS
@@ -46,5 +46,5 @@ adminPolicy:
             workloadIdentityX509:
               trustDomain: east.kamiwaza.example
               acceptedIdentities:
-                - spiffe://east.kamiwaza.example/ns/kw-federation-east/sa/kamiwaza-dataplane
+                - spiffe://east.kamiwaza.example/ns/kamiwaza/sa/core-api
           enforcementMode: PolicyAwareDialer

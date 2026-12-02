@@ -1,0 +1,14 @@
+# Merge patch for KamiwazaPlatform "kamiwaza" that states the
+# relationship-decision settings explicitly. These values are the defaults.
+#
+#   kubectl -n kamiwaza patch kamiwazaplatform kamiwaza \
+#     --type merge --patch-file security/rebac/platform-rebac.yaml
+spec:
+  components:
+    identityAndAccess:
+      rebac:
+        enabled: true
+        backend: spicedb
+        # A fallback that decides access when the relationship store cannot
+        # answer is a second authorization path. Keep it off.
+        allowCommunityFallback: false

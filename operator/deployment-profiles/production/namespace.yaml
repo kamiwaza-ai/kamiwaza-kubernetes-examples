@@ -1,6 +1,0 @@
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: kw-profile-production
-  labels:
-    pod-security.kubernetes.io/enforce: restricted

@@ -109,7 +109,7 @@ spec:
                   raise AssertionError("catalog writes never became available")
           env:
             - name: CATALOG_URL
-              value: https://catalog.example.invalid/catalog
+              value: https://catalog.example.invalid/api/catalog
             - name: TOKEN
               valueFrom:
                 secretKeyRef:
@@ -187,7 +187,7 @@ spec:
               else: raise AssertionError('catalog result never became queryable')
           env:
             - name: CATALOG_URL
-              value: https://catalog.example.invalid/catalog
+              value: https://catalog.example.invalid/api/catalog
             - name: TOKEN
               valueFrom:
                 secretKeyRef:

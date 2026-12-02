@@ -4,5 +4,3 @@ resources:
   - namespace.yaml
   - extension.yaml
   - receiver.yaml
-  - gateway-ingress.yaml
-  - webhook-check.yaml

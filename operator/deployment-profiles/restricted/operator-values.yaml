@@ -1,0 +1,20 @@
+# Restricted posture. Overlay for the operator release from ../../quickstart/.
+# Pass it after the quickstart operator values. It narrows administrator
+# policy: no extension sandbox runs, and no destructive or transfer operation is
+# permitted. A platform cannot ask for more than this policy allows.
+adminPolicy:
+  revision: examples-restricted-r1
+  extensions:
+    sandbox: Disabled
+    hostDiscovery: Disabled
+    allowNamespaceCreation: false
+    allowCrossNamespaceResources: false
+  observability:
+    allowedModes:
+      - Disabled
+    approvedSinks: []
+  operations:
+    adoptionAllowed: false
+    deleteAllAllowed: false
+    genericSecretRotationAllowed: false
+    approvedForwardOnlyUpgradeTargets: []

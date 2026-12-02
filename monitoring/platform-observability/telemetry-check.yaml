@@ -2,7 +2,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: telemetry-check
-  namespace: kw-observability
+  namespace: kamiwaza-examples
 spec:
   backoffLimit: 2
   ttlSecondsAfterFinished: 600

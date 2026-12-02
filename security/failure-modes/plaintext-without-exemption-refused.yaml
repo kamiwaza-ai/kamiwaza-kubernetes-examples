@@ -19,31 +19,36 @@
 # Compare stage-2-named-exceptions.yaml under ../migration/, which declares
 # the same posture correctly and is accepted in a Full profile and refused in
 # a regulated one.
-transport:
-  issuance:
-    mode: PlatformIssued
+rbac:
+  # The chart refuses adminPolicy.transport without the transport manager RBAC.
+  transportManager:
+    enabled: true
+adminPolicy:
+  transport:
+    issuance:
+      mode: PlatformIssued
 
-  trust:
-    bundleConfigMapName: kamiwaza-trust-bundle
-    publicRoots: Include
+    trust:
+      bundleConfigMapName: kamiwaza-trust-bundle
+      publicRoots: Include
 
-  floor:
-    minimumTLSVersion: TLS1.2
-    hostnameVerification: Required
+    floor:
+      minimumTLSVersion: TLS1.2
+      hostnameVerification: Required
 
-  internal:
-    defaultTransport: PlatformTLS
-    workloadIngressFloor: true
-    hops:
-      # The defect: plaintext with no exemption block.
-      - name: CoreToObjectStorage
-        transport: Plaintext
-        authentication:
-          type: None
+    internal:
+      defaultTransport: PlatformTLS
+      workloadIngressFloor: true
+      hops:
+        # The defect: plaintext with no exemption block.
+        - name: CoreToObjectStorage
+          transport: Plaintext
+          authentication:
+            type: None
 
-  egress:
-    deniedNetworks:
-      - Loopback
-      - LinkLocal
-      - CloudMetadata
-      - PrivateRanges
+    egress:
+      deniedNetworks:
+        - Loopback
+        - LinkLocal
+        - CloudMetadata
+        - PrivateRanges

@@ -2,7 +2,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: legacy-service-check
-  namespace: kw-lifecycle
+  namespace: kamiwaza-examples
 spec:
   backoffLimit: 2
   ttlSecondsAfterFinished: 600

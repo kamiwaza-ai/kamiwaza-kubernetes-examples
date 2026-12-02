@@ -1,0 +1,56 @@
+# Overlay for release 3, the kamiwaza-platform chart.
+#
+# Pass this file after ../../operator/quickstart/platform-values.yaml. Helm
+# merges maps, so every other key keeps its quickstart value.
+spec:
+  availability:
+    # Declaring the failure domain claims high availability. The operator then
+    # raises the replica floors, renders zero-unavailable rollouts with surge,
+    # and requires every placed workload to land on a node that carries this
+    # label.
+    failureDomainKey: topology.kubernetes.io/zone
+  components:
+    durableData:
+      placement:
+        topologySpreadConstraints:
+          - maxSkew: 1
+            topologyKey: topology.kubernetes.io/zone
+            whenUnsatisfiable: DoNotSchedule
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: core-etcd
+      disruption:
+        maxUnavailable: 1
+    identityAndAccess:
+      placement:
+        topologySpreadConstraints:
+          - maxSkew: 1
+            topologyKey: topology.kubernetes.io/zone
+            whenUnsatisfiable: DoNotSchedule
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: spicedb
+      disruption:
+        maxUnavailable: 1
+    objectStorage:
+      placement:
+        topologySpreadConstraints:
+          - maxSkew: 1
+            topologyKey: topology.kubernetes.io/zone
+            whenUnsatisfiable: ScheduleAnyway
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: seaweedfs
+      disruption:
+        maxUnavailable: 1
+    webInterface:
+      placement:
+        topologySpreadConstraints:
+          - maxSkew: 1
+            topologyKey: topology.kubernetes.io/zone
+            whenUnsatisfiable: ScheduleAnyway
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: frontend
+      disruption:
+        maxUnavailable: 1

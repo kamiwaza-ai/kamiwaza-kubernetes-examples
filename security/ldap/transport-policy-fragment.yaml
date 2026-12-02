@@ -4,7 +4,7 @@
 # This file is a loadable transport-policy fragment: its root key is
 # `transport`, which is what the published schema declares and what the
 # operator's own loader accepts, so it can be checked before it is merged into
-# the `transport` section of the AdminCapabilityPolicy document (`policy.yaml`).
+# `adminPolicy.transport` in the operator chart values.
 #
 # It is separate from auth-profile-fragment.yaml because the two merge into
 # different sections of that document. Keeping them separate is what lets each

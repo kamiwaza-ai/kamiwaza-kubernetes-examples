@@ -1,0 +1,48 @@
+# Production posture. Overlay for the platform release from ../../quickstart/.
+# Pass it after the quickstart platform values. The cluster needs schedulable
+# nodes in at least three zones.
+spec:
+  profile: Full
+  # Replicated members stay on nodes that carry this label.
+  availability:
+    failureDomainKey: topology.kubernetes.io/zone
+  components:
+    durableData:
+      placement: &zoneSpread
+        topologySpreadConstraints:
+          - maxSkew: 1
+            minDomains: 3
+            topologyKey: topology.kubernetes.io/zone
+            whenUnsatisfiable: DoNotSchedule
+      disruption:
+        maxUnavailable: 1
+    identityAndAccess:
+      enabled: true
+      placement: *zoneSpread
+      disruption:
+        maxUnavailable: 1
+    objectStorage:
+      placement: *zoneSpread
+      disruption:
+        maxUnavailable: 1
+    metadataCatalog:
+      enabled: true
+      placement: *zoneSpread
+      disruption:
+        maxUnavailable: 1
+    applicationAPI:
+      # Three fixed application compute workers.
+      compute:
+        replicas: 3
+      placement: *zoneSpread
+      disruption:
+        maxUnavailable: 1
+    webInterface:
+      placement: *zoneSpread
+      disruption:
+        maxUnavailable: 1
+  # External telemetry is not available through the operator chart. See the
+  # README section "Operator gaps".
+  observability:
+    mode: Disabled
+  deletionPolicy: RetainData

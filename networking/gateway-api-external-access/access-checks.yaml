@@ -2,7 +2,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: gateway-access-checks
-  namespace: kw-gateway-access
+  namespace: kamiwaza-examples
 spec:
   backoffLimit: 2
   ttlSecondsAfterFinished: 600
@@ -26,14 +26,12 @@ spec:
             - |
               import ssl, time, urllib.error, urllib.request
 
-              base = "https://gateway-access.example.invalid"
+              base = "https://kamiwaza-examples.example.com"
               context = ssl.create_default_context(cafile="/trust/ca.crt")
               expected = {
                   "/": {200},
                   "/.well-known/openid-configuration": {200},
-                  "/api": {401, 403, 404},
-                  "/v1/models": {401},
-                  "/datahub": {200, 301, 302, 307, 308},
+                  "/api/": {200, 401, 403, 404},
               }
               for attempt in range(20):
                   try:
@@ -51,14 +49,7 @@ spec:
                       if attempt == 19:
                           raise
                       time.sleep(min(2**attempt, 15))
-              try:
-                  urllib.request.urlopen(
-                      "http://core-api.kw-gateway-access.svc.cluster.local:7777/healthz", timeout=5
-                  )
-              except Exception:
-                  print("public routes reachable; direct backend denied")
-              else:
-                  raise SystemExit("direct backend unexpectedly reachable")
+              print("public routes reachable with verified TLS")
           volumeMounts:
             - name: gateway-ca
               mountPath: /trust

@@ -1,0 +1,143 @@
+# Application API autoscaling
+
+Give the replica count of the application API to a Kubernetes
+`HorizontalPodAutoscaler`. The HPA scales the operator-owned
+`PlatformScaleTarget` through the standard scale subresource.
+
+**Tags:** #scheduling #autoscaling #hpa #scale-subresource
+
+## How it works
+
+The operator creates one `PlatformScaleTarget` for each scale-safe platform
+component. The target name is `<platform>-<component>`:
+
+| Target                         | Component            | Workload                 | Bounds   |
+| ------------------------------ | -------------------- | ------------------------ | -------- |
+| `kamiwaza-application-api`     | `applicationAPI`     | `core-api`               | 1 to 64  |
+| `kamiwaza-application-compute` | `applicationCompute` | `core-raycluster-worker` | 0 to 256 |
+| `kamiwaza-relationship-store`  | `relationshipStore`  | `spicedb`                | 1 to 9   |
+
+Each target serves the scale subresource: `spec.replicas`, `status.replicas`,
+and `status.selector`. `spec.authority` tells who writes `spec.replicas`:
+
+- `Fixed` (the default): the `KamiwazaPlatform` declaration owns the count. The
+  operator resets a manual change.
+- `External`: an HPA, KEDA, `kubectl scale`, or another scaler owns the count.
+  The operator keeps the count inside `spec.minReplicas` and
+  `spec.maxReplicas`.
+
+You select the authority in `KamiwazaPlatform.spec.scaling.components`. Do not
+create, edit, or delete a `PlatformScaleTarget` yourself. The operator owns it.
+
+When you set `spec.availability.failureDomainKey`, the application API minimum
+increases from `1` to `2`, and the relationship store minimum increases from
+`1` to `3`.
+
+## Prerequisites
+
+- The [fresh platform quickstart](../../operator/quickstart/) is installed and
+  `Ready` in `kamiwaza-examples`.
+- Resource metrics through `metrics.k8s.io`. The operator does not install
+  Metrics Server.
+- Every container in the `core-api` Pod declares a CPU request. The operator
+  renders these requests, so HPA has a denominator.
+
+Check the prerequisites:
+
+```bash
+kubectl get --raw /apis/metrics.k8s.io/v1beta1 >/dev/null && echo "metrics served"
+kubectl -n kamiwaza-examples get platformscaletarget kamiwaza-application-api
+kubectl -n kamiwaza-examples top pod -l app.kubernetes.io/name=core-api
+```
+
+## Files
+
+| File                                         | Purpose                                                   |
+| -------------------------------------------- | --------------------------------------------------------- |
+| [platform-values.yaml](platform-values.yaml) | Release 3 overlay: `applicationAPI` authority `External`  |
+| [autoscaling.yaml](autoscaling.yaml)         | HPA on `kamiwaza-application-api`, and a bounded load Job |
+
+## 1. Give the authority to the scale subresource
+
+Upgrade release 3 with the quickstart values and this overlay:
+
+```bash
+helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
+  --version "${CHART_VERSION}" \
+  --namespace kamiwaza-examples \
+  --values ../../operator/quickstart/platform-values.local.yaml \
+  --values platform-values.yaml \
+  --rollback-on-failure \
+  --timeout=10m
+
+kubectl -n kamiwaza-examples wait --for=condition=Ready \
+  kamiwazaplatform/kamiwaza --timeout=15m
+kubectl -n kamiwaza-examples wait \
+  --for=jsonpath='{.spec.authority}'=External \
+  platformscaletarget/kamiwaza-application-api --timeout=5m
+kubectl -n kamiwaza-examples get platformscaletarget kamiwaza-application-api \
+  -o jsonpath='{.spec.minReplicas}{" min, "}{.spec.maxReplicas}{" max, "}{.spec.replicas}{" desired, "}{.status.replicas}{" observed\n"}{.status.selector}{"\n"}'
+```
+
+The desired count does not change when the authority changes. The selector
+must select the `core-api` Pods.
+
+## 2. Install the autoscaler and send load
+
+`bounded-request-load` sends HTTP requests to `core-api:7777/healthz` for 180
+seconds. The HPA keeps the count between `1` and `4`.
+
+```bash
+kubectl -n kamiwaza-examples delete job/bounded-request-load --ignore-not-found
+kubectl apply --server-side --field-manager=platform-operator-user -f autoscaling.yaml
+kubectl -n kamiwaza-examples get hpa/application-api \
+  platformscaletarget/kamiwaza-application-api -w
+```
+
+In a second terminal:
+
+```bash
+kubectl -n kamiwaza-examples wait --for=condition=complete \
+  job/bounded-request-load --timeout=5m
+kubectl -n kamiwaza-examples logs job/bounded-request-load
+kubectl -n kamiwaza-examples describe hpa/application-api
+```
+
+## Verification
+
+- `hpa/application-api` reports `ScalingActive=True` and a current CPU value.
+  `unknown` CPU means the selector or the metrics pipeline is broken.
+- `spec.replicas` of the target rises above the starting count and stays at
+  or below `4`.
+- `kubectl -n kamiwaza-examples get deployment core-api` follows
+  `spec.replicas` of the target.
+- After the 300-second scale-down window, the count returns to `1`.
+- `KamiwazaPlatform` stays `Ready=True` during the exercise.
+
+Do not use `kubectl scale deployment/core-api` or edit the Deployment. The
+operator owns the Deployment and resets the change.
+
+## Missing metrics
+
+In a disposable cluster only, stop the metrics adapter. The HPA must report
+that metrics are unavailable. The target keeps its last count. The operator
+does not guess a count.
+
+## Cleanup
+
+Remove the HPA, then give the authority back to the platform declaration:
+
+```bash
+kubectl -n kamiwaza-examples delete hpa/application-api job/bounded-request-load --ignore-not-found
+helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
+  --version "${CHART_VERSION}" \
+  --namespace kamiwaza-examples \
+  --values ../../operator/quickstart/platform-values.local.yaml \
+  --rollback-on-failure \
+  --timeout=10m
+kubectl -n kamiwaza-examples wait \
+  --for=jsonpath='{.spec.authority}'=Fixed \
+  platformscaletarget/kamiwaza-application-api --timeout=5m
+```
+
+Under `Fixed` authority, the operator restores the declared count.

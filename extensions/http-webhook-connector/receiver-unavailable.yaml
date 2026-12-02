@@ -4,7 +4,6 @@ metadata:
   name: webhook-results
   namespace: kw-webhook
 spec:
-  storageClassName: example-rwo
   accessModes:
     - ReadWriteOnce
   resources:
@@ -134,8 +133,8 @@ spec:
     - from:
         - podSelector:
             matchLabels:
-              kamiwaza.io/extension: webhook-connector
-              kamiwaza.io/component: connector
+              kamiwaza.ai/extension: webhook-connector
+              kamiwaza.ai/component: connector
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: webhook-check

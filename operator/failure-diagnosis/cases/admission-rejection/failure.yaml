@@ -1,7 +1,15 @@
-apiVersion: platform.kamiwaza.io/v1alpha1
-kind: KamiwazaPlatform
+# Fault: spec.state uses a value the served schema does not accept. The served
+# values are lowercase: running, paused, and stopped. The API server rejects
+# the object before it is stored, so no generation, status, or child exists.
+apiVersion: serving.kamiwaza.io/v1alpha1
+kind: ModelDeployment
 metadata:
-  name: kamiwaza
-  namespace: kw-failure-diagnosis
+  name: failure-admission
 spec:
-  profile: Development
+  deploymentId: a0e75703-a515-40d5-858d-8f7deb532407
+  modelId: openai/gpt-4o-mini
+  state: Running
+  external:
+    provider: openrouter
+    credentialSecretRef:
+      name: failure-provider-credential

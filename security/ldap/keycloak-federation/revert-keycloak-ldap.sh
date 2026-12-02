@@ -7,8 +7,8 @@
 # Requires: bash, curl, jq
 #
 # Defaults (override by exporting):
-#   KEYCLOAK_URL              https://kamiwaza.test
-#   KEYCLOAK_ADMIN_PASSWORD   from kubectl secret kamiwaza/keycloak-admin when unset
+#   KEYCLOAK_URL              https://localhost:8443 (kubectl -n kamiwaza port-forward svc/keycloak 8443:443)
+#   KEYCLOAK_ADMIN_PASSWORD   from kubectl secret kamiwaza/kamiwaza-user-admin when unset
 #
 # Optional:
 #   REVERT_SKIP_REMOVE_IMPORTED_USERS=1   skip POST .../remove-imported-users

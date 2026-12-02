@@ -19,7 +19,8 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: cac-revocation-evidence
-  namespace: kamiwaza-security
+  # The operator's release namespace, as for the edge conformance record.
+  namespace: kamiwaza-system
 data:
   evidence.json: |
     {

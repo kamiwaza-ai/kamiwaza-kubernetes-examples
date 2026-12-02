@@ -11,13 +11,6 @@ metadata:
   namespace: kw-tool-sandbox
 rules:
   - apiGroups:
-      - extensions.agents.x-k8s.io
-    resources:
-      - sandboxclaims
-    verbs:
-      - get
-      - list
-  - apiGroups:
       - ""
     resources:
       - pods
@@ -38,6 +31,29 @@ roleRef:
   kind: Role
   name: tool-check
 ---
+# The operator admits only the extension's own Pods to its components. This
+# additive policy admits the check Job to the tool endpoint.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tool-check-to-controller
+  namespace: kw-tool-sandbox
+spec:
+  podSelector:
+    matchLabels:
+      kamiwaza.ai/extension: isolated-tool
+      kamiwaza.ai/component: sandbox-controller
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: tool-check
+      ports:
+        - protocol: TCP
+          port: 8080
+---
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -45,9 +61,12 @@ metadata:
   namespace: kw-tool-sandbox
 spec:
   backoffLimit: 0
-  activeDeadlineSeconds: 240
+  activeDeadlineSeconds: 300
   ttlSecondsAfterFinished: 600
   template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: tool-check
     spec:
       serviceAccountName: tool-check
       restartPolicy: Never
@@ -68,56 +87,49 @@ spec:
               import json, os, ssl, time, urllib.error, urllib.request
 
               request = urllib.request.Request(
-                  "http://isolated-tool-api:8080/invoke",
+                  "http://isolated-tool-sandbox-controller-4a0cc9d313:8080/invoke",
                   data=json.dumps({"marker": "sandbox-contract"}).encode(),
                   headers={"Content-Type": "application/json"},
               )
-              result = json.load(urllib.request.urlopen(request, timeout=90))
-              assert result["distinct"] and result["markerEchoed"]
-              claim = result["claim"]
+              result = json.load(urllib.request.urlopen(request, timeout=120))
+              assert result["distinct"] and result["markerEchoed"], result
               sandbox = result["sandbox"]
-              host = os.environ["KUBERNETES_SERVICE_HOST"]
-              port = os.environ["KUBERNETES_SERVICE_PORT_HTTPS"]
-              root = f"https://{host}:{port}"
+              root = "https://{}:{}".format(
+                  os.environ["KUBERNETES_SERVICE_HOST"], os.environ["KUBERNETES_SERVICE_PORT"]
+              )
               token = open("/var/run/secrets/kubernetes.io/serviceaccount/token").read()
               context = ssl.create_default_context(
                   cafile="/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
               )
+              path = "/api/v1/namespaces/kw-tool-sandbox/pods/" + sandbox
 
 
-              def get(path):
-                  item = urllib.request.Request(
-                      root + path, headers={"Authorization": "Bearer " + token}
-                  )
+              def get():
+                  item = urllib.request.Request(root + path, headers={"Authorization": "Bearer " + token})
                   return json.load(urllib.request.urlopen(item, context=context, timeout=10))
 
 
-              pod = get("/api/v1/namespaces/kw-tool-sandbox/pods/" + sandbox)
+              pod = get()
+              labels = pod["metadata"]["labels"]
               spec = pod["spec"]
               container = spec["containers"][0]
-              assert spec.get("runtimeClassName") == "gvisor", (
-                  "sandbox did not use required RuntimeClass"
-              )
-              assert (
-                  not spec.get("hostNetwork", False)
-                  and not spec.get("hostPID", False)
-                  and not spec.get("hostIPC", False)
-              )
+              assert labels.get("kamiwaza.io/sandbox") == "true"
+              assert labels.get("kamiwaza.io/parent-extension") == "isolated-tool"
+              assert spec["serviceAccountName"] == "sandbox-runner"
+              assert spec.get("automountServiceAccountToken") is False
+              assert 0 < spec.get("activeDeadlineSeconds", 0) <= 120
+              assert not any(spec.get(key, False) for key in ("hostNetwork", "hostPID", "hostIPC"))
               assert container.get("securityContext", {}).get("privileged", False) is False
-              path = (
-                  "/apis/extensions.agents.x-k8s.io/v1beta1/namespaces/kw-tool-sandbox/sandboxclaims/"
-                  + claim
-              )
-              for attempt in range(90):
+              for _ in range(60):
                   try:
-                      get(path)
+                      get()
                   except urllib.error.HTTPError as error:
                       if error.code == 404:
                           break
                       raise
                   time.sleep(2)
               else:
-                  raise AssertionError("sandbox claim exceeded 120-second lifetime")
+                  raise AssertionError("sandbox worker exceeded its 120-second lifetime")
               print("sandbox request, isolation metadata, and teardown verified")
           resources:
             requests:

@@ -1,11 +1,11 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: extension-bundle-7f68eaaf130f
+  name: extension-bundle-2a990e5260c7
   namespace: kw-persistent-extension
 data:
   bundle.yaml: |
-    apiVersion: extensions.kamiwaza.io/bundle-v1alpha1
+    apiVersion: extensions.kamiwaza.ai/bundle-v1alpha1
     components:
     - name: worker
       image: docker.io/library/python@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1
@@ -99,7 +99,7 @@ data:
       - -c
       args:
       - |
-        import http.client
+        import http.client, os
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
@@ -111,7 +111,7 @@ data:
                     else None
                 )
                 connection = http.client.HTTPConnection(
-                    "persistent-workflow-worker", 8081, timeout=10
+                    os.environ["KAMIWAZA_COMPONENT_HOST_WORKER"], 8081, timeout=10
                 )
                 headers = {"Content-Type": "application/json"} if body else {}
                 connection.request(method, path, body, headers)
@@ -156,31 +156,15 @@ data:
         kind: scratch
 ---
 apiVersion: extensions.kamiwaza.io/v1alpha1
-kind: ExtensionRuntime
-metadata:
-  name: persistent-services
-  namespace: kw-persistent-extension
-spec:
-  domain: workflow.example.invalid
-  storage:
-    className: example-rwo
-  identity:
-    contractVersions:
-      - v1
----
-apiVersion: extensions.kamiwaza.io/v1alpha1
 kind: Extension
 metadata:
   name: persistent-workflow
   namespace: kw-persistent-extension
-  labels:
-    kamiwaza.io/runtime: persistent-services
 spec:
+  type: service
   package:
-    repository: example.invalid/kamiwaza/extensions/persistent-workflow
-    version: 1.0.0
-    digest: sha256:7f68eaaf130f3c322da5f4c578ad785d62736f14583b6393aa8c9928fbf68348
-  state: Running
+    digest: sha256:2a990e5260c71569d75d4f318e88201117a89511cf669eaafbccefdc823b0913
+  state: running
   secrets:
     existing:
       name: workflow-signing

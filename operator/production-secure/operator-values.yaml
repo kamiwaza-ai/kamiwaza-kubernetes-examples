@@ -2,6 +2,9 @@ manager:
   watchNamespaces:
     - kw-production-secure
   watchAnyNamespace: false
+rbac:
+  transportManager:
+    enabled: true
 adminPolicy:
   revision: kw-production-secure-r1
   allowedTargetNamespaces:
@@ -39,7 +42,7 @@ adminPolicy:
     allowedRepositoryPrefixes:
       - ghcr.io/kamiwaza-internal/
       - ghcr.io/authzed/
-      - ghcr.io/agentgateway/
+      - cgr.dev/kamiwaza/
     pullSecretNames:
       - registry-pull
   modelRegistry:
@@ -51,11 +54,9 @@ adminPolicy:
   metadataCatalog:
     provider: DataHub
   observability:
-    allowedModes: [Disabled, External]
-    approvedSinks:
-      - name: production-otel
-        endpoint: https://telemetry.example.invalid:4318
-        protocol: http/protobuf
+    allowedModes:
+      - Disabled
+    approvedSinks: []
     monitoring:
       enabled: true
       provider: PrometheusOperator
@@ -74,6 +75,8 @@ adminPolicy:
     hostDiscovery: Disabled
     sandbox: Disabled
     dynamicRBAC: Disabled
+    platformNamespace: kw-production-secure
+    runtimeNamespace: kw-production-secure
   dependencies:
     certManager:
       managementPolicy: External
@@ -123,7 +126,8 @@ adminPolicy:
       bundleConfigMapName: kamiwaza-trust-bundle
       publicRoots: Include
       maximumBundleBytes: 900000
-      targetNamespaces: [kw-production-secure]
+      targetNamespaces:
+        - kw-production-secure
     floor:
       minimumTLSVersion: TLS1.2
       hostnameVerification: Required
@@ -136,7 +140,11 @@ adminPolicy:
       defaultTransport: PlatformTLS
       workloadIngressFloor: true
     egress:
-      deniedNetworks: [Loopback, LinkLocal, CloudMetadata, PrivateRanges]
+      deniedNetworks:
+        - Loopback
+        - LinkLocal
+        - CloudMetadata
+        - PrivateRanges
   authProfiles:
     - name: production
       methods:
@@ -147,7 +155,8 @@ adminPolicy:
           realm: kamiwaza
           clientID: kamiwaza-platform
       jitAdmission: PreAdmissionRequired
-      requiredClaims: [sub]
+      requiredClaims:
+        - sub
       authorizationProjection: ReBACOnly
       tenantContext: RequiredClaimThenReBAC
       assurance: {}

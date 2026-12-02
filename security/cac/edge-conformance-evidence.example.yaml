@@ -33,9 +33,9 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: cac-edge-conformance
-  # The security namespace administrator policy names, not the platform
-  # namespace.
-  namespace: kamiwaza-security
+  # The operator's own release namespace, where the manager reads evidence
+  # objects by exact name. It is not the platform namespace.
+  namespace: kamiwaza-system
 data:
   result.json: |
     [

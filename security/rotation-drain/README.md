@@ -62,16 +62,47 @@ Automatic renewal, manual rotation, and the rollouts they cause are all confined
 | [rotate-authority-request.yaml](rotate-authority-request.yaml)   | a merge patch requesting one manual rotation of one authority role                             |
 | [connection-age-refused.yaml](connection-age-refused.yaml)       | refused on purpose: a 4000h connection age against a 2160h certificate                         |
 
+## Prerequisites
+
+- The shared operator installation from the [quickstart](../../operator/quickstart/), with the platform `kamiwaza` Ready in `kamiwaza-examples` and the domain `kamiwaza-examples.example.com`. Replace both in the fragment with your values.
+- Your operator values file (`operator-values.local.yaml` in the quickstart).
+- An administrator-owned control that protects pod-to-pod traffic in the platform namespace, such as a service mesh. The fragment declares the Ray internal hop as `MeshDelegated` and `AdminAttested`; see [../migration/](../migration/#why-stage-1-is-more-than-one-field).
+
+## Applying the policy
+
+The fragment is a values file for the operator release. Apply it on top of your values, with a new revision:
+
+```bash
+export CHART_REPOSITORY=oci://registry.example.com/kamiwaza   # as in the quickstart
+helm upgrade kamiwaza-platform-operator \
+  "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
+  --namespace kamiwaza-examples-system \
+  --values operator-values.local.yaml \
+  --values security/rotation-drain/transport-policy-fragment.yaml \
+  --set adminPolicy.revision=examples-rotation-r1 \
+  --rollback-on-failure --timeout=10m
+helm test kamiwaza --namespace kamiwaza-examples --timeout 35m
+```
+
+The chart renders `connection-age-refused.yaml` without complaint, because the refusal is a cross-reference rule in the manager, not a schema rule. The new manager Pod refuses the policy when it starts and logs the reason, the running manager keeps the previous policy, and `--rollback-on-failure` restores the previous release.
+
 ## Requesting a rotation
 
 ```bash
-kubectl -n kamiwaza-examples patch kamiwazaplatform kamiwaza \
+kubectl -n kamiwaza-examples patch kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
   --type merge --patch-file security/rotation-drain/rotate-authority-request.yaml
 ```
 
-`transport.kamiwaza.io/rotate-authority` is `Server` or `Client` — two roles, never one, so a leaked client-authority key cannot mint a server identity and revoking client trust does not invalidate every server certificate. `transport.kamiwaza.io/rotate-operation` is `RenewCertificate` or `ReplaceKey`.
+`transport.kamiwaza.ai/rotate-authority` is `Server` or `Client` — two roles, never one, so a leaked client-authority key cannot mint a server identity and revoking client trust does not invalidate every server certificate. `transport.kamiwaza.ai/rotate-operation` is `RenewCertificate` or `ReplaceKey`.
 
-The request is carried out once. A ledger beside the authorities records which request was honoured, so an annotation left in place does not rotate again on the next reconcile; asking for the same operation again means removing the annotation and setting it once more.
+The request is carried out once. The ledger ConfigMap `kamiwaza-<namespace>-<platform>-authority-generations` in the operator namespace records which request was honoured. An annotation left in place does not rotate again on the next reconcile. To ask for the same operation again, remove the annotation and set it once more:
+
+```bash
+kubectl -n kamiwaza-examples annotate kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+  transport.kamiwaza.ai/rotate-authority- transport.kamiwaza.ai/rotate-operation-
+```
+
+Outside `maintenanceWindows`, the operator defers the request and reports the deferral; it does not skip it.
 
 ## Verification
 
@@ -79,16 +110,22 @@ The request is carried out once. A ledger beside the authorities records which r
 # The reload class and, for a connection-scoped consumer, the enforced ceiling.
 # Both are annotations on the pod template, so they are readable per workload
 # rather than aggregated into one number.
-kubectl -n kamiwaza-examples get deployment -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.template.metadata.annotations.transport\.kamiwaza\.io/reload-class}{"\t"}{.spec.template.metadata.annotations.transport\.kamiwaza\.io/max-connection-age}{"\n"}{end}'
+kubectl -n kamiwaza-examples get deployment -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.template.metadata.annotations.transport\.kamiwaza\.ai/reload-class}{"\t"}{.spec.template.metadata.annotations.transport\.kamiwaza\.ai/max-connection-age}{"\n"}{end}'
 
-# Rotation phase and what phase 3 is waiting for.
-kubectl -n kamiwaza-examples get kamiwazaplatform kamiwaza \
-  -o jsonpath='{range .status.advisories[?(@.capability=="trust")]}{.reason}{"\t"}{.message}{"\n"}{end}'
+# Rotation phase and what phase 3 is waiting for. The trust component carries
+# AuthorityRotationPhase or AuthorityAnchorRetentionRequired while a rotation
+# runs, and TransportReady when none is in progress.
+kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+  -o jsonpath='{range .status.components[?(@.name=="trust")]}{.state}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
+
+# The ledger keys. Read the key names only; do not print the values.
+kubectl -n kamiwaza-examples-system get configmap \
+  kamiwaza-kamiwaza-examples-kamiwaza-authority-generations -o jsonpath='{.data}' | jq -r 'keys[]'
 
 # The published distribution's digest. An unchanged digest must roll nothing:
 # record it, reconcile, and compare.
 kubectl -n kamiwaza-examples get configmap kamiwaza-trust-bundle \
-  -o jsonpath='{.metadata.labels.transport\.kamiwaza\.io/bundle-digest}{"\t"}{.metadata.annotations.transport\.kamiwaza\.io/policy-revision}{"\n"}'
+  -o jsonpath='{.metadata.labels.transport\.kamiwaza\.ai/bundle-digest}{"\t"}{.metadata.annotations.transport\.kamiwaza\.ai/policy-revision}{"\n"}'
 ```
 
 ## Failure reasons
@@ -104,14 +141,14 @@ kubectl -n kamiwaza-examples get configmap kamiwaza-trust-bundle \
 
 ## On an installation that has not migrated
 
-Nothing here changes it. With no `transport` section there are no platform authorities to rotate, no reload classes published, and no drain bounds enforced; the annotations the verification commands read are simply absent. Under `AdministratorSupplied` the same three phases apply but the administrator performs them, and the platform reports which phase it observes rather than driving one.
+Nothing here changes it. With no `adminPolicy.transport` section there are no platform authorities to rotate, no reload classes published, and no drain bounds enforced; the annotations the verification commands read are simply absent. Under `AdministratorSupplied` the same three phases apply but the administrator performs them, and the platform reports which phase it observes rather than driving one.
 
 ## How this example was validated
 
-| File                             | Validated with                                                                                                                                                                                                                                       |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `transport-policy-fragment.yaml` | The operator's own loader, `adminpolicy.LoadTransportPolicy`, then `Policy.ValidateCrossReferences` — accepted in the Full and regulated profiles. Also `transport-security.schema.yaml` (`jsonschema`, Draft 2020-12) — valid.                      |
-| `connection-age-refused.yaml`    | Same loader — shape accepted. Same cross-reference rules — **refused on purpose**: `connection age 4000h exceeds the 2160h lifetime of client identity "core-client"` (`ClientIdentityInvalid`). Same schema — valid.                                |
-| `rotate-authority-request.yaml`  | `kubectl apply --dry-run=server --validate=strict` against a live cluster, merged into a complete platform object, with the namespace substituted for one that exists — accepted. The control, the same object with one unknown field, was rejected. |
+| File                             | Validated with                                                                                                                                                                                                                                                                                                           |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `transport-policy-fragment.yaml` | `helm template` of the operator chart on top of the quickstart values, then the operator's loader `adminpolicy.LoadPolicy` on the rendered policy (Full rules) — accepted. The Core and data reconcilers' own checks (`identityRequest` per Core workload, `validateNativeTransport`) on the loaded policy — no refusal. |
+| `connection-age-refused.yaml`    | Same render and loader — **refused on purpose**: `connection age 4000h exceeds the 2160h lifetime of client identity "core-client"` (`ClientIdentityInvalid`).                                                                                                                                                           |
+| `rotate-authority-request.yaml`  | `kubectl apply --dry-run=server --validate=strict` of the request merged into a complete platform object — accepted.                                                                                                                                                                                                     |
 
 Every number in the drain table above was recomputed from `trust.MaximumConnectionAge`, `trust.BoundedDrainGrace`, and `trust.EffectiveReloadClass` rather than transcribed, and the reload-class rows are that function's own output.

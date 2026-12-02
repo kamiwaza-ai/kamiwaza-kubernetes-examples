@@ -11,12 +11,12 @@ metadata:
   name: hosted-model
   namespace: kw-hosted-models
 spec:
-  deploymentID: hosted-model
-  modelID: openai/gpt-4o-mini
-  state: Running
+  # A UUID, immutable. Each provider lane keeps the same identity.
+  deploymentId: 9b2e6c1d-4f3a-4e8b-8c7d-1a2b3c4d5e6f
+  modelId: openai/gpt-4o-mini
+  state: running
   external:
-    providerProfileRef:
-      name: openrouter
+    provider: openrouter
     credentialSecretRef:
       name: model-provider-openrouter
       key: credential

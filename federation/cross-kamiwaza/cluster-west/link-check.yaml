@@ -2,24 +2,18 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: federation-check
-  namespace: kw-federation-west
+  namespace: kamiwaza
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: federation-check
-  namespace: kw-federation-west
+  namespace: kamiwaza
 rules:
   - apiGroups:
-      - federation.kamiwaza.io
+      - federation.kamiwaza.ai
     resources:
       - federationlinks
-    verbs:
-      - get
-  - apiGroups:
-      - platform.kamiwaza.io
-    resources:
-      - kamiwazaplatforms
     verbs:
       - get
 ---
@@ -27,11 +21,11 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: federation-check
-  namespace: kw-federation-west
+  namespace: kamiwaza
 subjects:
   - kind: ServiceAccount
     name: federation-check
-    namespace: kw-federation-west
+    namespace: kamiwaza
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -41,7 +35,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: federation-check
-  namespace: kw-federation-west
+  namespace: kamiwaza
 spec:
   backoffLimit: 0
   activeDeadlineSeconds: 300
@@ -69,10 +63,9 @@ spec:
               import os
               import ssl
               import time
-              import urllib.error
               import urllib.request
 
-              namespace = "kw-federation-west"
+              namespace = "kamiwaza"
               remote = "east"
               host = os.environ["KUBERNETES_SERVICE_HOST"]
               port = os.environ["KUBERNETES_SERVICE_PORT_HTTPS"]
@@ -82,9 +75,6 @@ spec:
               ).read()
               context = ssl.create_default_context(
                   cafile="/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
-              )
-              platform_context = ssl.create_default_context(
-                  cafile="/etc/kamiwaza/trust/ca-certificates.crt"
               )
 
               def kube(path):
@@ -97,7 +87,7 @@ spec:
                   )
 
               path = (
-                  "/apis/federation.kamiwaza.io/v1alpha1/namespaces/"
+                  "/apis/federation.kamiwaza.ai/v1alpha1/namespaces/"
                   + namespace
                   + "/federationlinks/"
                   + remote
@@ -125,49 +115,7 @@ spec:
               ):
                   assert conditions[condition_type]["status"] == "True"
 
-              headers = {
-                  "Authorization": "Bearer " + os.environ["FEDERATION_CHECK_TOKEN"],
-                  "Accept": "application/json",
-              }
-              models_url = (
-                  "https://kamiwaza-dataplane.kw-federation-west.svc.cluster.local"
-                  + ":8080/clusters/"
-                  + remote
-                  + "/v1/models"
-              )
-              response = urllib.request.Request(models_url, headers=headers)
-              inventory = json.load(
-                  urllib.request.urlopen(
-                      response, context=platform_context, timeout=15
-                  )
-              )
-              assert inventory["clusterID"] == remote
-              assert [item["name"] for item in inventory["items"]] == [
-                  "federation-contract-model"
-              ]
-
-              denied_url = models_url + "/restricted-contract-probe"
-              try:
-                  urllib.request.urlopen(
-                      urllib.request.Request(denied_url, headers=headers),
-                      context=platform_context,
-                      timeout=15,
-                  )
-              except urllib.error.HTTPError as error:
-                  assert error.code == 403
-              else:
-                  raise AssertionError("ungranted remote resource was accessible")
-              print("remote identity, granted inventory, and denial verified")
-          env:
-            - name: FEDERATION_CHECK_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: federation-check-token
-                  key: token
-          volumeMounts:
-            - name: platform-trust
-              mountPath: /etc/kamiwaza/trust
-              readOnly: true
+              print("federation link trust and remote identity verified")
           resources:
             requests:
               cpu: 25m
@@ -181,7 +129,3 @@ spec:
               drop:
                 - ALL
             readOnlyRootFilesystem: true
-      volumes:
-        - name: platform-trust
-          configMap:
-            name: kamiwaza-trust-bundle

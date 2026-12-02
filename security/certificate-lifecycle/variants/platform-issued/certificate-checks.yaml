@@ -1,3 +1,8 @@
+# Verifies one TLS handshake to the platform domain through the Gateway,
+# using only the published trust bundle. It prints the bundle digest, never
+# a certificate body. The Gateway listener certificate must chain to an
+# authority in the bundle: a public root, a platform authority, or an
+# authority listed in adminPolicy.transport.trust.additionalAuthorities.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -24,19 +29,19 @@ spec:
             - -c
           args:
             - |
-              import hashlib, ssl, urllib.request
+              import hashlib, socket, ssl
 
+              host = "cert-platform.example.invalid"
               path = "/trust/ca-certificates.crt"
               context = ssl.create_default_context(cafile=path)
-              with urllib.request.urlopen(
-                  "https://cert-platform.example.invalid/healthz", context=context, timeout=10
-              ) as response:
-                  assert response.status == 200
+              with socket.create_connection((host, 443), timeout=10) as raw:
+                  with context.wrap_socket(raw, server_hostname=host) as tls:
+                      version = tls.version()
               payload = open(path, "rb").read()
               assert payload.count(b"BEGIN CERTIFICATE") >= 1
               print(
-                  "mode=PlatformIssued handshake=verified bundle_sha256="
-                  + hashlib.sha256(payload).hexdigest()
+                  "mode=PlatformIssued handshake=verified tls=" + version
+                  + " bundle_sha256=" + hashlib.sha256(payload).hexdigest()
               )
           volumeMounts:
             - name: trust

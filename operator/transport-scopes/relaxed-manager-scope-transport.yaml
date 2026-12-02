@@ -21,7 +21,7 @@
 #     is therefore a deletion, not a no-op.
 #
 # The relaxed scope changes neither the authority keys' location nor the
-# identity verification rule. Keys stay in the manager/security namespace, and
+# identity verification rule. Keys stay in the manager namespace, and
 # every accepted identity is still named exactly -- there is no "anything in
 # this trust domain" value, and a wider cache does not create one.
 transport:
@@ -55,17 +55,16 @@ transport:
     defaultTransport: PlatformTLS
     workloadIngressFloor: true
     hops:
-      - name: CoreToApplicationDatabase
+      - name: CoreToKeyValueStore
         transport: PlatformTLS
         authentication:
           type: MutualTLS
           maxConnectionAge: 30m
           mutualTLS:
             clientIdentityRef: core-client
-      # An extension in the second namespace, calling back into the platform.
-      # The accepted identity names that namespace and that ServiceAccount,
-      # so widening the cache does not widen who may call.
-      - name: ExtensionToCore
+      # The accepted identity names the platform namespace and the Core API
+      # ServiceAccount, so widening the cache does not widen who may call.
+      - name: CoreToRetrievalStreamer
         transport: PlatformTLS
         authentication:
           type: WorkloadIdentityX509
@@ -73,19 +72,18 @@ transport:
           workloadIdentityX509:
             trustDomain: kamiwaza-examples.example.com
             acceptedIdentities:
-              - "spiffe://kamiwaza-examples.example.com/ns/kamiwaza-examples-tenant/sa/kamiwaza-extension"
-      # The extension's own image is arbitrary, so the platform renders the
-      # pinned proxy in front of it rather than assuming a trust-file
-      # integration.
-      - name: CoreToExtension
-        transport: ProxyTerminated
+              - "spiffe://kamiwaza-examples.example.com/ns/kamiwaza-examples/sa/core-api"
+      # An extension in the second namespace calls back into the platform
+      # with a short-lived projected token that Core reviews offline.
+      - name: ExtensionToCore
+        transport: PlatformTLS
         authentication:
           type: WorkloadIdentityJWT
           maxConnectionAge: 30m
           workloadIdentityJWT:
             audience: kamiwaza-workload-sts
             attestationProfiles:
-              - kubernetes-offline-v1
+              - OfflineTokenReview
             ttlSeconds: 3600
 
   clientIdentities:

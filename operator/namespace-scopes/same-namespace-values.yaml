@@ -7,3 +7,8 @@ adminPolicy:
   revision: examples-same-namespace-r1
   allowedTargetNamespaces:
     - kamiwaza-examples
+  extensions:
+    platformNamespace: kamiwaza-examples
+    runtimeNamespace: kamiwaza-examples
+    allowedNamespaces:
+      - kamiwaza-examples

@@ -46,8 +46,8 @@ metadata:
 spec:
   podSelector:
     matchLabels:
-      kamiwaza.io/extension: persistent-workflow
-      kamiwaza.io/component: api
+      kamiwaza.ai/extension: persistent-workflow
+      kamiwaza.ai/component: api
   policyTypes:
     - Ingress
   ingress:
@@ -91,7 +91,7 @@ spec:
             - |
               import json, os, ssl, time, urllib.error, urllib.parse, urllib.request
 
-              api = "http://persistent-workflow-api:8080"
+              api = "http://persistent-workflow-api-c5bf5c234c:8080"
               payload = {"id": "workflow001", "input": "durable-result"}
 
 
@@ -131,7 +131,7 @@ spec:
 
 
               selector = urllib.parse.quote(
-                  "kamiwaza.io/extension=persistent-workflow,kamiwaza.io/component=worker"
+                  "kamiwaza.ai/extension=persistent-workflow,kamiwaza.ai/component=worker"
               )
               path = "/api/v1/namespaces/kw-persistent-extension/pods?labelSelector=" + selector
               old = kube(path)["items"][0]

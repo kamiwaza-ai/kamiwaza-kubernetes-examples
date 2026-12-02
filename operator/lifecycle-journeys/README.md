@@ -1,71 +1,189 @@
-# Adoption and upgrade journeys
+# Adoption rehearsal with a source fixture
 
 ## Purpose
 
-Validate revision-bound adoption and the sole published forward upgrade into platform `1.3.0`. Both journeys preserve data, identities, selectors, and public endpoints. They do not reproduce legacy Helm hooks or Helmfile phases.
+Rehearse the revision-bound adoption contract without a real `1.1.0` installation. A small fixture imitates the supported source boundary. The operator previews it, refuses changes made after the preview, and then transfers only the allowlisted resources.
+
+**Tags:** #operator #adoption #rehearsal #lifecycle
+
+This rehearsal proves the ownership contract only. It is not release certification. To migrate a real installation, use [adoption](../adoption/). To change `spec.version` on a running platform, use [controlled platform upgrades](../upgrades/). To upgrade the operator release, use [chart upgrades](../chart-upgrades/).
 
 ## Grounded design
 
-Upgrades are reviewed changes with health checks before and after each boundary. Kamiwaza adds a compatibility matrix, target approval, adoption preview, revision-bound transfer, deterministic migration Jobs, and public conditions.
+The fixture in [adoption/](adoption/) carries the source provenance annotations `platform.kamiwaza.ai/source-version: 1.1.0` and `platform.kamiwaza.ai/source-revision: 0bd9c641fbf990e347dc7b875db7b5425aa51ec7`. The operator compatibility artifact supports only this source, with a forward-only migration to `1.3.0`. Source `1.2.0` stays blocked as `KubeRayMigrationUnpublished`.
 
-## Adoption fixture
+| File                                                             | Content                                                                            |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| [adoption/fixture.yaml](adoption/fixture.yaml)                   | Source Deployment, `core-api` Service, `legacy-core-data` PVC, one unlisted object |
+| [adoption/pre-change-check.yaml](adoption/pre-change-check.yaml) | Job that proves the source Service answers                                         |
+| [adoption/adoption-values.yaml](adoption/adoption-values.yaml)   | Platform overlay that requests Preview of the Service and the PVC                  |
 
-`adoption/` is a small ownership-contract fixture, not a replacement for full source-release conformance. It reproduces the supported `1.1.0` request selector and retirement tombstone boundary at source revision `0bd9c641fbf990e347dc7b875db7b5425aa51ec7`. Full release certification must use an installation produced by that exact source revision.
+The operator release needs adoption authority. Use the overlay [../adoption/operator-values.yaml](../adoption/operator-values.yaml). It sets `operations.adoptionAllowed: true` and approves the forward-only target `1.3.0`.
 
-Reuse the [shared operator installation](../quickstart/) with `adoption/operator-values.yaml`. Apply the fixture with its source field manager, then prove service before platform intent:
+## Prerequisites
+
+- A disposable cluster with releases 1 and 2 of the [quickstart](../quickstart/) installed. Do not install release 3, the platform release, yet. The namespace `kamiwaza-examples` must not hold a `KamiwazaPlatform`.
+- The quickstart variables `CHART_REPOSITORY`, `CHART_VERSION`, and `OPERATOR_IMAGE_DIGEST`, and your local quickstart values files.
+- The StorageClass `example-rwo`, or edit the fixture PVC to use your class.
+
+```bash
+NS=kamiwaza-examples
+QUICKSTART=../quickstart
+```
+
+## 1. Create the source fixture
+
+Apply the fixture with the source field manager. Then prove that the source serves before any platform intent exists.
 
 ```bash
 kubectl apply --server-side --field-manager=legacy-helmfile -k adoption
-kubectl -n kw-lifecycle wait --for=condition=complete job/legacy-service-check --timeout=5m
-kubectl -n kw-lifecycle get service/core-api pvc/legacy-core-data configmap/not-in-adoption-allowlist -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid
-kubectl apply --server-side --field-manager=platform-operator-user -f adoption/platforms.yaml
+kubectl -n "${NS}" wait --for=condition=complete job/legacy-service-check --timeout=5m
+kubectl -n "${NS}" wait --for=jsonpath='{.status.phase}'=Bound pvc/legacy-core-data --timeout=5m
+kubectl -n "${NS}" get service/core-api pvc/legacy-core-data configmap/not-in-adoption-allowlist \
+  -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid \
+  > /tmp/adoption-fixture-before.txt
+kubectl -n "${NS}" get service/core-api pvc/legacy-core-data -o json --show-managed-fields \
+  | jq -r '.items[] | .kind + "\t" + ([.metadata.managedFields[].manager] | unique | join(","))'
 ```
 
-### Preview gate
+The last command lists the field managers of each allowlisted resource. Every manager must be in `allowFieldManagers` in [adoption/adoption-values.yaml](adoption/adoption-values.yaml). The PersistentVolume binder adds a manager to the PVC, for example `kube-controller-manager`. Edit the file if your cluster shows another name.
+
+## 2. Grant adoption authority
 
 ```bash
-kubectl -n kw-lifecycle get kamiwazaplatform kamiwaza -o jsonpath='{.status.adoption.inventoryRevision}{"\n"}'
-kubectl -n kw-lifecycle get kamiwazaplatform kamiwaza -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\t"}{.observedGeneration}{"\n"}{end}'
-kubectl -n kw-lifecycle get kamiwazaplatform kamiwaza -o jsonpath='{.status.adoption.resources}{"\n"}'
+helm upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
+  --version "${CHART_VERSION}" --namespace kamiwaza-examples-system \
+  --values "${QUICKSTART}/operator-values.local.yaml" \
+  --values ../adoption/operator-values.yaml \
+  --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
+  --set-json 'image.pullSecrets=["kamiwaza-image-pull"]'
+kubectl -n kamiwaza-examples-system rollout status deployment/kamiwaza-platform-operator --timeout=5m
 ```
 
-Require `Blocked=True/AdoptionPreviewReady`, a 64-character inventory revision, exactly the allowlisted Service and PVC, source `1.1.0` at `0bd9c641fbf990e347dc7b875db7b5425aa51ec7`, zero conflicts, and no UID or endpoint change. Reapply Preview; inventory revision and objects remain unchanged.
-
-`adoption/disabled.yaml` shows fail-closed behavior without adoption authority. Existing fields must report ownership conflict, not be force-applied.
-
-### Explicit transfer
-
-`adoption/explicit.yaml` intentionally omits `inventoryRevision`; applying it must remain blocked. Copy it to an ignored local file and set `spec.adoption.inventoryRevision` to the latest Preview value. Stop only the reviewed legacy reconciler at handoff, then apply without `--force-conflicts`.
+## 3. Create platform intent in Preview mode
 
 ```bash
-kubectl apply --server-side --field-manager=platform-operator-user -f adoption/explicit.local.yaml
-kubectl -n kw-lifecycle get kamiwazaplatform kamiwaza -w
+helm install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
+  --version "${CHART_VERSION}" --namespace "${NS}" \
+  --values "${QUICKSTART}/platform-values.local.yaml" \
+  --values adoption/adoption-values.yaml
 ```
 
-Any resource-version, fingerprint, source, shape, immutable field, or field-manager change invalidates the Preview. The operator must never adopt `not-in-adoption-allowlist` or another aggregate root's child. `DeleteAll` remains disabled.
+Do not run `helm test`. The platform stays blocked during Preview.
 
-Restart manager once after `status.adoption.transferStarted=true`. Reconciliation must resume from observed ownership. Require stable PVC UID, endpoint identity, Secret hashes, data probes, and no second root ownership.
-
-## Upgrade journey
-
-This release supports only source `1.1.0` revision `0bd9c641fbf990e347dc7b875db7b5425aa51ec7` with the KubeRay retirement tombstone and migration digest `c903b31ac455403d9d9b5a8c2026e37bfe959e3158f6f78033741fc7a784cd05`. `1.2.0` remains blocked as `KubeRayMigrationUnpublished`. Do not substitute the small adoption fixture for full upgrade proof.
-
-Freeze pre-change application probes, PVC UIDs, Secret hashes, Service cluster IPs/selectors, Extension roots, and ModelDeployment roots. Commit desired-state changes in this dependency order:
-
-1. Upgrade raw CRDs from the signed target release bundle.
-2. Upgrade immutable administrator policy and RBAC from `upgrade/operator-values.yaml`.
-3. Upgrade one manager/chart revision and wait for leader health.
-4. Apply `upgrade/platforms.yaml`, changing `spec.version` to `1.3.0` only after prior gates pass.
+## 4. Review the preview
 
 ```bash
-kubectl apply --server-side --field-manager=platform-operator-user -k upgrade
-kubectl -n kw-lifecycle get kamiwazaplatform kamiwaza -o jsonpath='{.status.activeTransition}{"\n"}'
-kubectl -n kw-lifecycle get kamiwazaplatform kamiwaza -o jsonpath='{range .status.components[*]}{.name}{"\t"}{.state}{"\t"}{.reason}{"\t"}{.activeJob.name}{"\n"}{end}'
-kubectl -n kw-lifecycle wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=45m
+kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.status.adoption}{"\n"}' | jq .
+kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
+  -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\t"}{.observedGeneration}{"\n"}{end}'
+REVISION="$(kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.status.adoption.inventoryRevision}')"
+echo "${#REVISION}"
 ```
 
-Restart manager once during a versioned migration Job and once after one stateful member rolls. Delete no Pod to advance state. Jobs and child status must resume level-based convergence.
+Require all of these:
 
-Afterward, rerun pre-change service probes and compare identity, PVC, endpoint, extension, and model evidence. Apply `upgrade/platforms.yaml` again. No migration Job reruns and no status timestamp changes unless observed state changes.
+- `Blocked=True` with reason `AdoptionPreviewReady`.
+- A 64-character inventory revision.
+- `status.adoption.resources` holds exactly the Service and the PVC.
+- `sourceVersion` is `1.1.0` and `sourceRevision` is `0bd9c641fbf990e347dc7b875db7b5425aa51ec7`.
+- `conflictingResources` is zero or absent.
 
-Transient dependency failure reports the blocked component and retains `activeTransition`; it must not claim terminal breakage or block independent components. `DeleteAll` is unavailable throughout. Rollback is unsupported because no reviewed reverse datastore migration exists.
+Run `helm upgrade` with the same values again. The inventory revision must not change.
+
+## 5. Prove that a stale preview blocks transfer
+
+Change an allowlisted resource after the preview. Then request transfer with the old revision.
+
+```bash
+kubectl -n "${NS}" annotate service core-api example.invalid/drift=after-preview
+helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
+  --version "${CHART_VERSION}" --namespace "${NS}" \
+  --values "${QUICKSTART}/platform-values.local.yaml" \
+  --values adoption/adoption-values.yaml \
+  --set spec.adoption.mode=Explicit \
+  --set-string spec.adoption.inventoryRevision="${REVISION}"
+kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
+  -o jsonpath='{range .status.conditions[?(@.type=="Blocked")]}{.status}{"\t"}{.reason}{"\n"}{end}'
+kubectl -n "${NS}" get service core-api -o jsonpath='{.metadata.ownerReferences}{"\n"}'
+```
+
+Require `Blocked=True` with reason `AdoptionInventoryChanged`, and no owner reference on the Service. The operator never transfers a resource that changed after its preview.
+
+Return to Preview, remove the drift with the source manager, and read the new revision:
+
+```bash
+kubectl -n "${NS}" annotate service core-api example.invalid/drift-
+helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
+  --version "${CHART_VERSION}" --namespace "${NS}" \
+  --values "${QUICKSTART}/platform-values.local.yaml" \
+  --values adoption/adoption-values.yaml
+kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
+  -o jsonpath='{range .status.conditions[?(@.type=="Blocked")]}{.reason}{"\n"}{end}'
+REVISION="$(kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.status.adoption.inventoryRevision}')"
+```
+
+Require reason `AdoptionPreviewReady` before you continue. The new revision differs from the first one, because the Service resource version changed. If Preview reports a conflict, run the managed-fields command from step 1 again. Add each new manager to `allowFieldManagers`, and repeat this step.
+
+## 6. Transfer explicitly
+
+```bash
+helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
+  --version "${CHART_VERSION}" --namespace "${NS}" \
+  --values "${QUICKSTART}/platform-values.local.yaml" \
+  --values adoption/adoption-values.yaml \
+  --set spec.adoption.mode=Explicit \
+  --set-string spec.adoption.inventoryRevision="${REVISION}"
+kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
+  -o jsonpath='{.status.adoption.transferStarted}{"\t"}{.status.adoption.transferAuthorized}{"\n"}'
+```
+
+Restart the manager once after `transferStarted` is `true`. Reconciliation must continue from the observed ownership.
+
+```bash
+kubectl -n kamiwaza-examples-system rollout restart deployment/kamiwaza-platform-operator
+kubectl -n kamiwaza-examples-system rollout status deployment/kamiwaza-platform-operator --timeout=5m
+helm -n "${NS}" test kamiwaza --timeout 45m
+```
+
+The platform then converges at `1.3.0` through the forward-only migration.
+
+## 7. Verify
+
+```bash
+UID_NOW="$(kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')"
+kubectl -n "${NS}" get service/core-api pvc/legacy-core-data configmap/not-in-adoption-allowlist \
+  -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid \
+  | diff /tmp/adoption-fixture-before.txt -
+kubectl -n "${NS}" get pvc legacy-core-data \
+  -o jsonpath='{.metadata.labels.platform\.kamiwaza\.ai/uid}{"\t"}{.metadata.annotations.platform\.kamiwaza\.ai/adoption-revision}{"\n"}'
+kubectl -n "${NS}" get service core-api -o jsonpath='{.metadata.ownerReferences[0].uid}{"\n"}'
+kubectl -n "${NS}" get configmap not-in-adoption-allowlist -o jsonpath='{.metadata.ownerReferences}{.metadata.labels}{"\n"}'
+```
+
+Pass criteria:
+
+- The diff is empty. The Service, the PVC, and the unlisted ConfigMap keep their UIDs.
+- The PVC carries the label `platform.kamiwaza.ai/uid=${UID_NOW}` and the annotation with the transferred revision. It has no owner reference.
+- The Service is controlled by the platform with UID `${UID_NOW}`.
+- The unlisted ConfigMap has no owner reference and no platform label.
+
+## Cleanup
+
+Remove the fixture objects that the platform does not use. Then return the platform release to the quickstart values.
+
+```bash
+kubectl -n "${NS}" delete deployment legacy-core-head
+kubectl -n "${NS}" delete configmap not-in-adoption-allowlist
+kubectl -n "${NS}" delete job legacy-service-check --ignore-not-found
+helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
+  --version "${CHART_VERSION}" --namespace "${NS}" \
+  --values "${QUICKSTART}/platform-values.local.yaml"
+helm upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
+  --version "${CHART_VERSION}" --namespace kamiwaza-examples-system \
+  --values "${QUICKSTART}/operator-values.local.yaml" \
+  --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
+  --set-json 'image.pullSecrets=["kamiwaza-image-pull"]'
+```
+
+The PVC `legacy-core-data` is retained data that the platform owns. Delete it only when you delete the platform with `DeleteAll`, or by hand after `helm uninstall`.

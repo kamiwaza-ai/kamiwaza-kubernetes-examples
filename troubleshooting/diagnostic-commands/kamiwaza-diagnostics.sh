@@ -1,212 +1,165 @@
 #!/usr/bin/env bash
 # Kamiwaza platform diagnostic report.
-# Runs read-only checks against every component and prints a summary.
+#
+# Read-only. Reads operator status first, then workloads, routes, and Events.
+# The only exec calls run etcdctl and pg_isready inside their own Pods.
 #
 # Usage:
 #   ./kamiwaza-diagnostics.sh
-#   ./kamiwaza-diagnostics.sh | tee diagnostics-$(date +%Y%m%d-%H%M).txt
+#   ./kamiwaza-diagnostics.sh | tee "diagnostics-$(date +%Y%m%d-%H%M).txt"
+#
+# Inputs:
+#   KAMIWAZA_NAMESPACE   namespace of the KamiwazaPlatform (default: kamiwaza)
+#   KAMIWAZA_PLATFORM    name of the KamiwazaPlatform (default: the only one)
+#   OPERATOR_NAMESPACE   namespace of the operator release (default: kamiwaza-system)
 set -euo pipefail
 
 NAMESPACE="${KAMIWAZA_NAMESPACE:-kamiwaza}"
+OPERATOR_NAMESPACE="${OPERATOR_NAMESPACE:-kamiwaza-system}"
+PLATFORM="${KAMIWAZA_PLATFORM:-$(kubectl -n "$NAMESPACE" get kamiwazaplatforms.platform.kamiwaza.ai \
+  -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)}"
 
-# Colors (disabled if not a terminal)
 if [ -t 1 ]; then
   GREEN='\033[0;32m'; RED='\033[0;31m'; YELLOW='\033[0;33m'; NC='\033[0m'; BOLD='\033[1m'
 else
   GREEN=''; RED=''; YELLOW=''; NC=''; BOLD=''
 fi
 
-pass() { echo -e "  ${GREEN}[OK]${NC} $1"; }
-warn() { echo -e "  ${YELLOW}[WARN]${NC} $1"; }
-fail() { echo -e "  ${RED}[FAIL]${NC} $1"; }
-section() { echo -e "\n${BOLD}=== $1 ===${NC}"; }
-
 ERRORS=0
 WARNINGS=0
+pass() { echo -e "  ${GREEN}[OK]${NC} $1"; }
+warn() { echo -e "  ${YELLOW}[WARN]${NC} $1"; WARNINGS=$((WARNINGS + 1)); }
+fail() { echo -e "  ${RED}[FAIL]${NC} $1"; ERRORS=$((ERRORS + 1)); }
+section() { echo -e "\n${BOLD}=== $1 ===${NC}"; }
+indent() { sed 's/^/    /'; }
 
-check_pods() {
-  local ns=$1
-  local label=$2
-  local name=$3
-  local count
-  count=$(kubectl get pods -n "$ns" -l "$label" --no-headers 2>/dev/null | grep -c Running || true)
-  if [ "$count" -gt 0 ]; then
-    pass "$name: $count running"
-  else
-    fail "$name: no running pods"
-    ERRORS=$((ERRORS + 1))
+# ---------------------------------------------------------------
+section "Operator"
+# ---------------------------------------------------------------
+if kubectl -n "$OPERATOR_NAMESPACE" get deployment kamiwaza-platform-operator >/dev/null 2>&1; then
+  READY=$(kubectl -n "$OPERATOR_NAMESPACE" get deployment kamiwaza-platform-operator \
+    -o jsonpath='{.status.readyReplicas}/{.spec.replicas}')
+  pass "kamiwaza-platform-operator ready $READY"
+  ERRS=$(kubectl -n "$OPERATOR_NAMESPACE" logs deployment/kamiwaza-platform-operator -c manager --tail=200 2>/dev/null \
+    | grep -c '"level":"error"' || true)
+  [ "$ERRS" -eq 0 ] || warn "$ERRS error line(s) in the last 200 manager log lines"
+else
+  fail "deployment kamiwaza-platform-operator not found in $OPERATOR_NAMESPACE"
+fi
+
+# ---------------------------------------------------------------
+section "KamiwazaPlatform"
+# ---------------------------------------------------------------
+if [ -z "$PLATFORM" ]; then
+  fail "no KamiwazaPlatform in namespace $NAMESPACE"
+else
+  GEN=$(kubectl -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" -o jsonpath='{.metadata.generation}')
+  OBSERVED=$(kubectl -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" -o jsonpath='{.status.observedGeneration}')
+  READY=$(kubectl -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" \
+    -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}/{.status.conditions[?(@.type=="Ready")].reason}')
+  if [ "$GEN" != "$OBSERVED" ]; then
+    warn "$PLATFORM: observedGeneration $OBSERVED is behind generation $GEN"
   fi
-}
-
-# ---------------------------------------------------------------
-section "Platform overview"
-# ---------------------------------------------------------------
-TOTAL=$(kubectl get pods -n "$NAMESPACE" --no-headers 2>/dev/null | wc -l)
-RUNNING=$(kubectl get pods -n "$NAMESPACE" --no-headers 2>/dev/null | grep -c Running || true)
-COMPLETED=$(kubectl get pods -n "$NAMESPACE" --no-headers 2>/dev/null | grep -c Completed || true)
-NOT_READY=$((TOTAL - RUNNING - COMPLETED))
-
-if [ "$NOT_READY" -eq 0 ]; then
-  pass "All $TOTAL pods healthy ($RUNNING running, $COMPLETED completed)"
-else
-  warn "$NOT_READY pod(s) not in Running/Completed state"
-  kubectl get pods -n "$NAMESPACE" --no-headers 2>/dev/null | grep -v -E 'Running|Completed' | sed 's/^/    /'
-  WARNINGS=$((WARNINGS + 1))
-fi
-
-RESTART_PODS=$(kubectl get pods -n "$NAMESPACE" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{range .status.containerStatuses[*]}{.restartCount}{" "}{end}{"\n"}{end}' 2>/dev/null | \
-  awk '{total=0; for(i=2;i<=NF;i++) total+=$i; if(total>0) print "    "$1" ("total" restarts)"}')
-if [ -n "$RESTART_PODS" ]; then
-  warn "Pods with restarts:"
-  echo "$RESTART_PODS"
-  WARNINGS=$((WARNINGS + 1))
-else
-  pass "No pod restarts"
-fi
-
-# ---------------------------------------------------------------
-section "Core scheduler"
-# ---------------------------------------------------------------
-check_pods "$NAMESPACE" "app.kubernetes.io/name=core-scheduler" "Scheduler"
-
-if kubectl exec -n "$NAMESPACE" deployment/core-scheduler -c core -- \
-  curl -sf http://core-raycluster-head-svc:7777/api/node/node_status >/dev/null 2>&1; then
-  pass "API responding on core-raycluster-head-svc:7777"
-else
-  fail "API not responding on core-raycluster-head-svc:7777"
-  ERRORS=$((ERRORS + 1))
-fi
-
-FORWARDAUTH=$(kubectl exec -n "$NAMESPACE" deployment/core-scheduler -c core -- \
-  env 2>/dev/null | grep '^FORWARDAUTH_ENABLED=' | head -1 || echo "FORWARDAUTH_ENABLED=unknown")
-pass "Auth: $FORWARDAUTH"
-
-# ---------------------------------------------------------------
-section "Ray cluster"
-# ---------------------------------------------------------------
-HEAD_POD=$(kubectl get pod -n "$NAMESPACE" -l ray.io/node-type=head -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
-if [ -n "$HEAD_POD" ]; then
-  pass "Ray head: $HEAD_POD"
-  WORKER_COUNT=$(kubectl get pod -n "$NAMESPACE" -l ray.io/node-type=worker --no-headers 2>/dev/null | grep -c Running || true)
-  pass "Ray workers: ${WORKER_COUNT:-0} running"
-else
-  fail "No Ray head pod found"
-  ERRORS=$((ERRORS + 1))
-fi
-
-# ---------------------------------------------------------------
-section "PostgreSQL"
-# ---------------------------------------------------------------
-check_pods "$NAMESPACE" "app.kubernetes.io/name=core-postgres" "PostgreSQL"
-
-PG_STATUS=$(kubectl exec -n "$NAMESPACE" core-postgres-0 -- \
-  psql -U core -d kamiwaza -tAc "SELECT numbackends FROM pg_stat_database WHERE datname = 'kamiwaza';" 2>/dev/null || echo "error")
-if [ "$PG_STATUS" != "error" ]; then
-  pass "PostgreSQL reachable ($PG_STATUS active connections)"
-  DB_SIZE=$(kubectl exec -n "$NAMESPACE" core-postgres-0 -- \
-    psql -U core -d kamiwaza -tAc "SELECT pg_size_pretty(pg_database_size('kamiwaza'));" 2>/dev/null)
-  pass "Database size: $DB_SIZE"
-else
-  fail "PostgreSQL not reachable"
-  ERRORS=$((ERRORS + 1))
-fi
-
-# ---------------------------------------------------------------
-section "etcd"
-# ---------------------------------------------------------------
-ETCD_HEALTH=$(kubectl exec -n "$NAMESPACE" core-etcd-0 -- \
-  etcdctl endpoint health 2>&1 || true)
-if echo "$ETCD_HEALTH" | grep -q "is healthy"; then
-  pass "etcd healthy"
-else
-  fail "etcd unhealthy: $ETCD_HEALTH"
-  ERRORS=$((ERRORS + 1))
-fi
-
-ETCD_LEADER=$(kubectl exec -n "$NAMESPACE" core-etcd-0 -- \
-  etcdctl endpoint status --write-out=json 2>/dev/null | \
-  python3 -c "import sys,json; d=json.load(sys.stdin); print('yes' if d[0]['Status']['leader']==d[0]['Status']['header']['member_id'] else 'no')" 2>/dev/null || echo "unknown")
-pass "etcd-0 is leader: $ETCD_LEADER"
-
-ETCD_SIZE=$(kubectl exec -n "$NAMESPACE" core-etcd-0 -- \
-  etcdctl endpoint status --write-out=json 2>/dev/null | \
-  python3 -c "import sys,json; d=json.load(sys.stdin); print(f'{d[0][\"Status\"][\"dbSize\"]/1024:.0f} KB')" 2>/dev/null || echo "unknown")
-pass "etcd DB size: $ETCD_SIZE"
-
-# ---------------------------------------------------------------
-section "Keycloak"
-# ---------------------------------------------------------------
-KC_PODS=$(kubectl get pods -n "$NAMESPACE" -l app.kubernetes.io/name=keycloak --no-headers 2>/dev/null | grep -c Running || true)
-if [ "$KC_PODS" -gt 0 ]; then
-  pass "Keycloak: $KC_PODS running"
-  if kubectl exec -n "$NAMESPACE" deployment/core-scheduler -c core -- \
-    curl -sf http://keycloak:8080/health/ready >/dev/null 2>&1; then
-    pass "Keycloak health: ready"
+  case "$READY" in
+    True/*) pass "$PLATFORM Ready=$READY" ;;
+    *) fail "$PLATFORM Ready=$READY" ;;
+  esac
+  echo "  Conditions:"
+  kubectl -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" \
+    -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\n"}{end}' | indent
+  NOT_READY=$(kubectl -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" \
+    -o jsonpath='{range .status.components[*]}{.name}{"\t"}{.state}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}' \
+    | awk -F'\t' '$2 != "Ready" && $2 != "DisabledByPlan"')
+  if [ -n "$NOT_READY" ]; then
+    warn "components not Ready:"
+    echo "$NOT_READY" | indent
   else
-    warn "Keycloak health check failed"
-    WARNINGS=$((WARNINGS + 1))
+    pass "all enabled components Ready"
   fi
-else
-  pass "Keycloak: not deployed (lite mode)"
+  ADVISORIES=$(kubectl -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" \
+    -o jsonpath='{range .status.advisories[*]}{.capability}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}')
+  [ -z "$ADVISORIES" ] || { echo "  Advisories (information):"; echo "$ADVISORIES" | indent; }
 fi
 
 # ---------------------------------------------------------------
-section "Frontend"
+section "Pods"
 # ---------------------------------------------------------------
-check_pods "$NAMESPACE" "app.kubernetes.io/name=frontend" "Frontend"
-
-# ---------------------------------------------------------------
-section "Traefik"
-# ---------------------------------------------------------------
-check_pods "$NAMESPACE" "app.kubernetes.io/name=traefik" "Traefik"
-
-TRAEFIK_IP=$(kubectl get svc traefik -n "$NAMESPACE" -o jsonpath='{.status.loadBalancer.ingress[0].ip}' 2>/dev/null || echo "none")
-if [ "$TRAEFIK_IP" != "none" ] && [ -n "$TRAEFIK_IP" ]; then
-  pass "Traefik external IP: $TRAEFIK_IP"
+BAD=$(kubectl -n "$NAMESPACE" get pods --no-headers 2>/dev/null | grep -v -E 'Running|Completed' || true)
+if [ -z "$BAD" ]; then
+  pass "all Pods Running or Completed"
 else
-  pass "Traefik: ClusterIP only (use port-forward for external access)"
+  warn "Pods not Running or Completed:"
+  echo "$BAD" | indent
+fi
+RESTARTS=$(kubectl -n "$NAMESPACE" get pods \
+  -o jsonpath='{range .items[*]}{.metadata.name}{" "}{range .status.containerStatuses[*]}{.restartCount}{" "}{end}{"\n"}{end}' \
+  | awk '{t=0; for(i=2;i<=NF;i++) t+=$i; if(t>0) print $1" ("t" restarts)"}')
+[ -z "$RESTARTS" ] || { warn "Pods with restarts:"; echo "$RESTARTS" | indent; }
+
+# ---------------------------------------------------------------
+section "Stateful services"
+# ---------------------------------------------------------------
+if kubectl -n "$NAMESPACE" exec core-etcd-0 -c etcd -- etcdctl endpoint health >/dev/null 2>&1; then
+  pass "core-etcd-0 endpoint healthy"
+else
+  fail "core-etcd-0 endpoint health check failed"
+fi
+for db in core-postgres-0:core:kamiwaza keycloak-postgres-0::; do
+  IFS=: read -r pod user name <<<"$db"
+  kubectl -n "$NAMESPACE" get pod "$pod" >/dev/null 2>&1 || continue
+  if kubectl -n "$NAMESPACE" exec "$pod" -c postgres -- pg_isready ${user:+-U "$user"} ${name:+-d "$name"} >/dev/null 2>&1; then
+    pass "$pod accepts connections"
+  else
+    fail "$pod pg_isready failed"
+  fi
+done
+
+# ---------------------------------------------------------------
+section "Model deployments"
+# ---------------------------------------------------------------
+MODELS=$(kubectl -n "$NAMESPACE" get modeldeployments.serving.kamiwaza.io \
+  -o custom-columns='NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,REASON:.status.conditions[?(@.type=="Ready")].reason,PHASE:.status.phase' \
+  --no-headers 2>/dev/null || true)
+if [ -z "$MODELS" ]; then
+  pass "no ModelDeployments"
+else
+  echo "$MODELS" | indent
+  if echo "$MODELS" | awk '$2 != "True"' | grep -q .; then
+    warn "ModelDeployment(s) not Ready"
+  else
+    pass "all ModelDeployments Ready"
+  fi
 fi
 
-ROUTE_COUNT=$(kubectl get ingressroute -n "$NAMESPACE" --no-headers 2>/dev/null | wc -l)
-pass "IngressRoutes: $ROUTE_COUNT configured"
-
 # ---------------------------------------------------------------
-section "Extensions"
+section "Routes"
 # ---------------------------------------------------------------
-EXT_OP=$(kubectl get pods -n kamiwaza-system -l app.kubernetes.io/name=extension-operator --no-headers 2>/dev/null | grep -c Running || true)
-if [ "$EXT_OP" -gt 0 ]; then
-  pass "Extension operator: running"
+ROUTES=$(kubectl -n "$NAMESPACE" get httproutes.gateway.networking.k8s.io \
+  -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{range .status.parents[*]}{.conditions[?(@.type=="Accepted")].status}{"/"}{.conditions[?(@.type=="Accepted")].reason}{" "}{end}{"\n"}{end}' \
+  2>/dev/null || true)
+if [ -z "$ROUTES" ]; then
+  warn "no HTTPRoutes in $NAMESPACE"
 else
-  warn "Extension operator: not found"
-  WARNINGS=$((WARNINGS + 1))
+  echo "$ROUTES" | indent
+  if echo "$ROUTES" | grep -q 'False/'; then
+    fail "HTTPRoute(s) not Accepted"
+  else
+    pass "all HTTPRoutes Accepted"
+  fi
 fi
 
-EXT_PODS=$(kubectl get pods -n kamiwaza-extensions --no-headers 2>/dev/null | grep -c Running || true)
-pass "Extension pods: ${EXT_PODS:-0} running"
-
-SANDBOX_PODS=$(kubectl get pods -n kamiwaza-sandboxes --no-headers 2>/dev/null | grep -c Running || true)
-pass "Sandbox pods: ${SANDBOX_PODS:-0} running"
-
 # ---------------------------------------------------------------
-section "Storage"
+section "Warning Events (last 20)"
 # ---------------------------------------------------------------
-PVC_ISSUES=$(kubectl get pvc -n "$NAMESPACE" --no-headers 2>/dev/null | grep -v Bound | wc -l || true)
-PVC_TOTAL=$(kubectl get pvc -n "$NAMESPACE" --no-headers 2>/dev/null | wc -l || true)
-if [ "$PVC_ISSUES" -eq 0 ]; then
-  pass "All $PVC_TOTAL PVCs bound"
-else
-  warn "$PVC_ISSUES PVC(s) not bound:"
-  kubectl get pvc -n "$NAMESPACE" --no-headers 2>/dev/null | grep -v Bound | sed 's/^/    /'
-  WARNINGS=$((WARNINGS + 1))
-fi
+kubectl -n "$NAMESPACE" get events --field-selector type=Warning --sort-by=.lastTimestamp 2>/dev/null \
+  | tail -20 | indent
 
 # ---------------------------------------------------------------
 section "Summary"
 # ---------------------------------------------------------------
 if [ "$ERRORS" -eq 0 ] && [ "$WARNINGS" -eq 0 ]; then
-  echo -e "${GREEN}${BOLD}All checks passed.${NC}"
-elif [ "$ERRORS" -eq 0 ]; then
-  echo -e "${YELLOW}${BOLD}$WARNINGS warning(s), no errors.${NC}"
+  pass "no problems found"
 else
-  echo -e "${RED}${BOLD}$ERRORS error(s), $WARNINGS warning(s).${NC}"
+  echo "  Errors: $ERRORS, warnings: $WARNINGS"
 fi
+exit "$ERRORS"

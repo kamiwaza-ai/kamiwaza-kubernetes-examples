@@ -1,42 +1,96 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: extension-bundle-aa34b90b3241
+  name: extension-bundle-249445067415
   namespace: kw-tool-sandbox
 data:
   bundle.yaml: |
-    apiVersion: extensions.kamiwaza.io/bundle-v1alpha1
+    apiVersion: extensions.kamiwaza.ai/bundle-v1alpha1
     components:
-    - name: api
+    - name: sandbox-controller
       image: docker.io/library/python@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1
       command:
       - python
       - -c
       args:
       - |
-        import hashlib, json, os, ssl, time, urllib.error, urllib.parse, urllib.request
-        from datetime import datetime, timedelta, timezone
+        import hashlib, json, os, ssl, threading, time, urllib.parse, urllib.request
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-        host = os.environ["KUBERNETES_SERVICE_HOST"]
-        port = os.environ["KUBERNETES_SERVICE_PORT_HTTPS"]
-        api = f"https://{host}:{port}"
-        namespace = open("/var/run/secrets/kubernetes.io/serviceaccount/namespace").read()
-        token = open("/var/run/secrets/kubernetes.io/serviceaccount/token").read()
-        context = ssl.create_default_context(
-            cafile="/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+        api = "https://{}:{}".format(
+            os.environ["KUBERNETES_SERVICE_HOST"], os.environ["KUBERNETES_SERVICE_PORT"]
+        )
+        account = "/var/run/secrets/kubernetes.io/serviceaccount/"
+        context = ssl.create_default_context(cafile=account + "ca.crt")
+        namespace = os.environ["SANDBOX_NAMESPACE"]
+        parent = os.environ["KAMIWAZA_DEPLOYMENT_ID"]
+        echo = (
+            "from http.server import BaseHTTPRequestHandler, HTTPServer\n"
+            "class H(BaseHTTPRequestHandler):\n"
+            "    def do_GET(self):\n"
+            "        self.send_response(200)\n"
+            "        self.end_headers()\n"
+            "        self.wfile.write(self.path.encode())\n"
+            "HTTPServer(('0.0.0.0', 8080), H).serve_forever()\n"
         )
 
 
         def kube(path, method="GET", body=None):
-            headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+            token = open(account + "token").read()
             request = urllib.request.Request(
                 api + path,
                 data=json.dumps(body).encode() if body else None,
-                headers=headers,
+                headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
                 method=method,
             )
             return json.load(urllib.request.urlopen(request, context=context, timeout=10))
+
+
+        def worker(name):
+            return {
+                "apiVersion": "v1",
+                "kind": "Pod",
+                "metadata": {
+                    "name": name,
+                    "labels": {"kamiwaza.io/sandbox": "true", "kamiwaza.io/parent-extension": parent},
+                },
+                "spec": {
+                    "serviceAccountName": "sandbox-runner",
+                    "automountServiceAccountToken": False,
+                    "enableServiceLinks": False,
+                    "restartPolicy": "Never",
+                    "activeDeadlineSeconds": 120,
+                    "securityContext": {
+                        "runAsNonRoot": True,
+                        "runAsUser": 65532,
+                        "runAsGroup": 65532,
+                        "seccompProfile": {"type": "RuntimeDefault"},
+                    },
+                    "containers": [
+                        {
+                            "name": "worker",
+                            "image": os.environ["WORKER_IMAGE"],
+                            "command": ["python", "-c", echo],
+                            "ports": [{"containerPort": 8080}],
+                            "readinessProbe": {"tcpSocket": {"port": 8080}, "periodSeconds": 1},
+                            "resources": {
+                                "requests": {"cpu": "25m", "memory": "32Mi"},
+                                "limits": {"cpu": "100m", "memory": "64Mi"},
+                            },
+                            "securityContext": {
+                                "allowPrivilegeEscalation": False,
+                                "readOnlyRootFilesystem": True,
+                                "capabilities": {"drop": ["ALL"]},
+                            },
+                        }
+                    ],
+                },
+            }
+
+
+        def teardown(name):
+            time.sleep(15)
+            kube(f"/api/v1/namespaces/{namespace}/pods/{name}", "DELETE")
 
 
         class Handler(BaseHTTPRequestHandler):
@@ -54,61 +108,33 @@ data:
                 ):
                     self.send_error(400)
                     return
-                suffix = hashlib.sha256(
+                name = "tool-" + hashlib.sha256(
                     (body["marker"] + str(time.time_ns())).encode()
                 ).hexdigest()[:10]
-                name = "tool-" + suffix
-                claim = {
-                    "apiVersion": "extensions.agents.x-k8s.io/v1beta1",
-                    "kind": "SandboxClaim",
-                    "metadata": {
-                        "name": name,
-                        "namespace": namespace,
-                        "labels": {"kamiwaza.io/request": "isolated-tool"},
-                    },
-                    "spec": {
-                        "warmPoolRef": {"name": "tool-sandboxes"},
-                        "lifecycle": {
-                            "shutdownPolicy": "Delete",
-                            "shutdownTime": (datetime.now(timezone.utc) + timedelta(seconds=60))
-                            .isoformat()
-                            .replace("+00:00", "Z"),
-                            "ttlSecondsAfterFinished": 0,
-                        },
-                    },
-                }
-                kube(
-                    f"/apis/extensions.agents.x-k8s.io/v1beta1/namespaces/{namespace}/sandboxclaims",
-                    "POST",
-                    claim,
-                )
-                ready = None
-                for _ in range(60):
-                    ready = kube(
-                        f"/apis/extensions.agents.x-k8s.io/v1beta1/namespaces/{namespace}/sandboxclaims/{name}"
+                kube(f"/api/v1/namespaces/{namespace}/pods", "POST", worker(name))
+                try:
+                    for _ in range(90):
+                        pod = kube(f"/api/v1/namespaces/{namespace}/pods/{name}")
+                        status = pod.get("status", {})
+                        if any(
+                            item["type"] == "Ready" and item["status"] == "True"
+                            for item in status.get("conditions", [])
+                        ):
+                            break
+                        time.sleep(1)
+                    else:
+                        raise RuntimeError("sandbox worker did not become Ready")
+                    url = "http://{}:8080/?marker={}".format(
+                        status["podIP"], urllib.parse.quote(body["marker"])
                     )
-                    if any(
-                        item["type"] == "Ready" and item["status"] == "True"
-                        for item in ready.get("status", {}).get("conditions", [])
-                    ):
-                        break
-                    time.sleep(1)
-                else:
-                    raise RuntimeError("sandbox claim did not become Ready")
-                sandbox = ready["status"]["sandbox"]
-                url = (
-                    "http://"
-                    + sandbox["serviceFQDN"]
-                    + ":8080/?marker="
-                    + urllib.parse.quote(body["marker"])
-                )
-                echo = urllib.request.urlopen(url, timeout=10).read().decode()
+                    reply = urllib.request.urlopen(url, timeout=10).read().decode()
+                finally:
+                    threading.Thread(target=teardown, args=(name,), daemon=True).start()
                 result = json.dumps(
                     {
-                        "claim": name,
-                        "sandbox": sandbox["name"],
-                        "distinct": sandbox["name"] != os.environ.get("HOSTNAME"),
-                        "markerEchoed": body["marker"] in echo,
+                        "sandbox": name,
+                        "distinct": name != os.environ.get("HOSTNAME"),
+                        "markerEchoed": body["marker"] in reply,
                     }
                 ).encode()
                 self.send_response(200)
@@ -121,6 +147,9 @@ data:
 
 
         ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
+      env:
+        SANDBOX_BACKEND: kubernetes
+        WORKER_IMAGE: docker.io/library/python@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1
       ports:
       - name: http
         port: 8080
@@ -136,54 +165,25 @@ data:
         mountPath: /tmp
         kind: scratch
 ---
+# Declared capacity. Under the ExtensionManaged provider the operator admits
+# it against image policy; the approved sandbox controller serves it.
 apiVersion: extensions.kamiwaza.io/v1alpha1
 kind: SandboxPool
 metadata:
-  name: tool-sandboxes
+  name: kamiwaza-sandbox
   namespace: kw-tool-sandbox
 spec:
-  warmPoolSize: 1
-  workerImage: docker.io/mendhak/http-https-echo@sha256:59e97e9c457c280359897ea77baf6e18c3c9b3c58a8f0dd702775d1929576245
-  workerPort: 8080
-  maxLifetimeSeconds: 120
-  resources:
-    requests:
-      cpu: 25m
-      memory: 32Mi
-    limits:
-      cpu: 100m
-      memory: 64Mi
----
-apiVersion: extensions.kamiwaza.io/v1alpha1
-kind: ExtensionRuntime
-metadata:
-  name: isolated-tools
-  namespace: kw-tool-sandbox
-spec:
-  domain: sandbox.example.invalid
-  sandbox:
-    poolRef: tool-sandboxes
-  identity:
-    contractVersions:
-      - v1
-  config:
-    sandboxRequired: true
-    runtimeClassName: gvisor
-    destinationClasses: []
+  workerImage: docker.io/library/python@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1
 ---
 apiVersion: extensions.kamiwaza.io/v1alpha1
 kind: Extension
 metadata:
   name: isolated-tool
   namespace: kw-tool-sandbox
-  labels:
-    kamiwaza.io/runtime: isolated-tools
 spec:
+  type: tool
+  sandbox:
+    poolRef: kamiwaza-sandbox
   package:
-    repository: example.invalid/kamiwaza/extensions/isolated-tool
-    version: 1.0.0
-    digest: sha256:aa34b90b32414bb3c612bd70af540e201cc32afa52287246d604966a86f6fc29
-  state: Running
-  config:
-    kind: Tool
-    sandboxRequired: true
+    digest: sha256:24944506741553611b27c7668f8a0d8b1f93ded93ad56c333a7fb77482dd1030
+  state: running

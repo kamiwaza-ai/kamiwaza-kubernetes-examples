@@ -1,6 +1,6 @@
 # Failure modes: what the platform says when something it does not own is missing
 
-**Scenario:** read the transport plane's failure surface before you meet it in production. Every dependency the platform does not own — an external PKI, a certificate controller, the signer, the decision service, an enforcing proxy, a Gateway — has a named outcome, a retry class, and an owner.
+**Scenario:** read the transport plane's failure surface before you meet it in production. Every dependency the platform does not own — an external PKI, a certificate controller, the signer, an enforcing proxy, a Gateway — has a named outcome, a retry class, and an owner.
 
 **Tags:** #security #transport #failure #fail-closed #reasons
 
@@ -25,14 +25,52 @@ Getting this backwards is expensive in both directions. A terminal failure retri
 | certificate controller (`ControllerIssued`) | certificate intent created and never fulfilled                                  | `IssuerIntentUnfulfilled`                                                             | transient, escalating on a bounded deadline         |
 | the isolated signer                         | unreachable, slow, or answering with something unparseable                      | `WorkloadIdentityUnavailable`, `WorkloadIdentityTimeout`, `WorkloadIdentityMalformed` | transient, transient, terminal                      |
 | the signer                                  | token, CSR, peer identity, or source policy invalid                             | `WorkloadIdentityRejected`                                                            | terminal until the input changes                    |
-| the decision service                        | unreachable or past its deadline                                                | `DecisionServiceUnavailable`                                                          | the request is denied before any backend I/O        |
 | an enforcing proxy                          | unreachable, or its evidence stale                                              | `EgressEnforcementUnavailable`                                                        | transient; a bounded profile stays closed           |
-| the Gateway                                 | status absent or stale                                                          | `EdgeListenerUnverified`                                                              | transient; regulated stays Blocked                  |
+| the Gateway                                 | status absent or stale                                                          | `EdgeListenerUnverified`                                                              | transient                                           |
 | the Gateway                                 | a required Extended feature is not advertised, or the bundle is below the floor | `EdgeFeatureUnsupported`                                                              | terminal until the implementation or policy changes |
 | the trust distribution                      | not published yet / read failed / read forbidden                                | `EgressTrustPending`, `EgressTrustReadFailed`, `EgressTrustForbidden`                 | transient, transient with jitter, terminal          |
-| the configuration channel                   | no per-replica identity, no fencing, or no bounded last-known-good lifetime     | `ConfigChannelUnauthenticated`                                                        | blocked before any route is programmed              |
 
 There is no unauthenticated fallback anywhere in that table. Every one of these fails closed.
+
+## Prerequisites
+
+- The shared operator installation from the [quickstart](../../operator/quickstart/), with the platform `kamiwaza` Ready in `kamiwaza-examples`.
+- Your operator values file (`operator-values.local.yaml` in the quickstart).
+- To apply `administrator-supplied-fragment.yaml` for real: an external PKI that issues a server and a client authority, the Secret `enterprise-transport-authorities` (keys `server-ca.pem` and `client-ca.pem`) in the operator namespace, and an administrator-owned control that protects pod-to-pod traffic in the platform namespace.
+
+## Steps
+
+1. Render each refused file and see the refusal without touching the cluster. The chart accepts the shape; the manager refuses the policy when it loads it. `helm template` proves the values render, and the manager log of a dry run proves the refusal:
+
+   ```bash
+   export CHART_REPOSITORY=oci://registry.example.com/kamiwaza   # as in the quickstart
+   for f in unresolved-authority-refused plaintext-without-exemption-refused; do
+     helm template kamiwaza-platform-operator \
+       "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
+       --namespace kamiwaza-examples-system \
+       --values operator-values.local.yaml \
+       --values "security/failure-modes/${f}.yaml" \
+       --show-only templates/admin-policy.yaml >/dev/null && echo "${f}: renders"
+   done
+   ```
+
+2. Optional, on a disposable installation only: apply a refused file. The new manager Pod exits at start with the reason in its log, and the old manager Pod keeps running. Read the log, then roll back:
+
+   ```bash
+   helm upgrade kamiwaza-platform-operator \
+     "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
+     --namespace kamiwaza-examples-system \
+     --values operator-values.local.yaml \
+     --values security/failure-modes/plaintext-without-exemption-refused.yaml \
+     --set adminPolicy.revision=examples-failure-refused-r1 \
+     --wait --timeout=3m || true
+   kubectl -n kamiwaza-examples-system get pods \
+     -l app.kubernetes.io/name=kamiwaza-platform-operator --sort-by=.metadata.creationTimestamp
+   kubectl -n kamiwaza-examples-system logs <newest-manager-pod> --previous | grep PlaintextDenied
+   helm rollback kamiwaza-platform-operator --namespace kamiwaza-examples-system --wait
+   ```
+
+3. With the external PKI in place, apply the loadable fragment the same way, with `administrator-supplied-fragment.yaml` and a new revision.
 
 ## What cannot be shown from a repository
 
@@ -53,19 +91,20 @@ The runtime half is proven in the operator's own conformance suite, which exerci
 ## Verification
 
 ```bash
-# The reason and message on the transport component, which is where a terminal
-# refusal lands.
-kubectl -n kamiwaza-examples get kamiwazaplatform kamiwaza \
-  -o jsonpath='{range .status.components[?(@.name=="trust")]}{.phase}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
+# The reason and message on the trust component, which is where a terminal
+# refusal lands. Under AdministratorSupplied, a missing or invalid authority
+# Secret is named here by namespace, name, and key.
+kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+  -o jsonpath='{range .status.components[?(@.name=="trust")]}{.state}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
 
 # Advisories: one line per unproven or exempt control, so every open action is
 # visible at once rather than one per reconcile in the log.
-kubectl -n kamiwaza-examples get kamiwazaplatform kamiwaza \
+kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
   -o jsonpath='{range .status.advisories[*]}{.capability}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
 
-# The required-Secret contract the platform publishes under AdministratorSupplied,
-# so the exact names and keys it consumes are readable rather than guessed.
-kubectl -n kamiwaza-examples describe kamiwazaplatform kamiwaza | sed -n '/Conditions/,$p'
+# Conditions, which carry the same reasons in condition form.
+kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+  -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\n"}{end}'
 
 # Events, for the transitions status does not keep.
 kubectl -n kamiwaza-examples get events --field-selector involvedObject.kind=KamiwazaPlatform
@@ -75,14 +114,18 @@ A blocked platform is a result, not a signal to bypass policy. Correct the depen
 
 ## On an installation that has not migrated
 
-Nothing here changes it. None of these reasons can be reported by an installation with no `transport` section, because none of the planes that produce them are declared. The first of them an installation sees is the one belonging to the plane it just adopted.
+Nothing here changes it. None of these reasons can be reported by an installation with no `adminPolicy.transport` section, because none of the planes that produce them are declared. The first of them an installation sees is the one belonging to the plane it just adopted.
 
 ## How this example was validated
 
-| File                                       | Validated with                                                                                                                                                                                                                      |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `administrator-supplied-fragment.yaml`     | The operator's own loader, `adminpolicy.LoadTransportPolicy`, then `Policy.ValidateCrossReferences` — accepted. Also `transport-security.schema.yaml` (`jsonschema`, Draft 2020-12) — valid.                                        |
-| `unresolved-authority-refused.yaml`        | Same loader — shape accepted. Same cross-reference rules — **refused on purpose**: `authority "enterprise-root-2028" is not declared` (`EgressAuthorityMissing`). Same schema — valid.                                              |
-| `plaintext-without-exemption-refused.yaml` | Same loader — **refused at load**: `transport.internal.hops[0].exemption: plaintext transport requires an exemption (PlaintextDenied)`. Same schema — invalid at `transport/internal/hops/0`, `'exemption' is a required property`. |
+Each file was rendered with `helm template` of the operator chart on top of the quickstart `operator-values.yaml`. The rendered policy document was loaded with the operator's own loader, `adminpolicy.LoadPolicy`, which applies the Full rules.
 
-The loader and the schema disagree usefully on the first two files: both are schema-valid and both are refused by the cross-reference rules, because a rule that needs two sections of one document at once is not expressible in the schema. Where a claim rests on one of them, the table says which.
+| File                                       | Result                                                                                                                                                        |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `administrator-supplied-fragment.yaml`     | accepted. The Core and data reconcilers' own checks (`identityRequest` per Core workload, `validateNativeTransport`) on the loaded policy — no refusal.       |
+| `unresolved-authority-refused.yaml`        | **refused on purpose**: `transport.egress.destinations[0].requiredAuthorities[0]: authority "enterprise-root-2028" is not declared (EgressAuthorityMissing)`. |
+| `plaintext-without-exemption-refused.yaml` | **refused on purpose**: `transport.internal.hops[0].exemption: plaintext transport requires an exemption (PlaintextDenied)`.                                  |
+
+The chart schema accepts all three files. Both refusals come from the manager's policy rules, which see the whole document at once.
+
+The operator does not publish the AdministratorSupplied Secret contract in `KamiwazaPlatform` status. It builds the contract internally, and the trust component message names a missing Secret. Read the message, not a status field.

@@ -100,13 +100,21 @@ Optional richer content lives in `ldap-samples/bootstrap.ldif` (`title`, `manage
 
 ### 6a. From your workstation
 
+The operator does not route the Keycloak admin API (`/admin`) through the Gateway. Open a port-forward in a second terminal first:
+
+```bash
+kubectl -n kamiwaza port-forward svc/keycloak 8443:443
+```
+
+Then apply:
+
 ```bash
 cd keycloak-federation
 chmod +x apply-keycloak-ldap.sh validate-keycloak-ldap.sh revert-keycloak-ldap.sh
-./apply-keycloak-ldap.sh
+KEYCLOAK_INSECURE_TLS=1 ./apply-keycloak-ldap.sh
 ```
 
-`KEYCLOAK_ADMIN_PASSWORD` comes from Secret `kamiwaza/keycloak-admin` and `LDAP_BIND_PASSWORD` from Secret `ldap/openldap-secret` key `federation-bind-password` when `kubectl` is available; export either to override. If `curl` cannot verify TLS for a local development hostname, `KEYCLOAK_INSECURE_TLS=1` — development only.
+`KEYCLOAK_URL` defaults to `https://localhost:8443`. The scripts sign in as the operator's master-realm administrator `admin`; `KEYCLOAK_ADMIN_PASSWORD` comes from Secret `kamiwaza/kamiwaza-user-admin` key `password`. `LDAP_BIND_PASSWORD` comes from Secret `ldap/openldap-secret` key `federation-bind-password`. Both are read with `kubectl` when not exported. `KEYCLOAK_INSECURE_TLS=1` skips server verification; use it only on the loopback port-forward, because the Keycloak certificate names the in-cluster Service, not `localhost`.
 
 ### 6b. Admin Console parity
 
@@ -136,7 +144,7 @@ No mapper assigns a group, role, or tenant the directory does not state. A user 
 4. Decode the token: `realm_access.roles` should include **`user`** and **`admin`**.
 
 ```bash
-cd keycloak-federation && ./validate-keycloak-ldap.sh
+cd keycloak-federation && KEYCLOAK_INSECURE_TLS=1 ./validate-keycloak-ldap.sh
 ```
 
 `validate-keycloak-ldap.sh` checks that the live provider still reports `editMode: READ_ONLY`, `syncRegistrations: false`, and the read-only bind account — a configuration that drifted in the Admin Console is caught here.
@@ -191,6 +199,6 @@ Then Keycloak: **Synchronize changed users**.
 ## 12. Observe Kamiwaza auth (optional)
 
 ```bash
-kubectl logs -n kamiwaza deployment/core-scheduler --tail=200 | \
+kubectl logs -n kamiwaza deployment/core-api --tail=200 | \
   awk '/forwardauth|User headers:|Auth success for user/{print}'
 ```

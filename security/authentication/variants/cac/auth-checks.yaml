@@ -40,12 +40,18 @@ spec:
               opener = urllib.request.build_opener(NoRedirect)
 
 
-              def reject(url, data=None, headers={}):
+              def reject(url, data=None, headers={}, network_denial=False):
                   try:
                       opener.open(urllib.request.Request(url, data=data, headers=headers), timeout=10)
                   except urllib.error.HTTPError as error:
                       assert error.code in (400, 401, 403), f"unexpected refusal {error.code}"
                       return
+                  except (urllib.error.URLError, OSError):
+                      # The ingress floor or the TLS listener refused the
+                      # connection before any handler saw the headers.
+                      if network_denial:
+                          return
+                      raise
                   raise AssertionError("unauthenticated request was accepted")
 
 
@@ -56,11 +62,13 @@ spec:
                   return document
 
 
-              reject(base + "/v1/models", headers={"Authorization": "Bearer malformed"})
+              reject(base + "/api/models/", headers={"Authorization": "Bearer malformed"})
+              # Direct origin: bypass the edge and forge the forwarded certificate.
               reject(
                   "http://core-api:7777/api/auth/cac/login",
                   None,
                   {"Client-Cert": "forged", "Client-Cert-Chain": "forged"},
+                  network_denial=True,
               )
               print("cac discovery and fail-closed checks passed")
           resources:

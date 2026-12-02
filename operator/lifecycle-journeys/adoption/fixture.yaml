@@ -2,10 +2,10 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: legacy-core-head
-  namespace: kw-lifecycle
+  namespace: kamiwaza-examples
   annotations:
-    platform.kamiwaza.io/source-version: 1.1.0
-    platform.kamiwaza.io/source-revision: 0bd9c641fbf990e347dc7b875db7b5425aa51ec7
+    platform.kamiwaza.ai/source-version: 1.1.0
+    platform.kamiwaza.ai/source-revision: 0bd9c641fbf990e347dc7b875db7b5425aa51ec7
 spec:
   replicas: 1
   selector:
@@ -43,10 +43,10 @@ apiVersion: v1
 kind: Service
 metadata:
   name: core-api
-  namespace: kw-lifecycle
+  namespace: kamiwaza-examples
   annotations:
-    platform.kamiwaza.io/source-version: 1.1.0
-    platform.kamiwaza.io/source-revision: 0bd9c641fbf990e347dc7b875db7b5425aa51ec7
+    platform.kamiwaza.ai/source-version: 1.1.0
+    platform.kamiwaza.ai/source-revision: 0bd9c641fbf990e347dc7b875db7b5425aa51ec7
 spec:
   selector:
     ray.io/cluster: core-raycluster
@@ -58,10 +58,10 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: legacy-core-data
-  namespace: kw-lifecycle
+  namespace: kamiwaza-examples
   annotations:
-    platform.kamiwaza.io/source-version: 1.1.0
-    platform.kamiwaza.io/source-revision: 0bd9c641fbf990e347dc7b875db7b5425aa51ec7
+    platform.kamiwaza.ai/source-version: 1.1.0
+    platform.kamiwaza.ai/source-revision: 0bd9c641fbf990e347dc7b875db7b5425aa51ec7
 spec:
   storageClassName: example-rwo
   accessModes: [ReadWriteOnce]
@@ -72,6 +72,6 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: not-in-adoption-allowlist
-  namespace: kw-lifecycle
+  namespace: kamiwaza-examples
 data:
   owner: independent-root

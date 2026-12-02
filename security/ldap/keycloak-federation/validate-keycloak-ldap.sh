@@ -6,7 +6,7 @@
 #
 # Usage:
 #   ./validate-keycloak-ldap.sh
-#   KEYCLOAK_URL=http://keycloak.kamiwaza.svc.cluster.local:8080 ./validate-keycloak-ldap.sh
+#   KEYCLOAK_URL=https://localhost:8443 KEYCLOAK_INSECURE_TLS=1 ./validate-keycloak-ldap.sh
 
 set -euo pipefail
 

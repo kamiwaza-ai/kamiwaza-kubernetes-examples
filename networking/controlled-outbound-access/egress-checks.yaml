@@ -2,12 +2,12 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: egress-check-to-client
-  namespace: kw-controlled-egress
+  namespace: kamiwaza-examples
 spec:
   podSelector:
     matchLabels:
-      kamiwaza.io/extension: outbound-client
-      kamiwaza.io/component: client
+      kamiwaza.ai/extension: outbound-client
+      kamiwaza.ai/component: client
   policyTypes:
     - Ingress
   ingress:
@@ -23,7 +23,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: egress-check
-  namespace: kw-controlled-egress
+  namespace: kamiwaza-examples
 spec:
   backoffLimit: 0
   ttlSecondsAfterFinished: 600
@@ -50,7 +50,8 @@ spec:
             - |
               import json, urllib.request
 
-              endpoint = "http://outbound-client-client:8080"
+              # The operator names the Service <extension>-<component>-<hash>.
+              endpoint = "http://outbound-client-client-c68532c7bb:8080"
 
 
               def post(path, body):

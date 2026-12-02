@@ -1,11 +1,11 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: extension-bundle-28ea0799d44e
+  name: extension-bundle-33df55e26c2f
   namespace: kw-webhook
 data:
   bundle.yaml: |
-    apiVersion: extensions.kamiwaza.io/bundle-v1alpha1
+    apiVersion: extensions.kamiwaza.ai/bundle-v1alpha1
     components:
     - name: connector
       image: docker.io/library/python@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1
@@ -75,7 +75,7 @@ data:
                 pass
 
 
-        ThreadingHTTPServer(("0.0.0", 8080), Handler).serve_forever()
+        ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
       envFromSecret: webhook-signing
       ports:
       - name: http
@@ -100,31 +100,18 @@ data:
         kind: scratch
 ---
 apiVersion: extensions.kamiwaza.io/v1alpha1
-kind: ExtensionRuntime
-metadata:
-  name: webhooks
-  namespace: kw-webhook
-spec:
-  domain: webhook.example.invalid
-  storage:
-    className: example-rwo
-  identity:
-    contractVersions:
-      - v1
----
-apiVersion: extensions.kamiwaza.io/v1alpha1
 kind: Extension
 metadata:
   name: webhook-connector
   namespace: kw-webhook
-  labels:
-    kamiwaza.io/runtime: webhooks
 spec:
+  type: connector
+  # Must be in adminPolicy.domains, and served by an administrator Gateway
+  # listener that admits routes from this namespace.
+  domain: webhook.kamiwaza.example.test
   package:
-    repository: example.invalid/kamiwaza/extensions/http-webhook-connector
-    version: 1.0.0
-    digest: sha256:28ea0799d44ed85c05179cfb53cfed95938e8ae3a521b1e3f4c2b81d64d5f4ca
-  state: Running
+    digest: sha256:33df55e26c2fe7d64a181eae282f68ab949a7a4bee0439c91ac91e48f62ce308
+  state: running
   secrets:
     existing:
       name: webhook-signing

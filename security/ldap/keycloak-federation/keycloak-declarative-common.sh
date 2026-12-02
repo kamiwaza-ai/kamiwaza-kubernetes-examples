@@ -33,7 +33,7 @@ require_cmd() {
 }
 
 # Wrap curl for optional TLS skip (local dev: cert-manager / mkcert not in system trust store).
-# Set KEYCLOAK_INSECURE_TLS=1 only when you accept MITM risk (e.g. https://kamiwaza.test from your laptop).
+# Set KEYCLOAK_INSECURE_TLS=1 only when you accept MITM risk (e.g. https://localhost:8443 through a port-forward).
 kc_curl() {
   local insecure=()
   case "${KEYCLOAK_INSECURE_TLS:-}" in
@@ -42,19 +42,23 @@ kc_curl() {
   curl "${insecure[@]}" "$@"
 }
 
-# Defaults for local Kamiwaza Kind stack. Override by exporting before running the script.
+# Defaults for an operator-managed platform in namespace kamiwaza. Override by
+# exporting before running the script.
+# The operator does not route the Keycloak admin API (/admin) through the
+# Gateway, so reach Keycloak with a port-forward:
+#   kubectl -n kamiwaza port-forward svc/keycloak 8443:443
 # mode: "apply" also fills LDAP_BIND_PASSWORD from kubectl when unset. It reads the
 # read-only federation bind credential, never the directory manager password.
 kc_decl_load_env() {
   local mode="${1:-apply}"
-  export KEYCLOAK_URL="${KEYCLOAK_URL:-https://kamiwaza.test}"
-  # Local dev hostname: curl usually lacks the cluster CA; skip verify unless caller set explicitly.
-  if [[ -z ${KEYCLOAK_INSECURE_TLS+x} ]]; then
-    case "$KEYCLOAK_URL" in *kamiwaza.test*) export KEYCLOAK_INSECURE_TLS=1 ;; esac
-  fi
+  local namespace="${KAMIWAZA_NAMESPACE:-kamiwaza}"
+  export KEYCLOAK_URL="${KEYCLOAK_URL:-https://localhost:8443}"
+  # The operator's durable master-realm administrator. Its password is in the
+  # platform Secret kamiwaza-user-admin (key password).
+  export KEYCLOAK_ADMIN="${KEYCLOAK_ADMIN:-admin}"
   if [[ -z ${KEYCLOAK_ADMIN_PASSWORD:-} ]] && command -v kubectl >/dev/null 2>&1; then
     local pw
-    pw="$(kubectl get secret -n kamiwaza keycloak-admin -o jsonpath='{.data.password}' 2>/dev/null | base64 -d || true)"
+    pw="$(kubectl get secret -n "$namespace" kamiwaza-user-admin -o jsonpath='{.data.password}' 2>/dev/null | base64 -d || true)"
     [[ -n $pw ]] && export KEYCLOAK_ADMIN_PASSWORD="$pw"
   fi
   if [[ $mode == "apply" ]] && [[ -z ${LDAP_BIND_PASSWORD:-} ]] && command -v kubectl >/dev/null 2>&1; then
@@ -64,12 +68,12 @@ kc_decl_load_env() {
   fi
 }
 
-# Base URL with no trailing slash (e.g. https://kamiwaza.test)
+# Base URL with no trailing slash (e.g. https://localhost:8443)
 kc_admin_base() {
   local u="${KEYCLOAK_URL:-}"
   u="${u%/}"
   [[ -n $u ]] || {
-    echo "error: KEYCLOAK_URL is not set (example: https://kamiwaza.test)" >&2
+    echo "error: KEYCLOAK_URL is not set (example: https://localhost:8443)" >&2
     exit 1
   }
   echo "$u"

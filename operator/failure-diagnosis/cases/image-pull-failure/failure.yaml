@@ -1,28 +1,45 @@
+# Diagnosis fixture, not a model server. The container runs the reviewed
+# model-fetch image and sleeps. It gives the serving controller a real Pod to
+# place without a model download or an egress path.
+# Fault: the image digest does not exist in the registry. kubelet reports
+# ErrImagePull, then ImagePullBackOff, and the ModelDeployment copies that
+# reason into its Ready condition.
 apiVersion: serving.kamiwaza.io/v1alpha1
 kind: ModelDeployment
 metadata:
-  name: image-pull-failure
-  namespace: kw-failure-diagnosis
+  name: failure-image-pull
 spec:
-  deploymentID: image-pull-failure
-  modelID: smollm2-135m-instruct
-  state: Running
-  replicas: 1
-  engine:
-    name: LlamaCpp
-    profileRef:
-      name: image-pull-failure
-    contextWindow: 2048
-    parallelism: 1
-  artifact:
-    sourceProfileRef:
-      name: huggingface
-    repository: bartowski/SmolLM2-135M-Instruct-GGUF
-    revision: 09816acd5d99df7be770d85ea30822623dab342c
-    file: SmolLM2-135M-Instruct-Q4_K_M.gguf
-    digest: sha256:2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d
-  service:
-    port: 8080
-  resources:
-    requests: { cpu: 250m, memory: 512Mi }
-    limits: { cpu: "4", memory: 2Gi }
+  deploymentId: 1420fb4c-cba0-46e2-997f-bdbe8821766d
+  modelId: failure-image-pull
+  state: running
+  engineName: diagnosis-fixture
+  servicePort: 8080
+  carriedPodTemplate:
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: server
+          image: ghcr.io/kamiwaza-internal/containers/images/model-fetch@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          command:
+            - sleep
+            - "2147483647"
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true

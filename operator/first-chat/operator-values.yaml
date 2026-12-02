@@ -2,6 +2,9 @@ manager:
   watchNamespaces:
     - kw-first-chat
   watchAnyNamespace: false
+rbac:
+  transportManager:
+    enabled: true
 adminPolicy:
   revision: kw-first-chat-r1
   allowedTargetNamespaces:
@@ -38,8 +41,8 @@ adminPolicy:
     requireDigests: true
     allowedRepositoryPrefixes:
       - ghcr.io/kamiwaza-internal/
+      - cgr.dev/kamiwaza/
       - ghcr.io/authzed/
-      - ghcr.io/agentgateway/
     pullSecretNames:
       - registry-pull
   modelRegistry:
@@ -51,7 +54,8 @@ adminPolicy:
   metadataCatalog:
     provider: DataHub
   observability:
-    allowedModes: [Disabled]
+    allowedModes:
+      - Disabled
     approvedSinks: []
     monitoring:
       enabled: false
@@ -71,6 +75,8 @@ adminPolicy:
     hostDiscovery: Disabled
     sandbox: Disabled
     dynamicRBAC: Disabled
+    platformNamespace: kw-first-chat
+    runtimeNamespace: kw-first-chat
   dependencies:
     certManager:
       managementPolicy: External
@@ -97,16 +103,6 @@ adminPolicy:
     allowedDomains:
       - first-chat.example.invalid
     allowedSuffixes: []
-  modelServing:
-    engines:
-      - name: LlamaCpp
-        profiles:
-          - name: cpu
-            image: ghcr.io/kamiwaza-internal/containers/images/llamacpp-cpu@sha256:2cca4d9b2eda3088fb6cb28f00fb60ea8f71abfd8c5b1179d55df26476e3aeeb
-    artifactSources:
-      - name: huggingface
-        type: HuggingFace
-        destinationClass: huggingface-models
   transport:
     issuance:
       mode: PlatformIssued
@@ -116,6 +112,11 @@ adminPolicy:
         - kw-first-chat
       publicRoots: Include
       maximumBundleBytes: 900000
+      additionalAuthorities:
+        - name: egress-proxy-root
+          configMapRef:
+            name: egress-proxy-root
+            key: ca.crt
     floor:
       minimumTLSVersion: TLS1.2
       hostnameVerification: Required
@@ -134,8 +135,20 @@ adminPolicy:
           kind: ModelArtifactRegistry
           hosts:
             - huggingface.co
-          ports: [443]
+            - cas-bridge.xethub.hf.co
+            - us.aws.cdn.hf.co
+          ports:
+            - 443
           transport: TLS
-          authentication: { type: None }
-          enforcementMode: PolicyAwareDialer
-      proxies: []
+          authentication:
+            type: None
+          enforcementMode: EnforcingProxy
+          proxyRef: first-chat-egress
+      proxies:
+        - name: first-chat-egress
+          url: https://egress-proxy.example.invalid:3128
+          authorityName: egress-proxy-root
+          enforcesDestinationPolicy: true
+          evidenceRef:
+            name: first-chat-egress-conformance
+            key: result.json

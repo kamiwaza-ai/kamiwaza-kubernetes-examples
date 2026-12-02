@@ -1,0 +1,11 @@
+apiVersion: extensions.kamiwaza.io/v1alpha1
+kind: Extension
+metadata:
+  name: example-web
+  namespace: kamiwaza-examples
+spec:
+  type: app
+  domain: kamiwaza-examples.example.com
+  package:
+    digest: sha256:cbdaa2abe6cc826e774a5f17d9e064f0857631109098ba691462ab442277004f
+  state: running

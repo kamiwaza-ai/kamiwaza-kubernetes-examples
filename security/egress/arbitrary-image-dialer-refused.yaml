@@ -17,37 +17,42 @@
 # enforcement, because status would report the destination as bounded. The
 # arbitrary-image classes are `ExtensionExternalAPI` and `PackageRepository`;
 # both require `EnforcingProxy` and a `proxyRef`.
-transport:
-  issuance:
-    mode: PlatformIssued
+rbac:
+  # The chart refuses adminPolicy.transport without the transport manager RBAC.
+  transportManager:
+    enabled: true
+adminPolicy:
+  transport:
+    issuance:
+      mode: PlatformIssued
 
-  trust:
-    bundleConfigMapName: kamiwaza-trust-bundle
-    publicRoots: Include
+    trust:
+      bundleConfigMapName: kamiwaza-trust-bundle
+      publicRoots: Include
 
-  floor:
-    minimumTLSVersion: TLS1.2
-    hostnameVerification: Required
+    floor:
+      minimumTLSVersion: TLS1.2
+      hostnameVerification: Required
 
-  internal:
-    defaultTransport: PlatformTLS
-    workloadIngressFloor: true
+    internal:
+      defaultTransport: PlatformTLS
+      workloadIngressFloor: true
 
-  egress:
-    deniedNetworks:
-      - Loopback
-      - LinkLocal
-      - CloudMetadata
-      - PrivateRanges
-    destinations:
-      # The defect: an arbitrary-image class with a platform-client dialer.
-      - name: os-packages
-        kind: PackageRepository
-        hosts:
-          - packages.example.invalid
-        ports:
-          - 443
-        transport: TLS
-        authentication:
-          type: None
-        enforcementMode: PolicyAwareDialer
+    egress:
+      deniedNetworks:
+        - Loopback
+        - LinkLocal
+        - CloudMetadata
+        - PrivateRanges
+      destinations:
+        # The defect: an arbitrary-image class with a platform-client dialer.
+        - name: os-packages
+          kind: PackageRepository
+          hosts:
+            - packages.example.invalid
+          ports:
+            - 443
+          transport: TLS
+          authentication:
+            type: None
+          enforcementMode: PolicyAwareDialer

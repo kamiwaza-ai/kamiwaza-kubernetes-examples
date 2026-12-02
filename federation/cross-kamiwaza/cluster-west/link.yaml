@@ -1,8 +1,8 @@
-apiVersion: federation.kamiwaza.io/v1alpha1
+apiVersion: federation.kamiwaza.ai/v1alpha1
 kind: FederationLink
 metadata:
   name: east
-  namespace: kw-federation-west
+  namespace: kamiwaza
 spec:
   state: Active
   profileRef:

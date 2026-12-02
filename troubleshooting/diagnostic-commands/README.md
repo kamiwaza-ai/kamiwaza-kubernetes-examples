@@ -1,165 +1,200 @@
 # Diagnostic commands
 
-**Scenario:** pre-built diagnostic commands for every Kamiwaza component. Run `kamiwaza-diagnostics.sh` for a full health check, or use individual commands from this reference.
+**Scenario:** read-only diagnostic commands for a Kamiwaza platform that the Kamiwaza Platform Operator manages. Run `kamiwaza-diagnostics.sh` for a full report, or use single commands from this reference.
 
 **Tags:** #troubleshooting #diagnostics #health-check
+
+## Prerequisites
+
+- A platform installed through Helm, as in the [operator quickstart](../../operator/quickstart/).
+- `kubectl` read access to the platform namespace and the operator namespace. The etcd and PostgreSQL checks also need `pods/exec` in the platform namespace.
+
+```bash
+export NS=kamiwaza                 # namespace of the KamiwazaPlatform
+export OPERATOR_NS=kamiwaza-system # namespace of the operator release
+export PLATFORM="$(kubectl -n "${NS}" get kamiwazaplatforms.platform.kamiwaza.ai -o jsonpath='{.items[0].metadata.name}')"
+```
 
 ## Quick start
 
 ```bash
 chmod +x troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh
-./troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh
+KAMIWAZA_NAMESPACE="${NS}" OPERATOR_NAMESPACE="${OPERATOR_NS}" \
+  ./troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh
 ```
 
-## Component-by-component reference
+The script exits with the number of failed checks. `0` means no failures.
 
-### Platform overview
+## Order of diagnosis
+
+Start with operator status. The operator copies the reason that Kubernetes or the Gateway implementation published, so status usually names the failed child. Read Events next. Read logs only for a child that status or an Event names.
+
+### Platform status
 
 ```bash
-# All pods and their status
-kubectl get pods -n kamiwaza -o wide
+# Summary: Ready status and reason.
+kubectl -n "${NS}" get kamiwazaplatform "${PLATFORM}"
 
-# Pods not in Running/Completed state
-kubectl get pods -n kamiwaza --field-selector='status.phase!=Running,status.phase!=Succeeded'
+# Conditions: Ready, Progressing, Blocked, PrerequisitesReady, UpgradePreflightReady.
+kubectl -n "${NS}" get kamiwazaplatform "${PLATFORM}" \
+  -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
 
-# Recent restarts (top 10)
-kubectl get pods -n kamiwaza -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{range .status.containerStatuses[*]}{.restartCount}{end}{"\n"}{end}' | sort -t$'\t' -k2 -rn | head -10
+# Status is current only when observedGeneration equals generation.
+kubectl -n "${NS}" get kamiwazaplatform "${PLATFORM}" \
+  -o jsonpath='generation={.metadata.generation} observed={.status.observedGeneration}{"\n"}'
 
-# Events (warnings only)
-kubectl get events -n kamiwaza --field-selector type=Warning --sort-by='.lastTimestamp'
+# One entry per component. A component with state DisabledByPlan is off by design.
+kubectl -n "${NS}" get kamiwazaplatform "${PLATFORM}" \
+  -o jsonpath='{range .status.components[*]}{.name}{"\t"}{.state}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
+
+# Advisories and capabilities: information that does not block Ready.
+kubectl -n "${NS}" get kamiwazaplatform "${PLATFORM}" \
+  -o jsonpath='{range .status.advisories[*]}{.capability}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
+kubectl -n "${NS}" get kamiwazaplatform "${PLATFORM}" \
+  -o jsonpath='{range .status.capabilities[*]}{.name}{"\t"}{.allowed}{"\t"}{.reason}{"\n"}{end}'
 ```
 
-### Core scheduler
+### Operator
 
 ```bash
-# Pod status and readiness
-kubectl get pods -n kamiwaza -l app.kubernetes.io/name=core-scheduler
-
-# Logs (last 100 lines, errors only)
-kubectl logs -n kamiwaza deployment/core-scheduler -c core --tail=100 | grep -iE 'error|exception|traceback'
-
-# Environment (auth mode, rebac, hot-reload)
-kubectl exec -n kamiwaza deployment/core-scheduler -c core -- env | grep -E '^(AUTH_|KAMIWAZA_|REBAC_)' | sort
-
-# API health check
-kubectl exec -n kamiwaza deployment/core-scheduler -c core -- \
-  curl -sf http://localhost:7777/api/node/node_status 2>/dev/null | python3 -m json.tool || echo "API not responding"
+kubectl -n "${OPERATOR_NS}" get deployment kamiwaza-platform-operator
+kubectl -n "${OPERATOR_NS}" logs deployment/kamiwaza-platform-operator -c manager --tail=200 \
+  | grep '"level":"error"'
 ```
+
+### Workloads
+
+```bash
+# All Pods and their status.
+kubectl -n "${NS}" get pods -o wide
+
+# Pods that are not Running or Succeeded.
+kubectl -n "${NS}" get pods --field-selector='status.phase!=Running,status.phase!=Succeeded'
+
+# Restart counts, highest first.
+kubectl -n "${NS}" get pods \
+  -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{range .status.containerStatuses[*]}{.restartCount}{" "}{end}{"\n"}{end}' \
+  | sort -t$'\t' -k2 -rn | head -10
+
+# Warning Events, newest last.
+kubectl -n "${NS}" get events --field-selector type=Warning --sort-by=.lastTimestamp
+```
+
+Most platform Pods carry sidecars: `kamiwaza-identity-agent` and `kamiwaza-transport-proxy` (Envoy). A readiness failure on port `15000` or the message `identity-agent: load workload identity readiness material` comes from a sidecar, not from the application container. Name the container with `-c` when you read logs.
+
+### Core
+
+Core runs as two Deployments: `core-api` (container `core`, port `7777`) and `core-tasks` (container `scheduler`).
+
+```bash
+kubectl -n "${NS}" get pods -l 'app.kubernetes.io/name in (core-api,core-tasks)'
+kubectl -n "${NS}" logs deployment/core-api -c core --tail=100 | grep -iE 'error|exception|traceback'
+kubectl -n "${NS}" logs deployment/core-tasks -c scheduler --tail=100 | grep -iE 'error|exception|traceback'
+```
+
+The `core-api` readiness probe calls `/healthz` on port `7777`. Its result is in the Pod conditions and Events.
 
 ### Ray cluster
 
+The operator renders Ray as Deployments `core-raycluster-head` and `core-raycluster-worker`. The worker Deployment can be at zero replicas; that is not a failure.
+
 ```bash
-# Head and worker pods
-kubectl get pods -n kamiwaza -l ray.io/cluster=core-raycluster
+kubectl -n "${NS}" get pods -l ray.io/cluster=core-raycluster -L ray.io/node-type
+kubectl -n "${NS}" logs deployment/core-raycluster-head -c ray-head --tail=50
 
-# Ray dashboard (port-forward to access)
-# kubectl port-forward svc/core-raycluster-dashboard 8265:8265 -n kamiwaza
-
-# Ray cluster status via head node
-kubectl exec -n kamiwaza $(kubectl get pod -n kamiwaza -l ray.io/node-type=head -o jsonpath='{.items[0].metadata.name}') -- \
-  python3 -c "import ray; ray.init('auto'); print(ray.cluster_resources())" 2>/dev/null || echo "Ray not reachable"
-
-# Ray head logs (last 50 lines)
-kubectl logs -n kamiwaza $(kubectl get pod -n kamiwaza -l ray.io/node-type=head -o jsonpath='{.items[0].metadata.name}') --tail=50
+# Ray dashboard (local port-forward).
+kubectl -n "${NS}" port-forward svc/core-raycluster-head-svc 8265:8265
 ```
 
 ### PostgreSQL
 
+The Core database is StatefulSet `core-postgres`, user `core`, database `kamiwaza`. Keycloak has its own StatefulSet, `keycloak-postgres`.
+
 ```bash
-# Pod status
-kubectl get pods -n kamiwaza -l app.kubernetes.io/name=core-postgres
+kubectl -n "${NS}" get pods -l 'app.kubernetes.io/name in (core-postgres,keycloak-postgres)'
+kubectl -n "${NS}" exec core-postgres-0 -c postgres -- pg_isready -U core -d kamiwaza
 
-# Connection count and database size
-kubectl exec -n kamiwaza core-postgres-0 -- \
-  psql -U core -d kamiwaza -c "SELECT numbackends AS connections, pg_size_pretty(pg_database_size('kamiwaza')) AS db_size FROM pg_stat_database WHERE datname = 'kamiwaza';"
-
-# Active queries (long-running)
-kubectl exec -n kamiwaza core-postgres-0 -- \
-  psql -U core -d kamiwaza -c "SELECT pid, now() - pg_stat_activity.query_start AS duration, query FROM pg_stat_activity WHERE state = 'active' AND query NOT LIKE '%pg_stat%' ORDER BY duration DESC LIMIT 5;"
-
-# Table row counts (top 10)
-kubectl exec -n kamiwaza core-postgres-0 -- \
-  psql -U core -d kamiwaza -c "SELECT relname AS table, n_live_tup AS rows FROM pg_stat_user_tables ORDER BY n_live_tup DESC LIMIT 10;"
+# Long-running queries.
+kubectl -n "${NS}" exec core-postgres-0 -c postgres -- psql -U core -d kamiwaza -c \
+  "SELECT pid, now() - query_start AS duration, left(query, 80) FROM pg_stat_activity WHERE state = 'active' AND query NOT LIKE '%pg_stat%' ORDER BY duration DESC LIMIT 5;"
 ```
 
 ### etcd
 
+etcd uses mutual TLS. The container sets `ETCDCTL_ENDPOINTS`, `ETCDCTL_CACERT`, `ETCDCTL_CERT`, and `ETCDCTL_KEY`, so `etcdctl` works without flags.
+
 ```bash
-# Cluster health
-kubectl exec -n kamiwaza core-etcd-0 -- etcdctl endpoint health
-
-# Cluster status (leader, DB size, raft index)
-kubectl exec -n kamiwaza core-etcd-0 -- etcdctl endpoint status --write-out=table
-
-# Member list
-kubectl exec -n kamiwaza core-etcd-0 -- etcdctl member list --write-out=table
-
-# Key count
-kubectl exec -n kamiwaza core-etcd-0 -- etcdctl get "" --prefix --keys-only 2>/dev/null | grep -c .
+kubectl -n "${NS}" exec core-etcd-0 -c etcd -- etcdctl endpoint health
+kubectl -n "${NS}" exec core-etcd-0 -c etcd -- etcdctl endpoint status --cluster --write-out=table
+kubectl -n "${NS}" exec core-etcd-0 -c etcd -- etcdctl member list --write-out=table
 ```
 
 ### Keycloak
 
+Keycloak serves HTTPS on Service port `443` and its management endpoints on port `9000`. The readiness probe calls `/health/ready` on the management port.
+
 ```bash
-# Pod status (only when auth.enabled=true)
-kubectl get pods -n kamiwaza -l app.kubernetes.io/name=keycloak
-
-# Health endpoint
-kubectl exec -n kamiwaza deployment/core-scheduler -c core -- \
-  curl -sf http://keycloak:8080/health/ready 2>/dev/null && echo "Keycloak healthy" || echo "Keycloak not ready"
-
-# Keycloak logs (auth errors)
-kubectl logs -n kamiwaza deployment/keycloak --tail=100 2>/dev/null | grep -iE 'error|warn|fail'
+kubectl -n "${NS}" get pods -l app.kubernetes.io/name=keycloak
+kubectl -n "${NS}" get kamiwazaplatform "${PLATFORM}" \
+  -o jsonpath='{range .status.components[?(@.name=="identityAndAccess")]}{.state}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
+kubectl -n "${NS}" logs deployment/keycloak -c keycloak --tail=100 | grep -iE 'error|warn|fail'
 ```
 
 ### Frontend
 
 ```bash
-# Pod status
-kubectl get pods -n kamiwaza -l app.kubernetes.io/name=frontend
-
-# Health check
-kubectl exec -n kamiwaza deployment/frontend -- curl -sf http://localhost:3000 >/dev/null 2>&1 && echo "Frontend healthy" || echo "Frontend not responding"
+kubectl -n "${NS}" get pods -l app.kubernetes.io/name=frontend
+kubectl -n "${NS}" logs deployment/frontend -c frontend --tail=50
 ```
 
-### Traefik (networking)
+### Routes and network policy
+
+The platform publishes Gateway API `HTTPRoute` objects that attach to the administrator Gateway named in the operator policy. The Gateway implementation writes the route status. The operator copies a rejected route reason, such as `NoMatchingListenerHostname`, into component status without a change.
 
 ```bash
-# Traefik pod and service
-kubectl get pods -n kamiwaza -l app.kubernetes.io/name=traefik
-kubectl get svc traefik -n kamiwaza
+kubectl -n "${NS}" get gateways.gateway.networking.k8s.io
+kubectl -n "${NS}" get httproutes.gateway.networking.k8s.io \
+  -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{range .status.parents[*]}{.conditions[?(@.type=="Accepted")].status}{"/"}{.conditions[?(@.type=="Accepted")].reason}{" "}{end}{"\n"}{end}'
 
-# All IngressRoutes
-kubectl get ingressroute -n kamiwaza
-
-# Traefik entrypoints and middleware
-kubectl get middleware -n kamiwaza
+# The operator installs a default-deny ingress floor and one policy for each component.
+kubectl -n "${NS}" get networkpolicies
 ```
+
+### Model deployments
+
+```bash
+kubectl -n "${NS}" get modeldeployments.serving.kamiwaza.io \
+  -o custom-columns='NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,REASON:.status.conditions[?(@.type=="Ready")].reason,PHASE:.status.phase'
+kubectl -n "${NS}" get pods -l serving.kamiwaza.ai/deployment-name=<name>
+```
+
+[`operator/failure-diagnosis`](../../operator/failure-diagnosis/) lists each `ModelDeployment` reason and its repair.
 
 ### Extensions
 
+Extension workloads run in the namespace that the operator chart value `adminPolicy.extensions.runtimeNamespace` names. The chart default is `kamiwaza`. Set `EXT_NS` to that namespace before you run these commands.
+
 ```bash
-# Extension operator
-kubectl get pods -n kamiwaza-system -l app.kubernetes.io/name=extension-operator
-
-# Extension pods
-kubectl get pods -n kamiwaza-extensions
-kubectl get pods -n kamiwaza-sandboxes
-
-# Extension operator logs
-kubectl logs -n kamiwaza-system deployment/extension-operator --tail=50 2>/dev/null | grep -iE 'error|warn'
+kubectl -n "${EXT_NS}" get extensions.extensions.kamiwaza.io \
+  -o custom-columns='NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,REASON:.status.conditions[?(@.type=="Ready")].reason'
+# Legacy kind; the API server prints a deprecation warning.
+kubectl -n "${EXT_NS}" get kamiwazaextensions.extensions.kamiwaza.io
 ```
 
 ### Storage
 
 ```bash
-# PVC usage across Kamiwaza namespaces
-kubectl get pvc -n kamiwaza
-kubectl get pvc -n monitoring 2>/dev/null
+kubectl -n "${NS}" get pvc
+kubectl -n "${NS}" get kamiwazaplatform "${PLATFORM}" \
+  -o jsonpath='{range .status.components[?(@.name=="statefulStorage")]}{.state}{"\t"}{.reason}{"\n"}{end}'
 ```
+
+## Verification
+
+Run the script on a healthy platform. Expect `[OK] <platform> Ready=True/AllComponentsReady`, `[OK] all enabled components Ready`, and exit code `0`.
 
 ## Notes
 
-- The diagnostic script (`kamiwaza-diagnostics.sh`) runs all of the above in sequence and outputs a single report.
-- All commands are read-only — no modifications to the cluster.
-- Commands that reference Keycloak will return "not found" on lite-mode deployments — this is expected.
+- Every command is read-only. The script does not change the cluster.
+- A component that reports `DisabledByPlan` is off by design, not failed.
+- On a platform without Keycloak, the Keycloak commands return no Pods. That is expected.

@@ -11,6 +11,8 @@ adminPolicy:
     - kamiwaza-examples-tenant
   extensions:
     enabled: true
+    platformNamespace: kamiwaza-examples
+    runtimeNamespace: kamiwaza-examples
     allowedNamespaces:
       - kamiwaza-examples
       - kamiwaza-examples-tenant

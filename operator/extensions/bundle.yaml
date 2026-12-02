@@ -1,0 +1,26 @@
+apiVersion: extensions.kamiwaza.ai/bundle-v1alpha1
+components:
+  - name: web
+    image: ghcr.io/kamiwaza-internal/kamiwaza/images/frontend@sha256:498b1a99c28ef7471ebc479b456c45ff7a7df054db2e18bda133a2dc74153cc6
+    ports:
+      - name: http
+        port: 3000
+        appProtocol: http
+    health:
+      path: /health
+      port: 3000
+      initialDelaySeconds: 5
+      periodSeconds: 5
+      timeoutSeconds: 5
+      failureThreshold: 12
+      startPeriod: 120
+    resources:
+      requests:
+        cpu: 100m
+        memory: 64Mi
+      limits:
+        cpu: 500m
+        memory: 2Gi
+    route:
+      path: /extensions/example-web
+      port: 3000

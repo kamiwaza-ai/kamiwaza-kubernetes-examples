@@ -1,0 +1,10 @@
+# Overlay for the operator release from ../quickstart/. Pass it after the
+# quickstart operator values. It grants adoption authority and approves the
+# forward-only 1.3.0 target that the supported 1.1.0 source edge needs.
+adminPolicy:
+  # Changing the admin policy needs a new revision.
+  revision: examples-adoption-r1
+  operations:
+    adoptionAllowed: true
+    approvedForwardOnlyUpgradeTargets:
+      - 1.3.0
