@@ -12,14 +12,33 @@ set it, the operator:
 
 - raises the `core-api` replica floor to `2` and the `spicedb` floor to `3`,
 - adds a required node affinity on the key to each workload that takes a
-  `placement` (`core-etcd`, `frontend`, `seaweedfs`, the metadata catalog, and
-  `core-raycluster-worker`), so those Pods never land on a node without a zone
-  label.
+  `placement`, so those Pods never land on a node without a zone label.
 
 Per-capability `placement` and `disruption` take native Kubernetes fields
 (`topologySpreadConstraints`, `affinity`, `nodeSelector`, `tolerations`, and
 `maxUnavailable`). The operator copies them onto the workloads of that
-capability and derives each PodDisruptionBudget from them.
+capability and derives each PodDisruptionBudget from them:
+
+| Capability          | Workloads                                      |
+| ------------------- | ---------------------------------------------- |
+| `applicationAPI`    | `core-api` and every other Core workload       |
+| `identityAndAccess` | `keycloak`, `keycloak-postgres`, and `spicedb` |
+| `durableData`       | `core-etcd`                                    |
+| `objectStorage`     | `seaweedfs`                                    |
+| `webInterface`      | `frontend`                                     |
+
+A capability's placement reaches all of its workloads. The overlay therefore
+sets `matchLabelKeys` to `app.kubernetes.io/name` and `pod-template-hash`
+where one capability runs several workloads:
+
+- `app.kubernetes.io/name` makes each workload spread only its own members.
+- `pod-template-hash` makes a Deployment rollout spread only the new
+  revision. Without it, the scheduler counts the old members that the rollout
+  is about to remove, and the new members can end up sharing a zone.
+
+Kubernetes rejects a key that is in both `matchLabelKeys` and the
+`labelSelector`, so the selector matches on `app.kubernetes.io/instance`. A
+single-member workload has no budget unless `maxUnavailable` is `0`.
 
 The operator does not label nodes, move PVCs, or relax a constraint. A
 constraint that the cluster cannot satisfy keeps Pods `Pending`.
@@ -85,7 +104,8 @@ Expected result:
 - `spicedb` has three members in three zones.
 - `core-api` has at least two members in two zones.
 - No advisory has the reason `QuorumMayShareFailureDomain`.
-- The `core-api` and `core-etcd` PodDisruptionBudgets allow one disruption.
+- The `core-api`, `core-etcd`, and `spicedb` PodDisruptionBudgets allow one
+  disruption.
 
 ## 3. Evict one member
 
@@ -100,12 +120,10 @@ SELECTOR=$(kubectl -n kamiwaza-examples get platformscaletarget \
   kamiwaza-application-api -o jsonpath='{.status.selector}')
 POD=$(kubectl -n kamiwaza-examples get pod -l "${SELECTOR}" \
   -o jsonpath='{.items[0].metadata.name}')
-kubectl -n kamiwaza-examples create -f - <<EOF
-apiVersion: policy/v1
-kind: Eviction
-metadata:
-  name: ${POD}
-  namespace: kamiwaza-examples
+kubectl create --raw \
+  "/api/v1/namespaces/kamiwaza-examples/pods/${POD}/eviction" -f - <<EOF
+{"apiVersion": "policy/v1", "kind": "Eviction",
+ "metadata": {"name": "${POD}", "namespace": "kamiwaza-examples"}}
 EOF
 kubectl -n kamiwaza-examples rollout status deployment/core-api --timeout=10m
 kubectl -n kamiwaza-examples wait --for=condition=complete \
@@ -123,19 +141,6 @@ On a disposable two-zone cluster, apply the same overlay. The `core-etcd` and
 `spicedb` members that cannot keep the hard spread stay `Pending`. Their
 scheduling events name the topology constraint. `KamiwazaPlatform` must not
 report `Ready=True` for the current generation.
-
-## Known operator gaps
-
-- `components.applicationAPI.placement` reaches only the
-  `core-raycluster-worker` Deployment. The `core-api` Deployment keeps its
-  built-in spread on `kubernetes.io/hostname` with `ScheduleAnyway`. Two
-  `core-api` members can therefore share one zone.
-- `components.identityAndAccess.placement` and `.disruption` are accepted but
-  not applied to `keycloak` or `spicedb`.
-
-Until the operator closes these gaps, the `core-api` and `spicedb` zone checks
-in step 2 can fail on a cluster where nodes of one zone have more free
-capacity.
 
 ## Cleanup
 

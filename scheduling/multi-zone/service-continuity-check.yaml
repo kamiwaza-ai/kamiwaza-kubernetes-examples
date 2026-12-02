@@ -28,7 +28,7 @@ spec:
               for sample in range(300):
                try:
                 response=urllib.request.urlopen('http://core-api:7777/healthz',timeout=3)
-                assert response.status==200
+                assert 200<=response.status<300,response.status
                except Exception as error:
                 raise SystemExit(f'health failed at sample {sample}: {error}')
                time.sleep(1)
