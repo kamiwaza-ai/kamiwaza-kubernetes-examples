@@ -111,7 +111,9 @@ kubectl -n kamiwaza-examples describe hpa/application-api
   or below `4`.
 - `kubectl -n kamiwaza-examples get deployment core-api` follows
   `spec.replicas` of the target.
-- After the 300-second scale-down window, the count returns to `1`.
+- After the 300-second scale-down window, the count returns to the platform
+  minimum: `1`, or `2` when the platform declares a failure-domain
+  availability claim (`spec.availability.failureDomainKey`).
 - `KamiwazaPlatform` stays `Ready=True` during the exercise.
 
 Do not use `kubectl scale deployment/core-api` or edit the Deployment. The

@@ -2,6 +2,10 @@
 # operator release with `helm upgrade --reuse-values -f operator-values.yaml`.
 # Helm replaces lists. Before you apply, make each list below the union of the
 # entries the release already has (at least `kamiwaza-examples`) and these entries.
+rbac:
+  # The chart refuses adminPolicy.transport without the transport manager RBAC.
+  transportManager:
+    enabled: true
 manager:
   watchNamespaces:
     - kamiwaza-examples
@@ -11,6 +15,10 @@ adminPolicy:
   images:
     allowedRepositoryPrefixes:
       - docker.io/library/
+    # The python image runs as root by default. The operator renders
+    # runAsNonRoot, so bind the reviewed digest to a numeric non-root user.
+    runAsUserByImage:
+      "docker.io/library/python@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1": 65532
   extensions:
     allowedNamespaces:
       - kamiwaza-examples
