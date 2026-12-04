@@ -78,7 +78,7 @@ spec:
                       with urllib.request.urlopen(
                           "http://core-api:7777/healthz", timeout=3
                       ) as response:
-                          if response.status != 200:
+                          if not 200 <= response.status < 300:
                               raise RuntimeError(response.status)
                           response.read()
                       count += 1
