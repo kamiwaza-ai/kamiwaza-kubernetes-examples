@@ -19,7 +19,7 @@ Assumed for most scenarios unless stated otherwise:
 
 | Requirement        | Notes                                                                                                      |
 | ------------------ | ---------------------------------------------------------------------------------------------------------- |
-| Kubernetes cluster | Use a version supported by the selected operator release. The current chart accepts `1.34` through `1.36`. |
+| Kubernetes cluster | Use a version supported by the selected operator release. The current chart accepts `1.34` through `1.37`. |
 | `kubectl`          | Configure it for an explicitly reviewed cluster context.                                                   |
 | Helm 3             | Required only for the canonical operator installation and operator upgrades.                               |
 | Kustomize          | Available through `kubectl apply -k` for scenario resources.                                               |

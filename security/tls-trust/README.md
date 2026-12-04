@@ -11,6 +11,14 @@
 > public roots (for example one built with `--no-baseline`) makes extensions
 > report `TrustBundleReady=False` / `TrustBundleIncomplete`. That is a warning
 > by default; see [Extension operator trust check](#extension-operator-trust-check-14).
+>
+> Kamiwaza platform operator: this recipe targets the Kamiwaza Helm chart,
+> which renders a `core-scheduler` Deployment. The operator does not render
+> `core-scheduler`. Its Core Deployments are `core-api` (container `core`),
+> `core-tasks` (container `scheduler`), `core-raycluster-head`, and
+> `core-raycluster-worker`. Where this directory names
+> `deploy/core-scheduler -c core`, use `deploy/core-tasks -c scheduler`. For
+> the bundle builder, pass `--baseline-pod deploy/core-tasks --baseline-container scheduler`.
 
 **Scenario:** make Kamiwaza platform pods trust a custom / enterprise / corporate PKI
 for **outbound** TLS (private Bedrock endpoints, internal HuggingFace mirrors, private
