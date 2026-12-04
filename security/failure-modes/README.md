@@ -70,7 +70,7 @@ There is no unauthenticated fallback anywhere in that table. Every one of these 
    helm rollback kamiwaza-platform-operator --namespace kamiwaza-examples-system --wait
    ```
 
-3. With the external PKI in place, apply the loadable fragment the same way, with `administrator-supplied-fragment.yaml` and a new revision.
+3. With the external PKI in place, apply the loadable fragment the same way, with `administrator-supplied-fragment.yaml` and a new revision. The fragment sets `adminPolicy.transport.issuance.platformIssued: null`. This clears the `platformIssued` settings of your base values. If you remove that line and your base values set `platformIssued`, the loader refuses the policy with `IssuanceModeUnsatisfied`. Pass `--set adminPolicy.transport.issuance.platformIssued=null` to get the same result.
 
 ## What cannot be shown from a repository
 
