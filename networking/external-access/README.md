@@ -70,7 +70,8 @@ curl -sk -o /dev/null -w '%{http_code}\n' \
 curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8265/
 ```
 
-Each command prints `200`.
+The first command prints `204`. Core `/healthz` answers with no content. The
+other commands print `200`.
 
 ## Credentials
 

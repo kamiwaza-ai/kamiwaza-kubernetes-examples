@@ -53,6 +53,8 @@ Run a two-component extension. The `api` component depends on the `worker` compo
 
    Keep `kamiwaza-examples` and every other existing entry.
 
+   The fragment also sets `adminPolicy.images.runAsUserByImage` for the python digest to UID `65532`. The python image runs as root. The operator renders `runAsNonRoot: true`, so without this entry the Pods fail with `CreateContainerConfigError: container has runAsNonRoot and image will run as root`. Helm merges maps, so this entry keeps the other entries of the map.
+
    ```bash
    helm upgrade kamiwaza-platform-operator <operator-chart> -n kamiwaza-examples-system \
      --reuse-values -f operator-values.yaml

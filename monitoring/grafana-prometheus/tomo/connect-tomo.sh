@@ -74,7 +74,7 @@ done
 installed() {
   # The Extension carries the product name as a label; its object name, which
   # every pod label uses, is unique to the install.
-  kubectl -n "$NAMESPACE" get extensions.extensions.kamiwaza.io -l extensions.kamiwaza.ai/name=kaizen \
+  kubectl -n "$NAMESPACE" get extensions.extensions.kamiwaza.io -l extensions.kamiwaza.io/name=kaizen \
     -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}'
 }
 

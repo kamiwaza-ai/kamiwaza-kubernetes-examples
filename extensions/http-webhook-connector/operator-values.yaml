@@ -6,6 +6,10 @@ manager:
   watchNamespaces:
     - kamiwaza-examples
     - kw-webhook
+# The transport section below needs the transport manager's RBAC.
+rbac:
+  transportManager:
+    enabled: true
 adminPolicy:
   revision: kw-webhook-r1
   images:
