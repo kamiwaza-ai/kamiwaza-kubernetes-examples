@@ -21,8 +21,6 @@ spec:
   dependencies:
     certManager:
       required: true
-    gatewayAPI:
-      required: true
   components:
     identityAndAccess:
       enabled: true
