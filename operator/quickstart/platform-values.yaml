@@ -35,8 +35,6 @@ spec:
     # prerequisite. The operator observes it and never installs it.
     certManager:
       required: true
-    gatewayAPI:
-      required: true
   components:
     identityAndAccess:
       enabled: true
