@@ -1,7 +1,6 @@
 manager:
   watchNamespaces:
     - kamiwaza-examples
-    - kamiwaza-examples-extensions
   watchAnyNamespace: false
 
 adminPolicy:
@@ -9,8 +8,7 @@ adminPolicy:
   allowedTargetNamespaces:
     - kamiwaza-examples
   extensions:
-    enabled: true
     platformNamespace: kamiwaza-examples
-    runtimeNamespace: kamiwaza-examples-extensions
+    runtimeNamespace: kamiwaza-examples
     allowedNamespaces:
-      - kamiwaza-examples-extensions
+      - kamiwaza-examples

@@ -1,0 +1,54 @@
+# Values for release 3, the kamiwaza-platform chart.
+#
+# The chart renders exactly one KamiwazaPlatform. `spec` below is the
+# KamiwazaPlatform spec. Helm merges it over the chart defaults, so
+# spec.version and spec.images.pinned keep the reviewed values the chart
+# ships. To pin a different reviewed set, use ../reviewed-image-inventory/.
+name: kamiwaza
+
+namespaces:
+  platform:
+    # The administrator creates the namespace before the operator release,
+    # because the manager watches it. This release does not create it.
+    name: kamiwaza-examples
+    create: false
+
+# The helm test Pod pulls a reviewed image from the same private registry.
+imagePullSecrets:
+  - kamiwaza-image-pull
+
+spec:
+  # The installation's stable identity. It is immutable once declared. A
+  # reinstalled platform with the same clusterID adopts the retained volumes
+  # and generated Secrets of the earlier install.
+  clusterID: kamiwaza-examples
+  profile: Full
+  # Keep this value in sync with adminPolicy.domains in operator-values.yaml.
+  domain: kamiwaza-examples.example.com
+  storage:
+    # Keep this value in sync with adminPolicy.storage in operator-values.yaml.
+    statefulClassName: example-rwo
+    shared:
+      enabled: false
+  dependencies:
+    # `required: true` states that the administrator installed the
+    # prerequisite. The operator observes it and never installs it.
+    certManager:
+      required: true
+    gatewayAPI:
+      required: true
+  components:
+    identityAndAccess:
+      enabled: true
+      rebac:
+        enabled: true
+        allowCommunityFallback: false
+    # Off to keep the installation small. The chart already pins the catalog
+    # images, so enabling it needs no image change.
+    metadataCatalog:
+      enabled: false
+  observability:
+    mode: Disabled
+  adoption:
+    mode: Disabled
+  deletionPolicy: RetainData

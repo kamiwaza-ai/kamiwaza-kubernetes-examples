@@ -1,0 +1,45 @@
+# Diagnosis fixture, not a model server. The container runs the reviewed
+# model-fetch image and sleeps. It gives the serving controller a real Pod to
+# place without a model download or an egress path.
+# Fault: the image digest does not exist in the registry. kubelet reports
+# ErrImagePull, then ImagePullBackOff, and the ModelDeployment copies that
+# reason into its Ready condition.
+apiVersion: serving.kamiwaza.io/v1alpha1
+kind: ModelDeployment
+metadata:
+  name: failure-image-pull
+spec:
+  deploymentId: 1420fb4c-cba0-46e2-997f-bdbe8821766d
+  modelId: failure-image-pull
+  state: running
+  engineName: diagnosis-fixture
+  servicePort: 8080
+  carriedPodTemplate:
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: server
+          image: ghcr.io/kamiwaza-internal/containers/images/model-fetch@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          command:
+            - sleep
+            - "2147483647"
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true

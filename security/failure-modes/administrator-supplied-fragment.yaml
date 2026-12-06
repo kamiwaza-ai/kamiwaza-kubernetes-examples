@@ -21,46 +21,92 @@
 #                              transient, retried with backoff and jitter
 #
 # No certificate body and no key appears here. Both Secrets are references to
-# objects the administrator creates outside this repository.
-transport:
-  issuance:
-    mode: AdministratorSupplied
-    administratorSupplied:
-      # Two authority roles, never one. A leaked client-authority key must not
-      # be able to mint a server identity, and revoking client trust must not
-      # invalidate every server certificate.
-      serverAuthorityRef:
-        name: enterprise-transport-authorities
-        key: server-ca.pem
-      clientAuthorityRef:
-        name: enterprise-transport-authorities
-        key: client-ca.pem
-      # The operator publishes the exact per-identity Secret names it expects
-      # under this prefix, so the required contract is readable from status
-      # rather than guessed.
-      identitySecretPrefix: enterprise-identity
-      # How far ahead of expiry unrenewable material is reported. Silence is
-      # not an acceptable substitute for a warning that only appears in a
-      # metric.
-      expiryWarningBefore: 720h
+# objects the administrator creates outside this repository. The operator reads
+# the authority Secret from its own namespace (kamiwaza-examples-system in the
+# quickstart), and the identity Secrets from the platform namespace.
+#
+# This is a Helm values file for the operator release. Apply it on top of your
+# operator values; see the README for the command.
+rbac:
+  # The chart refuses adminPolicy.transport without the transport manager RBAC.
+  transportManager:
+    enabled: true
+adminPolicy:
+  transport:
+    issuance:
+      mode: AdministratorSupplied
+      administratorSupplied:
+        # Two authority roles, never one. A leaked client-authority key must not
+        # be able to mint a server identity, and revoking client trust must not
+        # invalidate every server certificate.
+        serverAuthorityRef:
+          name: enterprise-transport-authorities
+          key: server-ca.pem
+        clientAuthorityRef:
+          name: enterprise-transport-authorities
+          key: client-ca.pem
+        # The per-identity Secrets in the platform namespace carry this name
+        # prefix.
+        identitySecretPrefix: enterprise-identity
+        # How far ahead of expiry unrenewable material is reported. Silence is
+        # not an acceptable substitute for a warning that only appears in a
+        # metric.
+        expiryWarningBefore: 720h
 
-  trust:
-    bundleConfigMapName: kamiwaza-trust-bundle
-    publicRoots: Include
-    targetNamespaces:
-      - kamiwaza-examples
+    trust:
+      bundleConfigMapName: kamiwaza-trust-bundle
+      publicRoots: Include
+      targetNamespaces:
+        - kamiwaza-examples
 
-  floor:
-    minimumTLSVersion: TLS1.2
-    hostnameVerification: Required
+    floor:
+      minimumTLSVersion: TLS1.2
+      hostnameVerification: Required
 
-  internal:
-    defaultTransport: PlatformTLS
-    workloadIngressFloor: true
+    internal:
+      defaultTransport: PlatformTLS
+      workloadIngressFloor: true
+      # Every Core workload needs one hop that names an accepted peer identity,
+      # or the Core component blocks with HopUnprotected. These are the
+      # minimum hops; the migration scenario explains each one.
+      hops:
+        - name: CoreToApplicationDatabase
+          transport: PlatformTLS
+          authentication:
+            type: None
+        - name: InitializationJobToDatastore
+          transport: PlatformTLS
+          authentication:
+            type: None
+        - name: CoreToDistributedCompute
+          transport: PlatformTLS
+          authentication:
+            type: WorkloadIdentityX509
+            maxConnectionAge: 30m
+            workloadIdentityX509:
+              trustDomain: kamiwaza-examples.example.com
+              acceptedIdentities:
+                - spiffe://kamiwaza-examples.example.com/ns/kamiwaza-examples/sa/core-api
+                - spiffe://kamiwaza-examples.example.com/ns/kamiwaza-examples/sa/core-ray
+                - spiffe://kamiwaza-examples.example.com/ns/kamiwaza-examples/sa/core-scheduler
+        - name: CoreToRetrievalStreamer
+          transport: PlatformTLS
+          authentication:
+            type: WorkloadIdentityX509
+            maxConnectionAge: 30m
+            workloadIdentityX509:
+              trustDomain: kamiwaza-examples.example.com
+              acceptedIdentities:
+                - spiffe://kamiwaza-examples.example.com/ns/kamiwaza-examples/sa/core-api
+        - name: DistributedComputeInternal
+          transport: MeshDelegated
+          evidenceSource: AdminAttested
+          authentication:
+            type: None
 
-  egress:
-    deniedNetworks:
-      - Loopback
-      - LinkLocal
-      - CloudMetadata
-      - PrivateRanges
+    egress:
+      deniedNetworks:
+        - Loopback
+        - LinkLocal
+        - CloudMetadata
+        - PrivateRanges

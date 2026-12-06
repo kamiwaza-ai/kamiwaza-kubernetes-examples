@@ -1,0 +1,48 @@
+# Helper Pod that reads the etcd snapshot from the data volume of core-etcd-0.
+#
+# The etcd image has no shell and no tar, so `kubectl cp` cannot copy from it.
+# The data volume is ReadWriteOnce. Set NODE_NAME to the node of core-etcd-0
+# so that the helper Pod can mount the volume next to the running member.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: etcd-snapshot-reader
+  namespace: kamiwaza-examples
+  labels:
+    app.kubernetes.io/name: etcd-snapshot-reader
+spec:
+  nodeName: NODE_NAME
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: reader
+      image: docker.io/library/python@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1
+      command:
+        - sleep
+        - "3600"
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          cpu: 100m
+          memory: 64Mi
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop:
+            - ALL
+        readOnlyRootFilesystem: true
+      volumeMounts:
+        - name: data
+          mountPath: /data
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: core-etcd-data-core-etcd-0

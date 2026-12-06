@@ -1,0 +1,11 @@
+- op: replace
+  path: /spec/modelId
+  value: replace-model
+- op: replace
+  path: /spec/external
+  value:
+    provider: openai_compatible
+    endpointURL: https://api.example.invalid/v1
+    credentialSecretRef:
+      name: model-provider-openai-compatible
+      key: credential

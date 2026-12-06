@@ -1,0 +1,61 @@
+# Operator release overlay for the identity dependency outage case.
+#
+# It adds one brokered OIDC profile and the egress destination that the
+# profile uses. The issuer host is deliberately unreachable. Apply it with
+# `helm upgrade --reuse-values -f` and a new adminPolicy.revision, because the
+# manager loads policy by revision.
+adminPolicy:
+  authProfiles:
+    - name: oidc
+      methods:
+        - name: enterprise-oidc
+          type: BrokeredOIDC
+          providerID: enterprise-oidc
+          enabled: true
+          issuer: https://idp-failure.example.invalid/realms/failure
+          discoveryPolicy: IssuerWellKnown
+          destinationClass: enterprise-idp
+          clientID: kamiwaza
+          clientSecretRef:
+            name: enterprise-oidc-client
+            key: client-secret
+          subjectClaim: sub
+          usernameClaims:
+            - preferred_username
+          emailClaims:
+            - email
+          groupClaims:
+            - groups
+      jitAdmission: Allowed
+      requiredClaims:
+        - sub
+      authorizationProjection: ReBACOnly
+      tenantContext: RequiredClaimThenReBAC
+      assurance: {}
+      session:
+        overallTimeout: 12h
+        inactivityTimeout: 30m
+        reauthentication: StepUpForSensitiveAction
+        tokenAudience: kamiwaza-platform
+      failureMode: FailClosed
+  transport:
+    # A declared transport section must name its issuance mode.
+    issuance:
+      mode: PlatformIssued
+    egress:
+      deniedNetworks:
+        - Loopback
+        - LinkLocal
+        - CloudMetadata
+        - PrivateRanges
+      destinations:
+        - name: enterprise-idp
+          kind: IdentityProvider
+          hosts:
+            - idp-failure.example.invalid
+          ports:
+            - 443
+          transport: TLS
+          authentication:
+            type: None
+          enforcementMode: PolicyAwareDialer

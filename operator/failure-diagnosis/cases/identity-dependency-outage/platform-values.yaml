@@ -1,0 +1,7 @@
+# Platform release overlay for the identity dependency outage case. It selects
+# the administrator-approved "oidc" profile from operator-values.yaml.
+spec:
+  components:
+    identityAndAccess:
+      profileRef:
+        name: oidc

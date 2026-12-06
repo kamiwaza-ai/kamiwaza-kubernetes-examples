@@ -1,0 +1,38 @@
+# Platform values for the ControllerIssued variant (release 3 of the quickstart).
+# spec.version and spec.images.pinned keep the reviewed values the chart ships.
+name: kamiwaza
+
+namespaces:
+  platform:
+    name: kw-cert-controller
+    create: false
+
+imagePullSecrets:
+  - kamiwaza-image-pull
+
+spec:
+  clusterID: kw-cert-controller
+  profile: Full
+  domain: cert-controller.example.invalid
+  storage:
+    statefulClassName: example-rwo
+    shared:
+      enabled: false
+  dependencies:
+    certManager:
+      required: true
+    gatewayAPI:
+      required: true
+  components:
+    identityAndAccess:
+      enabled: true
+      rebac:
+        enabled: true
+        allowCommunityFallback: false
+    metadataCatalog:
+      enabled: false
+  observability:
+    mode: Disabled
+  adoption:
+    mode: Disabled
+  deletionPolicy: RetainData

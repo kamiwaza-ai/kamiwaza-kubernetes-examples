@@ -1,0 +1,25 @@
+# Additions for the persistent-multiservice scenario. Merge into the installed
+# operator release with `helm upgrade --reuse-values -f operator-values.yaml`.
+# Helm replaces lists. Before you apply, make each list below the union of the
+# entries the release already has (at least `kamiwaza-examples`) and these entries.
+manager:
+  watchNamespaces:
+    - kamiwaza-examples
+    - kw-persistent-extension
+adminPolicy:
+  revision: kw-persistent-extension-r1
+  images:
+    allowedRepositoryPrefixes:
+      - docker.io/library/
+  extensions:
+    allowedNamespaces:
+      - kamiwaza-examples
+      - kw-persistent-extension
+  transport:
+    # A declared transport section must name its issuance mode.
+    issuance:
+      mode: PlatformIssued
+    trust:
+      targetNamespaces:
+        - kamiwaza-examples
+        - kw-persistent-extension

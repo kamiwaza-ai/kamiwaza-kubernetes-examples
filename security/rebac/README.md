@@ -4,6 +4,8 @@
 
 **Tags:** #security #rebac #authz #producer-ownership #grants
 
+> **Current status.** The operator turns relationship decisions on by default, and this example verifies that state (Step 0). The grant workflow in Steps 1 to 3 targets the grant-service contract. The Core image that the operator pins does not serve that contract yet: `POST /api/v1/grants/changes:plan` returns `404`. `grant-change.sh` stops at that `404` and applies nothing. See [Operator and Core gaps](#operator-and-core-gaps).
+
 ## What this example replaces
 
 The previous version of this directory taught tenant tuple bootstrap: copy a manifest into the application repo, run `scripts/rebac_tenant.py bootstrap` against the live relationship store, and revoke by tuple identity. That shape is wrong now for two reasons, and neither is about tenants.
@@ -11,7 +13,7 @@ The previous version of this directory taught tenant tuple bootstrap: copy a man
 - It made the operator a second writer to the store. The grant service owns its outbox and its backend projection; a CLI that writes tuples beside it produces state no producer reconciles and no audit attributes.
 - It revoked by tuple identity. An edge can have several owners. Deleting the tuple to undo your own grant deletes somebody else's grant at the same time, silently and unattributably.
 
-Enabling relationship decisions is still here, because that part was never wrong. It is stated as tenant intent on the platform resource now instead of as chart values. Everything about writing tuples directly is gone.
+Enabling relationship decisions is still here, because that part was never wrong. It is now a `KamiwazaPlatform` field. Everything about writing tuples directly is gone.
 
 ## The contract is the authority
 
@@ -31,35 +33,40 @@ Two properties of that document matter before you start:
 
 ## Prerequisites
 
-- A platform reconciled by the platform operator with authentication enabled and relationship decisions enabled. ReBAC requires Keycloak and PostgreSQL; the operator refuses a half-enabled state rather than rendering one.
-- A bearer token holding the dedicated authorization-administration authority. Kubernetes namespace administration does not satisfy it, whatever the role is named.
-- `curl`, `jq`, and either `yq` or `python3` with PyYAML.
-- A platform that serves the four operations above. `HTTP 404` from `:plan` means your release does not serve this contract; it does not mean the grant is fine.
+- A platform the operator reconciles in namespace `kamiwaza`, with `spec.components.identityAndAccess.enabled: true`. Relationship decisions need the identity provider.
+- For Steps 1 to 3: a Core release that serves the grant-service contract, and a bearer token holding the dedicated authorization-administration authority. Kubernetes namespace administration does not satisfy it, whatever the role is named.
+- `kubectl`, `curl`, `jq`, and either `yq` or `python3` with PyYAML.
 
-## Step 0 — enable relationship decisions
+## Step 0 — confirm relationship decisions are on
 
-```bash
-kubectl -n "$PLATFORM_NAMESPACE" patch kamiwazaplatform kamiwaza \
-  --type merge --patch-file security/rebac/platform-rebac-selection.yaml
-kubectl -n "$PLATFORM_NAMESPACE" wait --for=condition=Ready \
-  kamiwazaplatform/kamiwaza --timeout=30m
-```
+Relationship decisions are part of the platform spec, under `spec.components.identityAndAccess.rebac`:
 
-Confirm the projected decision configuration:
+| Field                    | Default   | Meaning                                                                                              |
+| ------------------------ | --------- | ---------------------------------------------------------------------------------------------------- |
+| `enabled`                | `true`    | Turns relationship decisions on.                                                                     |
+| `backend`                | `spicedb` | `spicedb` runs a relationship store; `postgres` keeps the relational projection.                     |
+| `allowCommunityFallback` | unset     | Permits the reviewed community fallback. Keep it `false`: a fallback is a second authorization path. |
+| `spicedb.endpoint`       | unset     | Names an externally operated store. Unset means the platform runs the store itself.                  |
 
-```bash
-kubectl -n "$PLATFORM_NAMESPACE" get configmap core-config \
-  -o jsonpath='{.data.AUTH_REBAC_ENABLED}{"\t"}{.data.AUTH_REBAC_BACKEND}{"\t"}{.data.AUTH_REBAC_ALLOW_COMMUNITY_FALLBACK}{"\n"}'
-```
-
-Two further switches decide grant semantics: `AUTH_GATEWAY_GRANT_PRODUCER_PROFILE=producer_owned` makes an edge carry its owners, so a remove releases one producer's claim instead of deleting the edge, and `AUTH_GATEWAY_ROLE_SEPARATION_PROFILE=least_privilege` separates authorization administration from identity administration so the coarse `admin` role no longer short-circuits the ownership lookup. Both default to the compatible behaviour, and the platform API exposes neither today, so they are properties of the reviewed image configuration rather than tenant intent. Read the workflow below as the producer-owned contract; on an installation that has not selected it, an edge carries no owners and the properties below are not in effect.
-
-Verify what the serving process actually received:
+The defaults already give you relationship decisions. To state them explicitly, apply [platform-rebac.yaml](platform-rebac.yaml) as a merge patch:
 
 ```bash
-kubectl -n "$PLATFORM_NAMESPACE" exec deploy/core-api -c core -- \
-  env | grep -E '^(AUTH_REBAC_ENABLED|AUTH_GATEWAY_GRANT_PRODUCER_PROFILE|AUTH_GATEWAY_ROLE_SEPARATION_PROFILE)=' | sort
+kubectl -n kamiwaza patch kamiwazaplatform kamiwaza --type merge --patch-file security/rebac/platform-rebac.yaml
 ```
+
+The SpiceDB datastore migration is forward-only. Do not switch `backend` on an installation that holds relationships unless you plan a migration.
+
+Verify that the operator reconciled the store and passed the setting to Core:
+
+```bash
+kubectl -n kamiwaza get kamiwazaplatform kamiwaza \
+  -o jsonpath='{range .status.components[*]}{.name}{"\t"}{.state}{"\t"}{.reason}{"\n"}{end}' |
+  grep -E '^(relationshipStore|identityAndAccess)'
+kubectl -n kamiwaza get configmap core-config -o json |
+  jq -r '.data | to_entries[] | select(.key | test("^AUTH_REBAC_")) | "\(.key)=\(.value)"'
+```
+
+Expected: `relationshipStore Ready RelationshipStoreReady`, `identityAndAccess Ready ReBACReady`, `AUTH_REBAC_ENABLED=true`, and `AUTH_REBAC_BACKEND` equal to the backend you selected.
 
 ## Step 1 — plan
 
@@ -206,19 +213,22 @@ Closed vocabularies are not bureaucracy. An open one means a typo becomes a rela
 
 ## Tenants
 
-Tenant scope comes from the token, not from this workflow: the platform reads the active tenant from the `tenant_id` / `tenant` claims. Registering a tenant id is `tenant-registry-snippet.yaml`, which is read from the reviewed image's own `configs/rebac/tenant_registry.yaml` or from the path `AUTH_TENANT_REGISTRY_PATH` names; the platform API exposes neither the registry nor its enforcement switch, so both are properties of the reviewed image configuration. Registration is not a grant: `Tenant` has no writable relation in the shipped internal schema, so tenant-scoped access is granted on the resources inside the tenant, as ordinary bundle entries. What is gone is bootstrapping tenant tuples by CLI.
+Tenant scope comes from the token, not from this workflow: the platform reads the active tenant from the `tenant_id` / `tenant` claims. Per-user tenants need per-user or per-group claim mappers in Keycloak. `Tenant` has no writable relation in the shipped internal schema, so tenant-scoped access is granted on the resources inside the tenant, as ordinary bundle entries.
+
+Core can also restrict tokens to a registry of tenant ids (`AUTH_TENANT_REGISTRY_ENFORCED`, `AUTH_TENANT_REGISTRY_PATH`). The operator sets neither and has no field for them. See [Operator and Core gaps](#operator-and-core-gaps).
 
 ## Verification
 
-| Check                       | Command                                                                     | Expected                                                         |
-| --------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Signals reached the process | the `env` command in Step 0                                                 | all three variables present with the values you set              |
-| Plan writes nothing         | `./grant-change.sh plan grant-manifest.example.yaml` twice                  | identical `planDigest` both times; no operation is created       |
-| Closed vocabulary           | `./grant-change.sh plan grant-manifest-refused.example.yaml`                | two blockers, exit status 1                                      |
-| Diff binds the apply        | apply with a hand-edited `planDigest` in `out/*.plan.json`                  | `409`, and nothing written                                       |
-| Co-ownership survives       | the two-producer sequence above                                             | `Release` with `ownerCount 1`, and the principal keeps access    |
-| Checkpoint gates liveness   | `./grant-change.sh observe <operationID>` before the checkpoint is observed | non-zero exit and an explicit "do not treat this change as live" |
-| No CRD holds tuples         | `kubectl api-resources \| grep -i grant`                                    | no result                                                        |
+| Check                     | Command                                                                     | Expected                                                         |
+| ------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Decisions are on          | the two commands in Step 0                                                  | both components `Ready`, and `AUTH_REBAC_ENABLED=true`           |
+| Plan writes nothing       | `./grant-change.sh plan grant-manifest.example.yaml` twice                  | identical `planDigest` both times; no operation is created       |
+| Closed vocabulary         | `./grant-change.sh plan grant-manifest-refused.example.yaml`                | two blockers, exit status 1                                      |
+| Diff binds the apply      | apply with a hand-edited `planDigest` in `out/*.plan.json`                  | `409`, and nothing written                                       |
+| Co-ownership survives     | the two-producer sequence above                                             | `Release` with `ownerCount 1`, and the principal keeps access    |
+| Checkpoint gates liveness | `./grant-change.sh observe <operationID>` before the checkpoint is observed | non-zero exit and an explicit "do not treat this change as live" |
+| No CRD holds tuples       | `kubectl api-resources \| grep -i grant`                                    | no result                                                        |
+| Contract is served        | `./grant-change.sh plan grant-manifest.example.yaml`                        | a plan; `HTTP 404` means the Core release does not serve it      |
 
 ## What you supply
 
@@ -232,32 +242,36 @@ Everything specific to your installation, because none of it belongs in this rep
 
 ## How this example was validated
 
-| File                                          | Validated with                                                                                                                                                                                                                                           |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `grant-manifest.example.yaml`                 | The platform's own manifest loader, `kamiwaza.services.authz.grants.producer_ownership.parse_grant_manifest` — three entries, no blockers. Also the published contract's `GrantManifest` schema (`jsonschema`, Draft 2020-12, `$ref`s resolved) — valid. |
-| `grant-manifest-second-producer.example.yaml` | Same loader — one entry, no blockers. Same schema — valid.                                                                                                                                                                                               |
-| `grant-manifest-refused.example.yaml`         | Same loader — **refused on purpose**, blockers `unknown_relation` and `unknown_resource_type`. Same schema — invalid at exactly those two closed enumerations.                                                                                           |
-| `tenant-registry-snippet.yaml`                | The platform's own registry loader, `kamiwaza.services.authz.tenant_registry` — both ids load, and an unregistered id is rejected under enforcement.                                                                                                     |
-| `platform-rebac-selection.yaml`               | `yamllint` with this repository's configuration, and its fields against the operator's `KamiwazaPlatform` CRD schema.                                                                                                                                    |
-| `grant-change.sh`                             | `shellcheck` clean at every severity, `shfmt -s -i 2` clean, and the whole plan → diff → apply → observe → remove sequence run end to end.                                                                                                               |
+| File                                          | Validated with                                                                                                                                                                                                               |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `platform-rebac.yaml`                         | `kubectl patch --type merge --dry-run=server` against a live `KamiwazaPlatform`: accepted. The live platform reported `relationshipStore` and `identityAndAccess` `Ready`, and `core-config` held `AUTH_REBAC_ENABLED=true`. |
+| `grant-manifest.example.yaml`                 | The published contract's `GrantManifest` schema (`jsonschema`, Draft 2020-12, `$ref`s resolved): valid.                                                                                                                      |
+| `grant-manifest-second-producer.example.yaml` | Same schema: valid.                                                                                                                                                                                                          |
+| `grant-manifest-refused.example.yaml`         | Same schema: **invalid on purpose**, at exactly the two closed enumerations (`relation` of the first entry, `resourceType` of the second).                                                                                   |
+| `grant-change.sh`                             | `bash -n`. An earlier run executed plan → diff → apply → observe → remove end to end against a local stub of the four operations.                                                                                            |
+| Contract availability                         | `POST /api/v1/grants/changes:plan` against an operator-managed platform through a `core-api` port-forward: `404`.                                                                                                            |
 
-The manifest loader ran first and found a real defect: an entry named `Operator` on a `Model`, which the contract's schema accepts because both words are in its vocabularies, and which the loader refuses as `relation_not_writable`. The contract schema alone would not have caught it. That is why the loader claim above is the one that matters and the schema claim is secondary.
+The sample outputs above come from the local stub, so the workflow, the exit statuses, and the shapes are real. They are not evidence from a live grant service.
 
-Only `platform-rebac-selection.yaml` is a Kubernetes merge patch; the remaining files are request bundles or image-side configuration, so nothing else was checked with `kubectl apply --dry-run=client`, and there is no kustomization to build.
-
-The sample outputs above were produced by running `grant-change.sh` against a local stub implementing the four operations and the ownership rules, so the workflow, the exit statuses, and the shapes are real. They are not evidence from a live grant service, and this example does not claim a live run.
+Nothing in the grant workflow is a Kubernetes object, so there is no kustomization to build.
 
 ## Files
 
 | File                                          | Purpose                                                                            |
 | --------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `platform-rebac.yaml`                         | Merge patch that states the relationship-decision settings explicitly              |
 | `grant-change.sh`                             | `plan` → `diff` → `apply` / `remove` / `observe`, with the digest binding enforced |
 | `grant-manifest.example.yaml`                 | One administrator-automation bundle: three edges, one of them co-owned             |
 | `grant-manifest-second-producer.example.yaml` | A second producer declaring one of the same edges                                  |
 | `grant-manifest-refused.example.yaml`         | A bundle refused at plan time: unknown relation, unknown resource type             |
-| `platform-rebac-selection.yaml`               | Relationship decisions as tenant intent on the platform resource                   |
-| `tenant-registry-snippet.yaml`                | Which `tenant_id` claims this installation admits                                  |
 
-## On an installation that has not migrated
+## Operator and Core gaps
 
-Nothing here changes it. With `AUTH_GATEWAY_GRANT_PRODUCER_PROFILE` unset, edges carry no owners, existing grant paths behave exactly as they do today, and the workflow in this directory is not available — which is why the first thing `grant-change.sh` reports on a platform that does not serve the contract is `HTTP 404` and an explicit statement that no grant was applied.
+- **The grant-service contract is not served.** The Core image that the operator pins has no `/api/v1/grants/changes:*` operations, no producer-ownership profile (`AUTH_GATEWAY_GRANT_PRODUCER_PROFILE`), and no role-separation profile (`AUTH_GATEWAY_ROLE_SEPARATION_PROFILE`). `grant-change.sh` reports `HTTP 404` and applies nothing. The contract is `specs/002-identity-transport-runtime/contracts/grant-service.openapi.yaml` in the platform operator repository.
+- **No tenant registry.** Core reads `AUTH_TENANT_REGISTRY_ENFORCED` and a registry file at `AUTH_TENANT_REGISTRY_PATH`. `KamiwazaPlatform` has no field for either, and the operator projects neither into `core-api`.
+
+The earlier Helmfile values snippets for these settings are removed. The operator lifecycle does not read Helmfile values.
+
+## Cleanup
+
+Step 0 changes nothing when the platform already uses the defaults. If you changed `backend` or `allowCommunityFallback`, patch them back to their previous values. Do not switch `backend` back on a store that holds relationships.

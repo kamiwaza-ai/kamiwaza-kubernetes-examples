@@ -1,18 +1,32 @@
 # Upgrade the operator Helm release
 
-Upgrade the shared manager chart without confusing operator lifecycle with `KamiwazaPlatform.spec.version`.
+Upgrade the shared manager chart without confusing operator lifecycle with
+`KamiwazaPlatform.spec.version`.
 
 **Tags:** #operator #helm #chart-upgrade #crd
 
-The Helm release owns operator bootstrap: CRDs on first install, one manager Deployment, ServiceAccount, immutable policy, and scope-specific RBAC. The platform custom resource owns the Kamiwaza application lifecycle. A chart upgrade does not authorize a platform version change.
+The operator release (release 2 of the [quickstart](../quickstart/)) owns the
+manager Deployment, its ServiceAccount, the immutable admin policy, the
+scope-specific RBAC, and every CRD the manager serves. The platform release
+(release 3) owns the `KamiwazaPlatform`. A chart upgrade does not authorize a
+platform version change.
+
+The operator chart ships its CRDs as kept release templates. `helm upgrade`
+applies a schema change together with the manager that needs it. The manager
+refuses to reconcile against a served schema older than itself.
 
 ## Prerequisites
 
 - A signed target chart and exact chart version from the Kamiwaza release.
-- The complete reviewed values used for the current installation, stored without Secrets.
-- A current cluster context and manager namespace.
-- The target release's compatibility, CRD-upgrade, and rollback notes.
-- Platform status is stable unless the release procedure explicitly permits a manager upgrade during a transition.
+- The manager image digest published with the same release.
+- The complete reviewed values used for the current installation, stored
+  without Secrets. For the quickstart, that is
+  `../quickstart/operator-values.local.yaml` plus any scenario overlay.
+- Helm `4.2` or later, and a current cluster context.
+- The target release notes. They name every release that changes a served
+  schema.
+- Platform status is stable, unless the release procedure explicitly permits a
+  manager upgrade during a transition.
 
 The commands use `kamiwaza-examples-system` and `kamiwaza-examples` for an
 isolated rehearsal. Replace both only after selecting the reviewed release.
@@ -21,6 +35,7 @@ isolated rehearsal. Replace both only after selecting the reviewed release.
 
 ```bash
 helm status kamiwaza-platform-operator -n kamiwaza-examples-system
+helm history kamiwaza-platform-operator -n kamiwaza-examples-system
 helm get values kamiwaza-platform-operator -n kamiwaza-examples-system -o yaml \
   >operator-values.before.yaml
 kubectl -n kamiwaza-examples-system get deployment kamiwaza-platform-operator \
@@ -28,65 +43,100 @@ kubectl -n kamiwaza-examples-system get deployment kamiwaza-platform-operator \
 kubectl get crd \
   kamiwazaplatforms.platform.kamiwaza.ai \
   platformscaletargets.platform.kamiwaza.ai \
-  extensions.extensions.kamiwaza.ai \
-  extensionscaletargets.extensions.kamiwaza.ai \
-  sandboxpools.extensions.kamiwaza.ai \
+  extensions.extensions.kamiwaza.io \
+  extensionscaletargets.extensions.kamiwaza.io \
+  sandboxpools.extensions.kamiwaza.io \
+  kamiwazaextensions.extensions.kamiwaza.io \
+  modeldeployments.serving.kamiwaza.io \
   -o custom-columns=NAME:.metadata.name,STORED_VERSIONS:.status.storedVersions
+kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+  -o custom-columns=DESIRED:.status.desiredVersion,CURRENT:.status.currentVersion,OPERATOR:.status.operatorVersion,POLICY:.status.adminPolicyRevision
 ```
 
-Keep this operational evidence outside Git if it contains cluster-specific values.
+The last two CRDs exist only when `manager.adoptWithheldKinds` is `true`, as in
+the quickstart. Keep this evidence outside Git if it contains cluster-specific
+values.
 
 ## 2. Review and render the target
 
 ```bash
-export OPERATOR_CHART=oci://registry.example.com/kamiwaza-platform-operator
-export OPERATOR_CHART_VERSION=0.1.0 # Replace with the target release version.
+export CHART_REPOSITORY=oci://registry.example.com/kamiwaza
+export CHART_VERSION=0.1.0 # Replace with the target release version.
 read -rp "Operator image digest (sha256:...): " OPERATOR_IMAGE_DIGEST
 
-helm show chart "${OPERATOR_CHART}" --version "${OPERATOR_CHART_VERSION}"
-helm show values "${OPERATOR_CHART}" --version "${OPERATOR_CHART_VERSION}" \
-  >operator-values.defaults.yaml
-helm template kamiwaza-platform-operator "${OPERATOR_CHART}" \
+helm show chart "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
+  --version "${CHART_VERSION}"
+helm show values "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
+  --version "${CHART_VERSION}" >operator-values.defaults.yaml
+helm template kamiwaza-platform-operator \
+  "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
+  --version "${CHART_VERSION}" \
   --namespace kamiwaza-examples-system \
-  --version "${OPERATOR_CHART_VERSION}" \
-  --values operator-values.yaml \
+  --values ../quickstart/operator-values.local.yaml \
   --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
+  --set-json 'image.pullSecrets=["kamiwaza-image-pull"]' \
   >operator-rendered.yaml
-```
-
-Review the rendered ServiceAccount, manager Deployment, policy, Roles, RoleBindings, and optional overlays. Verify the manager image uses the release-published digest. Do not use `--reuse-values` as a substitute for reconciling the target chart schema with the complete values file.
-
-## 3. Upgrade CRDs first when APIs change
-
-The chart ships its selected CRDs as kept release templates. Helm upgrades
-their schemas with the manager and retains the CRDs and custom resources when
-the release is removed.
-
-If the target release changes a served or storage version, run its
-administrator-owned CRD procedure before the chart upgrade:
-
-```bash
-KUBECONFIG="${KUBECONFIG:?Set the reviewed target context}" \
-  "${OPERATOR_RELEASE_DIR}/scripts/upgrade-crds.sh"
-```
-
-Require all selected CRDs to be Established with the target served and stored
-versions. Resolve field-ownership conflicts explicitly. Never grant CRD
-mutation to the manager.
-
-## 4. Upgrade atomically
-
-```bash
-helm upgrade kamiwaza-platform-operator "${OPERATOR_CHART}" \
+helm diff --help >/dev/null 2>&1 && helm diff upgrade kamiwaza-platform-operator \
+  "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
+  --version "${CHART_VERSION}" \
   --namespace kamiwaza-examples-system \
-  --version "${OPERATOR_CHART_VERSION}" \
-  --values operator-values.yaml \
+  --values ../quickstart/operator-values.local.yaml \
   --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
-  --atomic \
+  --set-json 'image.pullSecrets=["kamiwaza-image-pull"]'
+```
+
+`helm diff` is an optional plugin. Without it, compare `operator-rendered.yaml`
+with `helm get manifest kamiwaza-platform-operator -n kamiwaza-examples-system`.
+
+Review the rendered CRDs, ServiceAccount, manager Deployment, admin policy
+ConfigMap, Roles, RoleBindings, and optional overlays. Verify that the manager
+image uses the release-published digest. Do not use `--reuse-values` in place
+of reconciling the target chart schema with the complete values file. The
+chart's `values.schema.json` refuses unknown keys.
+
+The admin policy ConfigMap is immutable. Its name includes the policy
+revision. A changed policy needs a new `adminPolicy.revision`.
+
+## 3. Upgrade the operator release
+
+```bash
+helm upgrade kamiwaza-platform-operator \
+  "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
+  --version "${CHART_VERSION}" \
+  --namespace kamiwaza-examples-system \
+  --values ../quickstart/operator-values.local.yaml \
+  --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
+  --set-json 'image.pullSecrets=["kamiwaza-image-pull"]' \
+  --rollback-on-failure \
   --timeout=10m
 ```
 
-`--atomic` waits and rolls back Helm-managed release objects when the upgrade fails. It does not reverse Kubernetes storage-version or application migrations. Follow the target release's rollback notes before a CRD-changing upgrade.
+`--rollback-on-failure` waits, and rolls back the release objects when the
+upgrade fails. It never reverses an application migration. When the target
+release changes a served schema, read its migration notes first.
+
+`scripts/upgrade-crds.sh` in the operator release is only for a cluster whose
+administrator installed the chart with `crds.create=false` and owns the schemas
+out of band. That is not a supported customer path.
+
+## 4. Upgrade the platform release
+
+Upgrade the platform release after the operator release, so Helm validates
+the platform values against the schema the new manager serves. Prove
+readiness with `helm test`:
+
+```bash
+helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
+  --version "${CHART_VERSION}" \
+  --namespace kamiwaza-examples \
+  --values ../quickstart/platform-values.local.yaml \
+  --timeout=5m
+helm test kamiwaza --namespace kamiwaza-examples --timeout 35m
+```
+
+A new platform chart can change `spec.version` and the reviewed pins. A change
+of `spec.version` is a platform upgrade. Follow the
+[controlled platform upgrade](../upgrades/) workflow for it.
 
 ## 5. Verify
 
@@ -98,12 +148,23 @@ kubectl -n kamiwaza-examples-system rollout status \
 kubectl -n kamiwaza-examples-system logs \
   deployment/kamiwaza-platform-operator \
   --since=10m
-kubectl -n kamiwaza-examples get kamiwazaplatform,kamiwazaextension
-kubectl -n kamiwaza-examples get modeldeployments.serving.kamiwaza.ai
+kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai \
+  -o 'custom-columns=NAME:.metadata.name,OPERATOR:.status.operatorVersion,POLICY:.status.adminPolicyRevision,READY:.status.conditions[?(@.type=="Ready")].status'
+kubectl -n kamiwaza-examples get extensions.extensions.kamiwaza.io,kamiwazaextensions.extensions.kamiwaza.io
+kubectl -n kamiwaza-examples get modeldeployments.serving.kamiwaza.io
 ```
 
-Require one manager Deployment, the expected digest-pinned image, healthy manager probes, registered platform, extension, and model-serving controller domains, unchanged immutable watch authority, and no unrelated platform, extension, or model rollout.
+Require one manager Deployment, the expected digest-pinned image, healthy
+manager probes, the new admin policy revision on the platform status, unchanged
+watch authority, and no unrelated platform, extension, or model rollout.
 
 ## Rollback
 
-Use `helm history` and the target release's rollback procedure. Do not run `helm rollback` until you verify that the previous manager understands the currently stored CRD versions and that no forward-only platform migration crossed its rollback boundary. Helm release rollback alone cannot restore those states.
+Use `helm history` and the target release's rollback procedure. Roll back the
+operator release only to a release that serves the same CRD schemas. Do not
+run `helm rollback` until you verify that no forward-only platform migration
+crossed its rollback boundary. A Helm release rollback cannot restore that
+state.
+
+Rolling back the platform release is supported. The platform controller still
+refuses a `spec.version` rollback across a datastore migration.

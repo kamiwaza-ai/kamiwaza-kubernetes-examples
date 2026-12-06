@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Render a KamiwazaPlatform image patch from signed release metadata."""
+"""Render KamiwazaPlatform image pins from signed release metadata.
+
+The output is JSON. It is a valid values file for the kamiwaza-platform chart
+and a valid JSON Merge Patch for a KamiwazaPlatform object.
+"""
 
 import argparse
 import json
@@ -18,7 +22,7 @@ ZERO_DIGEST = "sha256:" + "0" * 64
 
 def arguments():
     parser = argparse.ArgumentParser(
-        description="Render a JSON Merge Patch for spec.images.pinned."
+        description="Render spec.version and spec.images.pinned from release metadata."
     )
     parser.add_argument("release_metadata", type=Path)
     parser.add_argument(
@@ -57,7 +61,8 @@ def selected_capabilities(images, requested):
     selected = set(requested)
     require(
         "platformTransport" not in selected,
-        "platformTransport belongs to the installed operator release, "
+        "platformTransport is administrator policy "
+        "(adminPolicy.images.pinned in the operator release), "
         "not platform image intent",
     )
     available = {
@@ -94,7 +99,7 @@ def reviewed_pin(image, selected, seen):
     return {
         "capability": capability,
         "role": role,
-        "reference": checked_reference(capability, role, image.get("reference")),
+        "ref": checked_reference(capability, role, image.get("reference")),
     }
 
 

@@ -1,0 +1,13 @@
+# Overlay for release 2, the kamiwaza-platform-operator chart.
+#
+# Pass this file after ../../operator/quickstart/operator-values.yaml. Helm
+# merges maps, so every other key keeps its quickstart value.
+adminPolicy:
+  dependencies:
+    gatewayAPI:
+      # The Gateway API features the administrator states the installed
+      # implementation serves. Use only names the implementation documents as
+      # supported. BackendTLSPolicy lets the Gateway dial the TLS backends of
+      # the platform.
+      attestedFeatures:
+        - BackendTLSPolicy

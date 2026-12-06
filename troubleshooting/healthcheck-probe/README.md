@@ -114,51 +114,53 @@ your change is reverted on the next reconcile.
 
 ### A. Kamiwaza extension (operator-owned)
 
-Extension pods (`kamiwaza-extensions` ns, managed by `kamiwaza-extension-operator`)
-get their probes from the `KamiwazaExtension` CR's `services[].healthCheck`. Editing the
-Deployment directly is futile — the operator re-renders it. Patch the CR:
+The Kamiwaza Platform Operator (`kamiwaza-platform-operator`, in `kamiwaza-system` by default) renders extension Deployments. It re-renders a Deployment that you edit directly, so change the owner instead. Extension workloads run in the namespace named by the administrator policy value `extensions.runtimeNamespace`.
+
+**Native `Extension` (`extensions.kamiwaza.io/v1alpha1`).** The probe comes from the pinned extension artifact, not from the custom resource. Each component in the artifact declares `health` with either `path` and `port` (HTTP) or `exec.command`, plus `initialDelaySeconds`, `periodSeconds`, `timeoutSeconds`, `failureThreshold`, and `startPeriod`. The operator renders one `health` block as the startup, liveness, and readiness probes. To fix the probe:
+
+1. Correct the component `health` in the extension artifact source.
+2. Publish the new artifact and record its digest.
+3. Point the `Extension` at the new digest:
 
 ```bash
-# services is an ordered list; confirm the index/name first
-kubectl -n kamiwaza-extensions get kamiwazaextension <cr> \
+kubectl -n <ext-ns> patch extensions.extensions.kamiwaza.io <name> --type=merge \
+  -p '{"spec":{"package":{"digest":"sha256:<new-artifact-digest>"}}}'
+```
+
+The operator verifies the digest before it renders. An artifact that does not hash to the declared digest is refused.
+
+**Legacy `KamiwazaExtension` (`extensions.kamiwaza.io/v1alpha1`).** This kind is deprecated and frozen (ADR-0020), and the API server prints a deprecation warning. The operator still reconciles it. Its probes come from `spec.services[].healthCheck`. Patch the custom resource:
+
+```bash
+# services is an ordered list; confirm the index and name first
+kubectl -n <ext-ns> get kamiwazaextensions.extensions.kamiwaza.io <cr> \
   -o jsonpath='{range .spec.services[*]}{.name}{"\n"}{end}'
 
 # guarded JSON patch (test the name at the index you target)
-kubectl -n kamiwaza-extensions patch kamiwazaextension <cr> --type=json -p '[
+kubectl -n <ext-ns> patch kamiwazaextensions.extensions.kamiwaza.io <cr> --type=json -p '[
   {"op":"test","path":"/spec/services/<i>/name","value":"frontend"},
   {"op":"replace","path":"/spec/services/<i>/healthCheck/exec/command",
    "value":["node","-e","fetch(\"http://127.0.0.1:3000/<basePath>/health\").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]}
 ]'
 ```
 
-The `healthCheck` schema also supports `httpGet` (`path`, `port`, `scheme`, `httpHeaders`)
-and `tcpSocket`, plus `initialDelaySeconds` / `periodSeconds` / `timeoutSeconds` /
-`startPeriod` / `failureThreshold`. Prefer `httpGet` with an explicit `path` when the
-image's baked-in `exec` script hard-codes the wrong route:
+The `healthCheck` schema also supports `httpGet` (`path`, `port`, `scheme`, `httpHeaders`) and `tcpSocket`, plus `initialDelaySeconds`, `periodSeconds`, `timeoutSeconds`, `startPeriod`, and `failureThreshold`. Prefer `httpGet` with an explicit `path` when the baked-in `exec` script of the image hard-codes the wrong route:
 
 ```bash
-kubectl -n kamiwaza-extensions patch kamiwazaextension <cr> --type=json -p '[
+kubectl -n <ext-ns> patch kamiwazaextensions.extensions.kamiwaza.io <cr> --type=json -p '[
   {"op":"test","path":"/spec/services/<i>/name","value":"frontend"},
-  {"op":"replace","path":"/spec/services/<i>/healthCheck/httpGet",
+  {"op":"remove","path":"/spec/services/<i>/healthCheck/exec"},
+  {"op":"add","path":"/spec/services/<i>/healthCheck/httpGet",
    "value":{"path":"/<basePath>/health","port":3000}},
   {"op":"replace","path":"/spec/services/<i>/healthCheck/failureThreshold","value":3}
 ]'
 ```
 
+If Core created the `KamiwazaExtension` from App Garden, Core can write the old probe again. Make the same change in the App Garden template.
+
 ### B. Platform component (operator-owned)
 
-Platform component probes come from the operator's rendered desired state, so a
-live edit is reverted on the next reconcile. Change the tenant intent on
-`KamiwazaPlatform`, or the administrator-owned immutable policy when the field
-is policy-governed, and let reconciliation roll the workload:
-
-```bash
-kubectl -n "$PLATFORM_NAMESPACE" get kamiwazaplatform kamiwaza \
-  -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\n"}{end}'
-```
-
-A probe field the platform API does not expose is not tenant intent. Report it
-rather than patching the Deployment the operator owns.
+The operator renders every platform component (Core, Keycloak, the frontend, the metadata catalog, and so on) from the `KamiwazaPlatform`. Neither the platform chart nor the custom resource exposes probe overrides. A wrong probe on a platform component is an operator defect: collect the evidence from Step 1 and Step 2 and report it. Do not patch the Deployment; the operator reverts the change.
 
 ### C. Plain Deployment you own
 
@@ -170,22 +172,24 @@ Edit the manifest in source and re-apply (`kubectl apply -f`), or
 ## Verify the fix
 
 ```bash
-# 1. the OWNER now carries the corrected probe (extension example):
-kubectl -n kamiwaza-extensions get deploy <cr>-<svc> \
-  -o jsonpath='{.spec.template.spec.containers[0].startupProbe}{"\n"}'
+# 1. The rendered Deployment carries the corrected probe:
+kubectl -n <ns> get deploy <deployment> \
+  -o jsonpath='{range .spec.template.spec.containers[*]}{.name}{": "}{.startupProbe}{"\n"}{end}'
 
-# 2. a fresh pod goes Ready and STAYS at 0 restarts:
-kubectl -n <ns> get pods -l <selector> -w     # Ctrl-C once Ready 1/1
+# 2. A new Pod becomes Ready and stays at 0 restarts:
+kubectl -n <ns> get pods -l <selector> -w     # Ctrl-C when Ready 1/1
 
-# 3. (extensions) the CR reports healthy:
-kubectl -n kamiwaza-extensions get kamiwazaextension <cr> \
+# 3a. Native Extension: the Ready condition is True.
+kubectl -n <ext-ns> get extensions.extensions.kamiwaza.io <name> \
+  -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}{"\t"}{.status.conditions[?(@.type=="Ready")].reason}{"\n"}'
+
+# 3b. Legacy KamiwazaExtension: the phase is Running and every service is ready.
+kubectl -n <ext-ns> get kamiwazaextensions.extensions.kamiwaza.io <cr> \
   -o jsonpath='phase={.status.phase} {range .status.services[*]}{.name}=ready:{.ready} {end}{"\n"}'
 # expect: phase=Running ... <svc>=ready:true
 ```
 
-**Pass:** new pod is `1/1 Running` with `restartCount: 0`, the old crashlooping
-ReplicaSet scales to 0, and (for extensions) the CR is `phase: Running`, all services
-`ready: true`.
+**Pass:** the new Pod is `1/1 Running` with `restartCount: 0`, and the old ReplicaSet scales to 0. A native `Extension` reports `Ready=True`. A legacy `KamiwazaExtension` reports `phase: Running` and `ready: true` for every service.
 
 ---
 
@@ -200,7 +204,7 @@ A real case from this platform:
   `http://127.0.0.1:3000/health`.
 - **Found:** app uses `basePath=/workrooms` (`KAMIWAZA_APP_PATH=/workrooms`), so
   `/health` → **404** but `/workrooms/health` → **200**.
-- **Fixed:** patched the `KamiwazaExtension` CR's `services[frontend].healthCheck.exec.command`
+- **Fixed:** patched the legacy `KamiwazaExtension` CR's `services[frontend].healthCheck.exec.command`
   to fetch `/workrooms/health`. Operator re-rendered the Deployment; new pod went
   `1/1 Running`, 0 restarts; CR `phase: Running`, `2/2 services ready`.
 
@@ -213,5 +217,5 @@ remediation; the durable fix is in the extension image.
 ## Related
 
 - [`../diagnostic-commands/`](../diagnostic-commands/) — the general triage this branches off.
-- [`../../operator/upgrades/`](../../operator/upgrades/) — change platform intent and roll workloads through the operator.
-- [`../../security/tls-trust/`](../../security/tls-trust/) — administrator-approved outbound trust for platform workloads.
+- [`../../operations/apply-overrides-reinstall/`](../../operations/apply-overrides-reinstall/) — apply config changes (overrides) and roll workloads safely.
+- [`../../security/tls-trust/extensions/`](../../security/tls-trust/extensions/) — extension trust/egress patterns.

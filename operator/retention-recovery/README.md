@@ -1,0 +1,228 @@
+# Retention, deletion, and recovery
+
+## Purpose
+
+Exercise the `RetainAll` and guarded `DeleteAll` deletion policies on the quickstart platform. The [deletion](../deletion/) scenario covers the default `RetainData` policy and recovery onto retained data. This is lifecycle validation, not a backup procedure.
+
+**Tags:** #operator #deletion #retention #destructive
+
+> **Warning:** Part 2 permanently deletes the platform's databases, volumes, and credentials. Run this scenario only on a disposable installation. Never run it on an installation with data you need.
+
+## Grounded design
+
+The operator separates three things: Kubernetes garbage collection, retained data, and explicitly authorized destructive cleanup. `KamiwazaPlatform`, `Extension`, and `KamiwazaExtension` are independent roots. `ModelDeployment` is serving intent that Core writes. No deletion policy deletes any of them.
+
+| Policy       | Children                                  | PVCs and Secrets labeled with the platform UID |
+| ------------ | ----------------------------------------- | ---------------------------------------------- |
+| `RetainData` | Stateless children are deleted            | Kept                                           |
+| `RetainAll`  | Every child is orphaned and keeps running | Kept                                           |
+| `DeleteAll`  | Stateless children are deleted            | Deleted                                        |
+
+`DeleteAll` needs three independent controls:
+
+1. The operator release sets `adminPolicy.operations.deleteAllAllowed: true` and `rbac.destructiveCleanup.enabled: true`. The chart refuses the first without the second.
+2. The platform sets `spec.deletionPolicy: DeleteAll`.
+3. The platform sets `spec.destructiveConfirmation` to `delete:<platform UID>:<generation>`, in the same update that produces that generation.
+
+## Prerequisites
+
+- The [quickstart](../quickstart/) is installed: operator release `kamiwaza-platform-operator` in `kamiwaza-examples-system` and platform release `kamiwaza` in `kamiwaza-examples`. The platform reports `Ready=True`.
+- Your local quickstart values files `operator-values.local.yaml` and `platform-values.local.yaml`, and the quickstart variables `CHART_REPOSITORY` and `CHART_VERSION`.
+- This directory's `operator-values.yaml` overlay.
+
+```bash
+NS=kamiwaza-examples
+OPERATOR_NS=kamiwaza-examples-system
+QUICKSTART=../quickstart
+```
+
+## Part 1: `RetainAll`
+
+### 1. Select the policy
+
+```bash
+helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
+  --version "${CHART_VERSION}" --namespace "${NS}" \
+  --values "${QUICKSTART}/platform-values.local.yaml" \
+  --set spec.deletionPolicy=RetainAll
+timeout 300 sh -c 'until kubectl -n "$0" get kamiwazaplatform kamiwaza -o jsonpath="{.metadata.finalizers}" | grep -q "\"orphan\""; do sleep 5; done' "${NS}"
+OLD_UID="$(kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')"
+```
+
+The operator adds the Kubernetes `orphan` finalizer for `RetainAll`. The loop ends when the `orphan` finalizer is present. Do not continue if it times out.
+
+### 2. Capture the baseline
+
+```bash
+kubectl -n "${NS}" get deployments,statefulsets,services,pvc,secrets \
+  -l "platform.kamiwaza.ai/uid=${OLD_UID}" \
+  -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid \
+  > /tmp/retainall-before.txt
+```
+
+### 3. Uninstall with orphan propagation
+
+```bash
+helm -n "${NS}" uninstall kamiwaza --cascade orphan
+kubectl -n "${NS}" wait --for=delete kamiwazaplatform/kamiwaza --timeout=10m
+```
+
+Use `--cascade orphan`. The Helm default, `background`, sends an explicit background propagation policy. The API server then removes the `orphan` finalizer from the object, and the platform children are deleted as with `RetainData`.
+
+### 4. Verify orphaning
+
+```bash
+kubectl -n "${NS}" get deployments,statefulsets,services,pvc,secrets \
+  -l "platform.kamiwaza.ai/uid=${OLD_UID}" \
+  -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid \
+  > /tmp/retainall-after.txt
+diff /tmp/retainall-before.txt /tmp/retainall-after.txt
+kubectl -n "${NS}" get deployments,statefulsets \
+  -l "platform.kamiwaza.ai/uid=${OLD_UID}" \
+  -o custom-columns=NAME:.metadata.name,OWNERS:.metadata.ownerReferences
+kubectl -n "${NS}" get pods
+```
+
+Pass criteria: the diff is empty, every `OWNERS` value is `<none>`, and the platform pods still run. No controller reconciles them now.
+
+### 5. Recover
+
+A replacement platform refuses to take over an existing child that has no controller owner. It reports `exists without the expected controller owner`. Two recovery paths exist:
+
+- Transfer the orphaned objects with revision-bound adoption. The [adoption journey](../lifecycle-journeys/) shows the Preview and Explicit steps.
+- Discard the orphaned stateless objects and keep the data. This scenario uses this path.
+
+Delete every orphaned object that carries the old platform UID, except PVCs and Secrets:
+
+```bash
+RESOURCES="$(kubectl api-resources --namespaced --verbs=list,delete -o name \
+  | grep -v -x -e persistentvolumeclaims -e secrets -e events -e events.events.k8s.io \
+  | paste -sd, -)"
+kubectl -n "${NS}" get "${RESOURCES}" -l "platform.kamiwaza.ai/uid=${OLD_UID}" -o name
+kubectl -n "${NS}" delete "${RESOURCES}" -l "platform.kamiwaza.ai/uid=${OLD_UID}" --wait=true
+```
+
+Review the list from the first command before you run the delete. Then install the platform release again with the quickstart values:
+
+```bash
+helm upgrade --install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
+  --version "${CHART_VERSION}" --namespace "${NS}" \
+  --values "${QUICKSTART}/platform-values.local.yaml"
+helm -n "${NS}" test kamiwaza --timeout 35m
+NEW_UID="$(kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')"
+kubectl -n "${NS}" get pvc,secret -l "platform.kamiwaza.ai/uid=${NEW_UID}" \
+  -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid
+```
+
+Pass criteria: `helm test` passes, and the PVC and Secret UIDs equal the ones in `/tmp/retainall-before.txt`. The same `spec.clusterID` lets the operator relabel the retained PVCs and Secrets with the new platform UID.
+
+## Part 2: guarded `DeleteAll`
+
+### 6. Prove the policy denial
+
+With the quickstart operator values, administrator policy denies `DeleteAll`:
+
+```bash
+helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
+  --version "${CHART_VERSION}" --namespace "${NS}" \
+  --values "${QUICKSTART}/platform-values.local.yaml" \
+  --set spec.deletionPolicy=DeleteAll
+kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
+  -o jsonpath='{range .status.conditions[?(@.type=="Blocked")]}{.status}{"\t"}{.reason}{"\t"}{.observedGeneration}{"\n"}{end}'
+```
+
+Require `True	OperationNotAllowed` for the current generation. Do not delete the platform in this state.
+
+### 7. Approve destructive cleanup in the operator release
+
+```bash
+helm upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
+  --version "${CHART_VERSION}" --namespace "${OPERATOR_NS}" \
+  --values "${QUICKSTART}/operator-values.local.yaml" \
+  --values operator-values.yaml \
+  --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
+  --set-json 'image.pullSecrets=["kamiwaza-image-pull"]'
+kubectl -n "${OPERATOR_NS}" rollout status deployment/kamiwaza-platform-operator --timeout=5m
+kubectl -n "${NS}" get role kamiwaza-platform-operator-delete-data
+kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
+  -o jsonpath='{range .status.conditions[?(@.type=="Blocked")]}{.status}{"\t"}{.reason}{"\n"}{end}'
+```
+
+Repeat the exact install flags of your quickstart operator release. Require reason `DestructiveConfirmationRequired`: policy now permits `DeleteAll`, but no confirmation exists.
+
+### 8. Confirm in one isolated update
+
+The token binds the live UID and the generation that the next spec update produces. One `helm upgrade` sends one update, so the generation advances by one.
+
+```bash
+UID_NOW="$(kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')"
+GENERATION="$(kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.generation}')"
+CONFIRMATION="delete:${UID_NOW}:$((GENERATION + 1))"
+helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
+  --version "${CHART_VERSION}" --namespace "${NS}" \
+  --values "${QUICKSTART}/platform-values.local.yaml" \
+  --set spec.deletionPolicy=DeleteAll \
+  --set-string spec.destructiveConfirmation="${CONFIRMATION}"
+kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
+  -o jsonpath='{.metadata.uid}{"\t"}{.metadata.generation}{"\t"}{.spec.destructiveConfirmation}{"\t"}{.metadata.finalizers}{"\n"}'
+kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
+  -o jsonpath='{range .status.conditions[?(@.type=="Blocked")]}{.status}{"\t"}{.reason}{"\n"}{end}'
+```
+
+Require all of these before you continue:
+
+- The UID equals `UID_NOW`.
+- The generation equals `GENERATION + 1`.
+- The confirmation equals `CONFIRMATION`.
+- The finalizers include `platform.kamiwaza.ai/delete-retained-data`.
+- `Blocked` is not `True`.
+
+If the generation is different, a second update happened. Compute a new token and repeat this step. Never put the token in a checked-in file.
+
+### 9. Capture inventory and delete
+
+```bash
+kubectl -n "${NS}" get pvc,secret -l "platform.kamiwaza.ai/uid=${UID_NOW}" \
+  -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid
+kubectl -n "${NS}" get kamiwazaextensions.extensions.kamiwaza.io,extensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io \
+  -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid \
+  > /tmp/deleteall-roots-before.txt
+helm -n "${NS}" uninstall kamiwaza
+kubectl -n "${NS}" wait --for=delete kamiwazaplatform/kamiwaza --timeout=15m
+```
+
+Never remove a finalizer by hand. If deletion stops, read the `Blocked` condition and fix the named cause.
+
+### 10. Verify
+
+```bash
+kubectl -n "${NS}" get pvc,secret -l "platform.kamiwaza.ai/uid=${UID_NOW}" -o name
+kubectl -n "${NS}" get kamiwazaextensions.extensions.kamiwaza.io,extensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io \
+  -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid \
+  | diff /tmp/deleteall-roots-before.txt -
+kubectl -n "${NS}" get secret kamiwaza-license kamiwaza-image-pull -o name
+```
+
+Pass criteria:
+
+- No PVC or Secret carries the deleted platform UID.
+- Independent roots are unchanged.
+- The administrator Secrets that the operator did not create, such as the license and pull Secrets, still exist.
+
+## Cleanup
+
+Restore the operator release with the quickstart values only. This turns `DeleteAll` approval off again:
+
+```bash
+helm upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
+  --version "${CHART_VERSION}" --namespace "${OPERATOR_NS}" \
+  --values "${QUICKSTART}/operator-values.local.yaml" \
+  --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
+  --set-json 'image.pullSecrets=["kamiwaza-image-pull"]'
+```
+
+Install the platform release again from the quickstart to get a fresh, empty platform.
+
+## Limits
+
+The operator performs no backup, snapshot, point-in-time restore, or data export. Recovery works only because retained volumes and create-once credentials stay compatible with the same `spec.clusterID`. Use storage-native and application-native backup systems for disaster recovery.

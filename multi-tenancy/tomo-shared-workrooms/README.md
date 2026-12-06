@@ -8,16 +8,17 @@ The current catalog identifier is `kaizen`; the displayed product name may be To
 
 ## Architecture
 
-- One `KamiwazaPlatform` provides authentication, ReBAC, the model catalog, and model serving.
+- One `KamiwazaPlatform` provides authentication, ReBAC, and shared platform capabilities.
+- Core-created `ModelDeployment` resources publish serving inventory. The operator reconciles them.
 - One catalog-deployed Tomo application serves all authorized users.
-- Tenant identity comes from the authenticated `tenant_id` and `tenant` claims.
+- Tenant identity comes from authenticated `tenant_id` and `tenant` claims.
 - Workroom membership controls shared Tomo resources inside a tenant.
-- Kubernetes contains the real generated `KamiwazaExtension` and subordinate `ModelDeployment` resources; users do not hand-author either object for this workflow.
+- Kubernetes contains the Core-created extension and `ModelDeployment` resources. Users do not manage generated children directly.
 
 ## Prerequisites
 
-1. A Full, auth-enabled platform with ReBAC enabled and community fallback disabled. The [operator quickstart](../../operator/quickstart/) provides this posture.
-2. At least one Ready `ModelDeployment` created through the authorized application model workflow. The operator quickstart does not publish a model; select a release-approved model before this scenario.
+1. A Ready platform with ReBAC enabled and community fallback disabled. Start with the [operator quickstart](../../operator/quickstart/), then apply the selected [authentication profile](../../security/authentication/).
+2. At least one Ready model that an administrator deployed through the Kamiwaza UI or Core API. Core lists only the models it deployed. A `ModelDeployment` that you apply with `kubectl` is not in Core inventory, so Tomo cannot use it. The quickstart declares no model.
 3. Tomo present in the application catalog for the selected release.
 4. Three test identities:
    - Tenant A owner
@@ -29,17 +30,17 @@ Register both tenant IDs and configure claim mapping with the [ReBAC tenant regi
 
 ## 1. Verify the main platform and shared model
 
-The commands use the dedicated example namespace:
+The commands use the platform namespace `kamiwaza`:
 
 ```bash
-kubectl -n kamiwaza-examples wait \
+kubectl -n kamiwaza wait \
   --for=condition=Ready kamiwazaplatform/kamiwaza \
   --timeout=45m
-kubectl -n kamiwaza-examples get modeldeployments.serving.kamiwaza.ai \
-  -o custom-columns=NAME:.metadata.name,DEPLOYMENT_ID:.spec.deploymentId,MODEL:.spec.modelId,ENGINE:.spec.engineName,PHASE:.status.phase,READY:.status.readyReplicas
+kubectl -n kamiwaza get modeldeployments.serving.kamiwaza.io \
+  -o custom-columns='NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,ID:.spec.deploymentId'
 ```
 
-Require at least one Ready model. `ModelDeployment` is inspection-only for tenant users; the authorized application control plane owns desired model intent.
+Require at least one Ready model. `ModelDeployment` is inspection-only for tenant users. Desired model intent stays with the platform administrator.
 
 ## 2. Verify tenant claims before deploying Tomo
 
@@ -69,14 +70,14 @@ Do not replace this step with a hand-written demonstration extension. The platfo
 Find the generated resource without assuming its generated name or installation namespace:
 
 ```bash
-kubectl get kamiwazaextensions.extensions.kamiwaza.ai -A \
-  -l extensions.kamiwaza.ai/name=kaizen
+kubectl get kamiwazaextensions.extensions.kamiwaza.io -A \
+  -l extensions.kamiwaza.io/name=kaizen
 
-TOMO_NAMESPACE="$(kubectl get kamiwazaextensions.extensions.kamiwaza.ai -A \
-  -l extensions.kamiwaza.ai/name=kaizen \
+TOMO_NAMESPACE="$(kubectl get kamiwazaextensions.extensions.kamiwaza.io -A \
+  -l extensions.kamiwaza.io/name=kaizen \
   -o jsonpath='{.items[0].metadata.namespace}')"
-TOMO_EXTENSION="$(kubectl get kamiwazaextensions.extensions.kamiwaza.ai -A \
-  -l extensions.kamiwaza.ai/name=kaizen \
+TOMO_EXTENSION="$(kubectl get kamiwazaextensions.extensions.kamiwaza.io -A \
+  -l extensions.kamiwaza.io/name=kaizen \
   -o jsonpath='{.items[0].metadata.name}')"
 test -n "${TOMO_NAMESPACE}"
 test -n "${TOMO_EXTENSION}"
@@ -143,13 +144,13 @@ As the Tenant B user, verify that the workroom and all four resources remain una
 ```bash
 kubectl -n "${TOMO_NAMESPACE}" get kamiwazaextension "${TOMO_EXTENSION}" \
   -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\n"}{end}'
-kubectl -n kamiwaza-examples get kamiwazaplatform kamiwaza \
-  -o custom-columns=PHASE:.status.phase,CURRENT:.status.currentVersion,OBSERVED:.status.observedGeneration
-kubectl -n kamiwaza-examples get modeldeployments.serving.kamiwaza.ai
+kubectl -n kamiwaza get kamiwazaplatform kamiwaza \
+  -o custom-columns='READY:.status.conditions[?(@.type=="Ready")].status,CURRENT:.status.currentVersion,OBSERVED:.status.observedGeneration'
+kubectl -n kamiwaza get modeldeployments.serving.kamiwaza.io
 ```
 
 The evidence must show one healthy main platform, the real Tomo extension Running, shared models Ready, same-tenant collaboration working, and cross-tenant direct access denied.
 
 ## Cleanup
 
-Delete test workrooms, agents, conversations, and files through Tomo first. Remove the Tomo catalog deployment through App Garden only when no other user depends on it. Let the extension finalizer complete; do not delete generated Deployments, PVCs, or the `KamiwazaExtension` directly as a shortcut.
+Delete test workrooms, agents, conversations, and files through Tomo first. Remove the Tomo catalog deployment through App Garden only when no other user depends on it. Let the extension finalizer complete; do not delete generated Deployments, PVCs, or the `Extension` directly as a shortcut.

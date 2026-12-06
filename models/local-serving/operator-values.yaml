@@ -1,0 +1,38 @@
+# Additions for the local-serving scenario. Merge into the installed operator
+# release with `helm upgrade --reuse-values -f operator-values.yaml`.
+# Served-model Pods in the platform namespace have no direct external egress.
+# This fragment approves one enforcing proxy for model artifact downloads.
+adminPolicy:
+  revision: local-serving-r1
+  transport:
+    # A declared transport section must name its issuance mode.
+    issuance:
+      mode: PlatformIssued
+    trust:
+      additionalAuthorities:
+        - name: model-egress-proxy-ca
+          configMapRef:
+            name: model-egress-proxy-ca
+            key: ca.crt
+    egress:
+      destinations:
+        - name: huggingface-artifacts
+          kind: ModelArtifactRegistry
+          hosts:
+            - huggingface.co
+            - cas-bridge.xethub.hf.co
+            - us.aws.cdn.hf.co
+          ports: [443]
+          transport: TLS
+          authentication:
+            type: None
+          enforcementMode: EnforcingProxy
+          proxyRef: model-egress-proxy
+      proxies:
+        - name: model-egress-proxy
+          url: https://model-egress-proxy.egress-proxy.svc.cluster.local:3128
+          authorityName: model-egress-proxy-ca
+          enforcesDestinationPolicy: true
+          evidenceRef:
+            name: model-egress-proxy-evidence
+            key: conformance.json

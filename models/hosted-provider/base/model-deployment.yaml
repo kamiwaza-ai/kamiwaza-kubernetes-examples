@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kw-hosted-models
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: serving.kamiwaza.io/v1alpha1
+kind: ModelDeployment
+metadata:
+  name: hosted-model
+  namespace: kw-hosted-models
+spec:
+  # A UUID, immutable. Each provider lane keeps the same identity.
+  deploymentId: 9b2e6c1d-4f3a-4e8b-8c7d-1a2b3c4d5e6f
+  modelId: openai/gpt-4o-mini
+  state: running
+  external:
+    provider: openrouter
+    credentialSecretRef:
+      name: model-provider-openrouter
+      key: credential

@@ -1,6 +1,5 @@
 .DS_Store
 tmp/
-**/cac/out/
 
 # Python bytecode
 __pycache__/

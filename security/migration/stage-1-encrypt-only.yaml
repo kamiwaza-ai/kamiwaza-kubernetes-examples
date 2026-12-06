@@ -1,27 +1,81 @@
-# Stage 1 of the migration: the smallest transport policy that is a complete,
-# working, encrypted installation.
+# Stage 1 of the migration: the smallest transport policy the operator can
+# raise on a running installation.
 #
-# This is the whole document. Every plane it does not mention takes its
-# published default: platform-issued authorities with key rotation on renewal,
-# the trust distribution published under the platform bundle name into the
-# namespaces installation already grants, minimum TLS 1.2 with host-name
-# verification required, a platform-issued listener certificate with redirect
-# and backend TLS emitted where the implementation advertises support, every
-# internal hop `PlatformTLS`, and egress closed because no destination class is
-# declared.
+# This is a Helm values file for the operator release (release 2). Apply it on
+# top of your existing operator values; see the README for the command.
 #
-# Two things this stage does not do, both deliberate:
+# Every plane it does not mention takes its published default: platform-issued
+# authorities, the trust distribution published under the platform bundle name
+# into the platform namespace, minimum TLS 1.2 with host-name verification
+# required, backend TLS emitted where the Gateway implementation advertises
+# support, every other internal hop `PlatformTLS`, and egress closed because no
+# destination class is declared.
 #
-#   * It declares no edge client certificate, so no Gateway API floor applies
-#     and nothing is refused on a v1.4 bundle.
-#   * It declares no destination class, so no external egress is permitted.
-#     Closed is the safe direction to start from; stage 2 opens exactly what
-#     the installation needs.
+# "Smallest" is not one field. The operator raises a platform identity for
+# every Core workload that it terminates, and it refuses (HopUnprotected) a
+# workload when no hop that workload carries names an accepted peer identity.
+# The hops below are the minimum that gives each Core workload one:
 #
-# Apply it by merging this section into the AdminCapabilityPolicy document the
-# operator chart mounts and bumping `adminPolicy.revision`. Until this section
-# exists, the installation reports no hop plane and no transport floor at all,
-# which is exactly what an unmigrated installation should report.
-transport:
-  issuance:
-    mode: PlatformIssued
+#   core-api, core-tasks, core-raycluster-head  CoreToDistributedCompute
+#   core-retrieval-streamer                     CoreToRetrievalStreamer
+#   core-raycluster-worker                      DistributedComputeInternal
+#
+# The Ray workers talk to each other on many ports that no single listener can
+# terminate. The operator accepts only `MeshDelegated` with
+# `evidenceSource: AdminAttested` for that hop while a worker is rendered, so
+# this stage needs a service mesh (or another administrator-owned control)
+# that protects pod-to-pod traffic in the platform namespace. The platform
+# reports the hop as attested, not observed (HopAttestedOnly).
+#
+# SPIFFE IDs use the platform domain as the trust domain, because no
+# `issuance.platformIssued.workloadIdentity.trustDomain` is declared. Replace
+# `kamiwaza-examples.example.com` and `kamiwaza-examples` with your platform
+# domain and namespace.
+rbac:
+  # The chart refuses adminPolicy.transport without the transport manager RBAC.
+  transportManager:
+    enabled: true
+adminPolicy:
+  transport:
+    issuance:
+      mode: PlatformIssued
+
+    internal:
+      defaultTransport: PlatformTLS
+      hops:
+        # PostgreSQL authenticates the client with SCRAM. The operator refuses
+        # a client-certificate type on the two hops that share core-postgres,
+        # and it requires the same transport on both.
+        - name: CoreToApplicationDatabase
+          transport: PlatformTLS
+          authentication:
+            type: None
+        - name: InitializationJobToDatastore
+          transport: PlatformTLS
+          authentication:
+            type: None
+        - name: CoreToDistributedCompute
+          transport: PlatformTLS
+          authentication:
+            type: WorkloadIdentityX509
+            maxConnectionAge: 30m
+            workloadIdentityX509:
+              trustDomain: kamiwaza-examples.example.com
+              acceptedIdentities:
+                - spiffe://kamiwaza-examples.example.com/ns/kamiwaza-examples/sa/core-api
+                - spiffe://kamiwaza-examples.example.com/ns/kamiwaza-examples/sa/core-ray
+                - spiffe://kamiwaza-examples.example.com/ns/kamiwaza-examples/sa/core-scheduler
+        - name: CoreToRetrievalStreamer
+          transport: PlatformTLS
+          authentication:
+            type: WorkloadIdentityX509
+            maxConnectionAge: 30m
+            workloadIdentityX509:
+              trustDomain: kamiwaza-examples.example.com
+              acceptedIdentities:
+                - spiffe://kamiwaza-examples.example.com/ns/kamiwaza-examples/sa/core-api
+        - name: DistributedComputeInternal
+          transport: MeshDelegated
+          evidenceSource: AdminAttested
+          authentication:
+            type: None

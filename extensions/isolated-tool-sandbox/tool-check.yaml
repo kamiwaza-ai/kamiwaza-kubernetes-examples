@@ -1,0 +1,146 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: tool-check
+  namespace: kw-tool-sandbox
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: tool-check
+  namespace: kw-tool-sandbox
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: tool-check
+  namespace: kw-tool-sandbox
+subjects:
+  - kind: ServiceAccount
+    name: tool-check
+    namespace: kw-tool-sandbox
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: tool-check
+---
+# The operator admits only the extension's own Pods to its components. This
+# additive policy admits the check Job to the tool endpoint.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tool-check-to-controller
+  namespace: kw-tool-sandbox
+spec:
+  podSelector:
+    matchLabels:
+      kamiwaza.ai/extension: isolated-tool
+      kamiwaza.ai/component: sandbox-controller
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: tool-check
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: tool-check
+  namespace: kw-tool-sandbox
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 300
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: tool-check
+    spec:
+      serviceAccountName: tool-check
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: check
+          image: docker.io/library/python@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1
+          command:
+            - python
+            - -c
+          args:
+            - |
+              import json, os, ssl, time, urllib.error, urllib.request
+
+              request = urllib.request.Request(
+                  "http://isolated-tool-sandbox-controller-4a0cc9d313:8080/invoke",
+                  data=json.dumps({"marker": "sandbox-contract"}).encode(),
+                  headers={"Content-Type": "application/json"},
+              )
+              result = json.load(urllib.request.urlopen(request, timeout=120))
+              assert result["distinct"] and result["markerEchoed"], result
+              sandbox = result["sandbox"]
+              root = "https://{}:{}".format(
+                  os.environ["KUBERNETES_SERVICE_HOST"], os.environ["KUBERNETES_SERVICE_PORT"]
+              )
+              token = open("/var/run/secrets/kubernetes.io/serviceaccount/token").read()
+              context = ssl.create_default_context(
+                  cafile="/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+              )
+              path = "/api/v1/namespaces/kw-tool-sandbox/pods/" + sandbox
+
+
+              def get():
+                  item = urllib.request.Request(root + path, headers={"Authorization": "Bearer " + token})
+                  return json.load(urllib.request.urlopen(item, context=context, timeout=10))
+
+
+              pod = get()
+              labels = pod["metadata"]["labels"]
+              spec = pod["spec"]
+              container = spec["containers"][0]
+              assert labels.get("kamiwaza.io/sandbox") == "true"
+              assert labels.get("kamiwaza.io/parent-extension") == "isolated-tool"
+              assert spec["serviceAccountName"] == "sandbox-runner"
+              assert spec.get("automountServiceAccountToken") is False
+              assert 0 < spec.get("activeDeadlineSeconds", 0) <= 120
+              assert not any(spec.get(key, False) for key in ("hostNetwork", "hostPID", "hostIPC"))
+              assert container.get("securityContext", {}).get("privileged", False) is False
+              for _ in range(60):
+                  try:
+                      get()
+                  except urllib.error.HTTPError as error:
+                      if error.code == 404:
+                          break
+                      raise
+                  time.sleep(2)
+              else:
+                  raise AssertionError("sandbox worker exceeded its 120-second lifetime")
+              print("sandbox request, isolation metadata, and teardown verified")
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true

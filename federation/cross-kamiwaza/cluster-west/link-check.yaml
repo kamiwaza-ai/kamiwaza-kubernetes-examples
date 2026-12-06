@@ -1,0 +1,131 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: federation-check
+  namespace: kamiwaza
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: federation-check
+  namespace: kamiwaza
+rules:
+  - apiGroups:
+      - federation.kamiwaza.ai
+    resources:
+      - federationlinks
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: federation-check
+  namespace: kamiwaza
+subjects:
+  - kind: ServiceAccount
+    name: federation-check
+    namespace: kamiwaza
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: federation-check
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: federation-check
+  namespace: kamiwaza
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 300
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      serviceAccountName: federation-check
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: check
+          image: docker.io/library/python@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1
+          command:
+            - python
+            - -c
+          args:
+            - |
+              import json
+              import os
+              import ssl
+              import time
+              import urllib.request
+
+              namespace = "kamiwaza"
+              remote = "east"
+              host = os.environ["KUBERNETES_SERVICE_HOST"]
+              port = os.environ["KUBERNETES_SERVICE_PORT_HTTPS"]
+              root = f"https://{host}:{port}"
+              service_token = open(
+                  "/var/run/secrets/kubernetes.io/serviceaccount/token"
+              ).read()
+              context = ssl.create_default_context(
+                  cafile="/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+              )
+
+              def kube(path):
+                  request = urllib.request.Request(
+                      root + path,
+                      headers={"Authorization": "Bearer " + service_token},
+                  )
+                  return json.load(
+                      urllib.request.urlopen(request, context=context, timeout=10)
+                  )
+
+              path = (
+                  "/apis/federation.kamiwaza.ai/v1alpha1/namespaces/"
+                  + namespace
+                  + "/federationlinks/"
+                  + remote
+              )
+              for _ in range(60):
+                  link = kube(path)
+                  conditions = {
+                      item["type"]: item
+                      for item in link.get("status", {}).get("conditions", [])
+                  }
+                  if conditions.get("Ready", {}).get("status") == "True":
+                      break
+                  time.sleep(5)
+              else:
+                  raise AssertionError("federation link did not become Ready")
+
+              status = link["status"]
+              assert status["observedGeneration"] == link["metadata"]["generation"]
+              assert status["remoteClusterID"] == remote
+              for condition_type in (
+                  "TrustBundleReady",
+                  "RemoteIdentityVerified",
+                  "TransportReady",
+                  "Ready",
+              ):
+                  assert conditions[condition_type]["status"] == "True"
+
+              print("federation link trust and remote identity verified")
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true

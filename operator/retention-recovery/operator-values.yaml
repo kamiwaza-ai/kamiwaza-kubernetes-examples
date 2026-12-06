@@ -1,0 +1,21 @@
+# Overlay for release 2, the kamiwaza-platform-operator chart.
+#
+# Use it only for the DeleteAll step, on a disposable installation. Pass it
+# after the quickstart values:
+#   --values ../quickstart/operator-values.local.yaml --values operator-values.yaml
+# Helm merges maps key by key, so this file names only what it changes.
+rbac:
+  # The scope-matched RBAC overlay that lets the manager delete retained
+  # Secrets and PVCs. The chart refuses deleteAllAllowed without it.
+  destructiveCleanup:
+    enabled: true
+
+adminPolicy:
+  revision: examples-retention-r1
+  operations:
+    # Helm replaces lists and does not merge them, so this block restates
+    # every operations key from the quickstart values.
+    adoptionAllowed: false
+    deleteAllAllowed: true
+    genericSecretRotationAllowed: false
+    approvedForwardOnlyUpgradeTargets: []

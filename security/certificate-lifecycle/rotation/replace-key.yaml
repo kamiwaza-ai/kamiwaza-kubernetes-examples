@@ -1,0 +1,11 @@
+# Server-side apply this file with the field manager platform-operator-user.
+# Helm owns the rest of the object; this manager owns only the two
+# annotations, so the apply does not conflict with the platform release.
+apiVersion: platform.kamiwaza.ai/v1alpha1
+kind: KamiwazaPlatform
+metadata:
+  name: kamiwaza
+  namespace: kw-cert-platform
+  annotations:
+    transport.kamiwaza.ai/rotate-authority: Server
+    transport.kamiwaza.ai/rotate-operation: ReplaceKey

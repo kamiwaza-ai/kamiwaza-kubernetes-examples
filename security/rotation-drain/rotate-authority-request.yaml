@@ -1,6 +1,6 @@
 # Request one manual authority rotation, as a merge patch on the platform.
 #
-#   kubectl -n kamiwaza-examples patch kamiwazaplatform kamiwaza \
+#   kubectl -n kamiwaza-examples patch kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
 #     --type merge --patch-file security/rotation-drain/rotate-authority-request.yaml
 #
 # `rotate-authority` selects the role: `Server` or `Client`. They are separate

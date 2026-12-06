@@ -1,7 +1,10 @@
 # Networking scenarios index
 
-Network access patterns and ingress configuration for Kamiwaza.
+Network access and outbound control for a Kamiwaza platform that the Kamiwaza
+Platform Operator manages.
 
-| Scenario | Path | Focus |
-| --- | --- | --- |
-| External access | [external-access](external-access) | Port-forward, NodePort, LoadBalancer, and Gateway API routing patterns |
+| Scenario                    | Path                                                       | Focus                                                         |
+| --------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------- |
+| Gateway API external access | [gateway-api-external-access](gateway-api-external-access) | Administrator-owned Gateway, operator HTTPRoutes, backend TLS |
+| Controlled outbound access  | [controlled-outbound-access](controlled-outbound-access)   | Extension destination class through an enforcing proxy        |
+| Service access patterns     | [external-access](external-access)                         | Port-forward to operator Services for diagnosis               |

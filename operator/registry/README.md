@@ -8,11 +8,11 @@ This registry is external substrate. It has no `KamiwazaPlatform` owner referenc
 
 ## Prerequisites
 
-- The `kamiwaza-examples` namespace exists.
+- The [quickstart](../quickstart/) installation, with its namespace and the
+  `kamiwaza-image-pull` Secret.
 - A dynamic RWO StorageClass and at least `100Gi` of capacity.
 - Access to the release-pinned registry image.
 - `htpasswd` for the lab credential procedure below.
-- `skopeo` and one approved, locally available probe image.
 
 Copy the manifest and replace `example-rwo` with the approved StorageClass:
 
@@ -37,7 +37,7 @@ echo
 printf '%s' "${REGISTRY_USERNAME}" >"${CREDENTIAL_DIR}/username"
 printf '%s' "${REGISTRY_PASSWORD}" >"${CREDENTIAL_DIR}/password"
 printf '%s\n' "${REGISTRY_PASSWORD}" | \
-  htpasswd -cBi "${CREDENTIAL_DIR}/htpasswd" "${REGISTRY_USERNAME}"
+  htpasswd -cBin "${CREDENTIAL_DIR}/htpasswd" "${REGISTRY_USERNAME}"
 
 kubectl -n kamiwaza-examples create secret generic registry-htpasswd \
   --from-file=htpasswd="${CREDENTIAL_DIR}/htpasswd" \
@@ -75,59 +75,23 @@ kubectl -n kamiwaza-examples get pvc registry-data
 kubectl -n kamiwaza-examples port-forward service/registry 5000:5000
 ```
 
-From another terminal, the unauthenticated probe must return HTTP `401`:
+From another terminal, the unauthenticated probe should return HTTP `401`:
 
 ```bash
 curl --silent --output /dev/null --write-out '%{http_code}\n' \
   http://127.0.0.1:5000/v2/
 ```
 
-That response proves transport reachability but not credentials. Set
-`REGISTRY_PROBE_SOURCE` to an approved image already present in the local
-container runtime. Then push and pull it with a temporary auth file:
+That response proves transport reachability but not credentials. Perform an authenticated push/pull with the approved client before using the registry for model artifacts.
 
-```bash
-export REGISTRY_PROBE_SOURCE="docker-daemon:registry.example.com/approved/probe:release-test"
-REGISTRY_VERIFY_DIR="$(mktemp -d)"
-chmod 0700 "${REGISTRY_VERIFY_DIR}"
-trap 'rm -rf "${REGISTRY_VERIFY_DIR}"; unset REGISTRY_USERNAME' EXIT
-REGISTRY_AUTH_FILE="${REGISTRY_VERIFY_DIR}/auth.json"
-REGISTRY_USERNAME="$(kubectl -n kamiwaza-examples get secret \
-  kamiwaza-registry-credentials -o jsonpath='{.data.username}' | base64 --decode)"
-kubectl -n kamiwaza-examples get secret kamiwaza-registry-credentials \
-  -o jsonpath='{.data.password}' | base64 --decode | \
-  skopeo login --tls-verify=false \
-    --authfile "${REGISTRY_AUTH_FILE}" \
-    --username "${REGISTRY_USERNAME}" \
-    --password-stdin 127.0.0.1:5000
+## Connect the admin policy
 
-skopeo copy --dest-tls-verify=false \
-  --authfile "${REGISTRY_AUTH_FILE}" \
-  "${REGISTRY_PROBE_SOURCE}" \
-  docker://127.0.0.1:5000/examples/registry-probe:verification
-skopeo copy --src-tls-verify=false \
-  --authfile "${REGISTRY_AUTH_FILE}" \
-  docker://127.0.0.1:5000/examples/registry-probe:verification \
-  "oci:${REGISTRY_VERIFY_DIR}/pulled:verification"
-PUSHED_LAYERS="$(skopeo inspect --tls-verify=false \
-  --authfile "${REGISTRY_AUTH_FILE}" \
-  --format '{{json .Layers}}' \
-  docker://127.0.0.1:5000/examples/registry-probe:verification)"
-PULLED_LAYERS="$(skopeo inspect --format '{{json .Layers}}' \
-  "oci:${REGISTRY_VERIFY_DIR}/pulled:verification")"
-test "${PUSHED_LAYERS}" = "${PULLED_LAYERS}"
-
-rm -rf "${REGISTRY_VERIFY_DIR}"
-unset REGISTRY_USERNAME
-trap - EXIT
-```
-
-## Connect immutable policy
-
-The default operator values expect:
+The chart default selects no model artifact store. The overlay
+[operator-values.yaml](operator-values.yaml) selects this registry:
 
 ```yaml
 adminPolicy:
+  revision: examples-registry-r1
   modelRegistry:
     type: OCIRegistry
     endpoint: registry.kamiwaza-examples.svc.cluster.local:5000
@@ -136,11 +100,46 @@ adminPolicy:
     passwordKey: password
 ```
 
-Keep this endpoint and Secret local to the target namespace. Do not embed credentials in the endpoint, chart values, custom resource, or repository.
+The admin policy is immutable. A changed policy needs a new `revision`.
+Upgrade the shared operator release with the quickstart values and this
+overlay, in that order:
+
+```bash
+helm upgrade kamiwaza-platform-operator \
+  "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
+  --version "${CHART_VERSION}" \
+  --namespace kamiwaza-examples-system \
+  --values ../quickstart/operator-values.local.yaml \
+  --values operator-values.yaml \
+  --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
+  --set-json 'image.pullSecrets=["kamiwaza-image-pull"]' \
+  --rollback-on-failure \
+  --timeout=10m
+```
+
+The operator gives Core the endpoint and the credential Secret. Core waits
+until `kamiwaza-registry-credentials` exists. Keep the endpoint and the Secret
+local to the platform namespace. Do not embed credentials in the endpoint,
+chart values, custom resource, or repository.
+
+The `modelArtifacts` platform component reports the store. The operator
+continuity probe needs a reviewed artifact, which the chart does not select, so
+the component reports `DisabledByPlan` with reason `ModelArtifactReviewUnset`.
+That is the expected result for this lab:
+
+```bash
+kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+  -o jsonpath='{range .status.components[?(@.name=="modelArtifacts")]}{.state}{"\t"}{.reason}{"\n"}{end}'
+kubectl -n kamiwaza-examples get configmap core-config \
+  -o jsonpath='{.data.KAMIWAZA_MODEL_REGISTRY}{"\n"}'
+```
 
 ## Cleanup
 
-Remove the Deployment, Service, ConfigMap, and ServiceAccount only when no platform uses the registry. PVC and Secret deletion are separate administrator decisions:
+First upgrade the operator release without this overlay and with a new
+`adminPolicy.revision`, so that no platform uses the registry. Then remove the
+Deployment, Service, ConfigMap, and ServiceAccount. PVC and Secret deletion are
+separate administrator decisions:
 
 ```bash
 kubectl -n kamiwaza-examples delete --ignore-not-found \

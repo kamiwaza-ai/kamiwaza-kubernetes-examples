@@ -22,40 +22,48 @@
 # dangerous direction -- the Gateway keeps validating client certificates
 # against whatever is in the ConfigMap, which may now be the public root set.
 #
-# Nothing here is applyable and nothing here is a Kubernetes object.
-transport:
-  issuance:
-    mode: PlatformIssued
+# This is a Helm values file for the operator release. The chart renders it;
+# the manager refuses it when it loads the policy.
+rbac:
+  # The chart refuses adminPolicy.transport without the transport manager RBAC.
+  transportManager:
+    enabled: true
+adminPolicy:
+  dependencies:
+    gatewayAPI:
+      versionConstraint: ">=1.5.0 <2.0.0"
+      attestedFeatures:
+        - BackendTLSPolicy
+        - HTTPRouteSchemeRedirect
+  transport:
+    issuance:
+      mode: PlatformIssued
 
-  trust:
-    bundleConfigMapName: kamiwaza-trust-bundle
-    publicRoots: Include
-    targetNamespaces:
-      - kamiwaza-examples
+    trust:
+      bundleConfigMapName: kamiwaza-trust-bundle
+      publicRoots: Include
+      targetNamespaces:
+        - kamiwaza-examples
 
-  floor:
-    minimumTLSVersion: TLS1.2
-    hostnameVerification: Required
+    floor:
+      minimumTLSVersion: TLS1.2
+      hostnameVerification: Required
 
-  edge:
-    listenerCertificate: PlatformIssued
-    listenerCertificateSecretName: kamiwaza-gateway-tls
-    clientCertificate:
-      mode: RequireValid
-      # The defect: this is the trust bundle's name.
-      authorityConfigMapName: kamiwaza-trust-bundle
-      forwardingMode: ExternalEdgeHeader
-      externalEvidenceRef:
-        name: edge-conformance
-        key: result.json
+    edge:
+      listenerCertificate: PlatformIssued
+      listenerCertificateSecretName: kamiwaza-gateway-tls
+      clientCertificate:
+        mode: RequireValid
+        # The defect: this is the trust bundle's name.
+        authorityConfigMapName: kamiwaza-trust-bundle
 
-  internal:
-    defaultTransport: PlatformTLS
-    workloadIngressFloor: true
+    internal:
+      defaultTransport: PlatformTLS
+      workloadIngressFloor: true
 
-  egress:
-    deniedNetworks:
-      - Loopback
-      - LinkLocal
-      - CloudMetadata
-      - PrivateRanges
+    egress:
+      deniedNetworks:
+        - Loopback
+        - LinkLocal
+        - CloudMetadata
+        - PrivateRanges

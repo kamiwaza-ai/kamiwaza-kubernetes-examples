@@ -1,0 +1,138 @@
+# Operator values for the AdministratorSupplied variant. This file replaces the operator
+# values of the shared manager release (release 2 of the quickstart). It is
+# not a fragment: apply it to a dedicated test installation, because it
+# moves the manager's watch scope to kw-cert-supplied.
+#
+# adminPolicy.trust governs the component certificates (etcd, the Core
+# client, the session store) and stays on cert-manager in every variant.
+# adminPolicy.transport.issuance is the transport authority this variant
+# tests.
+manager:
+  adoptWithheldKinds: true
+  watchNamespaces:
+    - kw-cert-supplied
+  watchAnyNamespace: false
+
+rbac:
+  # The chart refuses adminPolicy.transport without the transport manager RBAC.
+  transportManager:
+    enabled: true
+
+adminPolicy:
+  revision: kw-cert-supplied-r1
+  allowedTargetNamespaces:
+    - kw-cert-supplied
+  storage:
+    allowedClassNames:
+      - example-rwo
+    allowedSharedClassNames: []
+  routing:
+    gateway:
+      name: kamiwaza-gateway
+      namespace: ""
+      sectionName: https
+  trust:
+    managementPolicy: CertManager
+    issuer:
+      group: cert-manager.io
+      kind: ClusterIssuer
+      name: example-ca
+  domains:
+    allocationMode: ExplicitAllowlist
+    allowedDomains:
+      - cert-supplied.example.invalid
+    allowedSuffixes: []
+  images:
+    requireDigests: true
+    allowedRepositoryPrefixes:
+      - ghcr.io/kamiwaza-internal/
+      - cgr.dev/kamiwaza/
+    pullSecretNames:
+      - kamiwaza-image-pull
+  license:
+    secretName: kamiwaza-license
+    fileKey: license.lic
+  extensions:
+    platformNamespace: kw-cert-supplied
+    runtimeNamespace: kw-cert-supplied
+    allowedNamespaces:
+      - kw-cert-supplied
+  operations:
+    adoptionAllowed: false
+    deleteAllAllowed: false
+    genericSecretRotationAllowed: false
+    approvedForwardOnlyUpgradeTargets: []
+  transport:
+    issuance:
+      # An external PKI issues everything. The operator validates and
+      # publishes, and renews nothing. The authority Secrets live in the
+      # operator namespace; the identity Secrets live in the platform
+      # namespace.
+      mode: AdministratorSupplied
+      administratorSupplied:
+        serverAuthorityRef:
+          name: supplied-server-authority
+          key: ca.crt
+        clientAuthorityRef:
+          name: supplied-client-authority
+          key: ca.crt
+        identitySecretPrefix: supplied-identity
+        expiryWarningBefore: 720h
+
+    trust:
+      bundleConfigMapName: kamiwaza-trust-bundle
+      publicRoots: Include
+      maximumBundleBytes: 900000
+      targetNamespaces:
+        - kw-cert-supplied
+
+    floor:
+      minimumTLSVersion: TLS1.2
+      hostnameVerification: Required
+
+    internal:
+      defaultTransport: PlatformTLS
+      workloadIngressFloor: true
+      hops:
+        # The minimum hops that give every Core workload an accepted peer
+        # identity. ../../../migration/ explains each one.
+        - name: CoreToApplicationDatabase
+          transport: PlatformTLS
+          authentication:
+            type: None
+        - name: InitializationJobToDatastore
+          transport: PlatformTLS
+          authentication:
+            type: None
+        - name: CoreToDistributedCompute
+          transport: PlatformTLS
+          authentication:
+            type: WorkloadIdentityX509
+            maxConnectionAge: 30m
+            workloadIdentityX509:
+              trustDomain: cert-supplied.example.invalid
+              acceptedIdentities:
+                - spiffe://cert-supplied.example.invalid/ns/kw-cert-supplied/sa/core-api
+                - spiffe://cert-supplied.example.invalid/ns/kw-cert-supplied/sa/core-ray
+                - spiffe://cert-supplied.example.invalid/ns/kw-cert-supplied/sa/core-scheduler
+        - name: CoreToRetrievalStreamer
+          transport: PlatformTLS
+          authentication:
+            type: WorkloadIdentityX509
+            maxConnectionAge: 30m
+            workloadIdentityX509:
+              trustDomain: cert-supplied.example.invalid
+              acceptedIdentities:
+                - spiffe://cert-supplied.example.invalid/ns/kw-cert-supplied/sa/core-api
+        - name: DistributedComputeInternal
+          transport: MeshDelegated
+          evidenceSource: AdminAttested
+          authentication:
+            type: None
+
+    egress:
+      deniedNetworks:
+        - Loopback
+        - LinkLocal
+        - CloudMetadata
+        - PrivateRanges

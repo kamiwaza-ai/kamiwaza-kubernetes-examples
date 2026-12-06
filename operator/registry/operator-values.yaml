@@ -1,0 +1,12 @@
+# Overlay for the operator release from ../quickstart/. Pass it after the
+# quickstart operator values. It selects the administrator-owned registry in
+# registry.yaml as the external model artifact store.
+adminPolicy:
+  # Changing the admin policy needs a new revision.
+  revision: examples-registry-r1
+  modelRegistry:
+    type: OCIRegistry
+    endpoint: registry.kamiwaza-examples.svc.cluster.local:5000
+    credentialSecretName: kamiwaza-registry-credentials
+    usernameKey: username
+    passwordKey: password

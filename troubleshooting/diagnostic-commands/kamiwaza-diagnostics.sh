@@ -1,173 +1,165 @@
 #!/usr/bin/env bash
-# Read-only diagnostics for one operator-managed Kamiwaza platform.
+# Kamiwaza platform diagnostic report.
+#
+# Read-only. Reads operator status first, then workloads, routes, and Events.
+# The only exec calls run etcdctl and pg_isready inside their own Pods.
 #
 # Usage:
 #   ./kamiwaza-diagnostics.sh
-#   KAMIWAZA_NAMESPACE=tenant-a ./kamiwaza-diagnostics.sh
-#   KAMIWAZA_NAMESPACE=tenant-a KAMIWAZA_PLATFORM=kamiwaza ./kamiwaza-diagnostics.sh
-set -uo pipefail
+#   ./kamiwaza-diagnostics.sh | tee "diagnostics-$(date +%Y%m%d-%H%M).txt"
+#
+# Inputs:
+#   KAMIWAZA_NAMESPACE   namespace of the KamiwazaPlatform (default: kamiwaza)
+#   KAMIWAZA_PLATFORM    name of the KamiwazaPlatform (default: the only one)
+#   OPERATOR_NAMESPACE   namespace of the operator release (default: kamiwaza-system)
+set -euo pipefail
+
+NAMESPACE="${KAMIWAZA_NAMESPACE:-kamiwaza}"
+OPERATOR_NAMESPACE="${OPERATOR_NAMESPACE:-kamiwaza-system}"
+PLATFORM="${KAMIWAZA_PLATFORM:-$(kubectl -n "$NAMESPACE" get kamiwazaplatforms.platform.kamiwaza.ai \
+  -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)}"
 
 if [ -t 1 ]; then
-  GREEN='\033[0;32m'
-  RED='\033[0;31m'
-  YELLOW='\033[0;33m'
-  NC='\033[0m'
-  BOLD='\033[1m'
+  GREEN='\033[0;32m'; RED='\033[0;31m'; YELLOW='\033[0;33m'; NC='\033[0m'; BOLD='\033[1m'
 else
-  GREEN=''
-  RED=''
-  YELLOW=''
-  NC=''
-  BOLD=''
+  GREEN=''; RED=''; YELLOW=''; NC=''; BOLD=''
 fi
 
 ERRORS=0
 WARNINGS=0
+pass() { echo -e "  ${GREEN}[OK]${NC} $1"; }
+warn() { echo -e "  ${YELLOW}[WARN]${NC} $1"; WARNINGS=$((WARNINGS + 1)); }
+fail() { echo -e "  ${RED}[FAIL]${NC} $1"; ERRORS=$((ERRORS + 1)); }
+section() { echo -e "\n${BOLD}=== $1 ===${NC}"; }
+indent() { sed 's/^/    /'; }
 
-pass() { printf '  %b[OK]%b %s\n' "$GREEN" "$NC" "$1"; }
-warn() {
-  printf '  %b[WARN]%b %s\n' "$YELLOW" "$NC" "$1"
-  WARNINGS=$((WARNINGS + 1))
-}
-fail() {
-  printf '  %b[FAIL]%b %s\n' "$RED" "$NC" "$1"
-  ERRORS=$((ERRORS + 1))
-}
-section() { printf '\n%b=== %s ===%b\n' "$BOLD" "$1" "$NC"; }
-
-if ! command -v kubectl >/dev/null 2>&1; then
-  printf 'kubectl is required.\n' >&2
-  exit 2
-fi
-
-PLATFORM_ROWS=$(kubectl get kamiwazaplatform -A \
-  -o jsonpath='{range .items[*]}{.metadata.namespace}{"\t"}{.metadata.name}{"\t"}{.metadata.generation}{"\t"}{.status.observedGeneration}{"\t"}{range .status.conditions[?(@.type=="Ready")]}{.status}{"\t"}{.reason}{end}{"\n"}{end}' 2>/dev/null) || {
-  printf 'Cannot list KamiwazaPlatform resources. Check cluster access and install the operator CRDs.\n' >&2
-  exit 2
-}
-
-mapfile -t MATCHES < <(
-  printf '%s\n' "$PLATFORM_ROWS" | awk \
-    -v target_namespace="${KAMIWAZA_NAMESPACE:-}" \
-    -v platform="${KAMIWAZA_PLATFORM:-}" \
-    'NF && (!target_namespace || $1 == target_namespace) && (!platform || $2 == platform)'
-)
-
-if [ "${#MATCHES[@]}" -eq 0 ]; then
-  printf 'No matching KamiwazaPlatform exists. Set KAMIWAZA_NAMESPACE and KAMIWAZA_PLATFORM when needed.\n' >&2
-  exit 2
-fi
-if [ "${#MATCHES[@]}" -gt 1 ]; then
-  printf 'More than one KamiwazaPlatform matches. Set KAMIWAZA_NAMESPACE and KAMIWAZA_PLATFORM.\n' >&2
-  exit 2
-fi
-
-IFS=$'\t' read -r NAMESPACE PLATFORM GENERATION OBSERVED READY READY_REASON <<<"${MATCHES[0]}"
-
-section "Platform"
-printf '  Platform: %s/%s\n' "$NAMESPACE" "$PLATFORM"
-if [ "$GENERATION" != "$OBSERVED" ]; then
-  fail "Generation not observed: desired $GENERATION, observed ${OBSERVED:-none}"
-elif [ "$READY" = "True" ]; then
-  pass "Platform Ready: $READY_REASON"
+# ---------------------------------------------------------------
+section "Operator"
+# ---------------------------------------------------------------
+if kubectl -n "$OPERATOR_NAMESPACE" get deployment kamiwaza-platform-operator >/dev/null 2>&1; then
+  READY=$(kubectl -n "$OPERATOR_NAMESPACE" get deployment kamiwaza-platform-operator \
+    -o jsonpath='{.status.readyReplicas}/{.spec.replicas}')
+  pass "kamiwaza-platform-operator ready $READY"
+  ERRS=$(kubectl -n "$OPERATOR_NAMESPACE" logs deployment/kamiwaza-platform-operator -c manager --tail=200 2>/dev/null \
+    | grep -c '"level":"error"' || true)
+  [ "$ERRS" -eq 0 ] || warn "$ERRS error line(s) in the last 200 manager log lines"
 else
-  fail "Platform not Ready: ${READY_REASON:-reason unavailable}"
+  fail "deployment kamiwaza-platform-operator not found in $OPERATOR_NAMESPACE"
 fi
 
-COMPONENTS=$(kubectl get kamiwazaplatform "$PLATFORM" -n "$NAMESPACE" \
-  -o jsonpath='{range .status.components[*]}{.name}{"\t"}{.message}{"\n"}{end}' 2>/dev/null || true)
-if [ -n "$COMPONENTS" ]; then
-  printf '%s\n' "$COMPONENTS" | awk -F '\t' '{printf "  %-24s %s\n", $1, $2}'
+# ---------------------------------------------------------------
+section "KamiwazaPlatform"
+# ---------------------------------------------------------------
+if [ -z "$PLATFORM" ]; then
+  fail "no KamiwazaPlatform in namespace $NAMESPACE"
+else
+  GEN=$(kubectl -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" -o jsonpath='{.metadata.generation}')
+  OBSERVED=$(kubectl -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" -o jsonpath='{.status.observedGeneration}')
+  READY=$(kubectl -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" \
+    -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}/{.status.conditions[?(@.type=="Ready")].reason}')
+  if [ "$GEN" != "$OBSERVED" ]; then
+    warn "$PLATFORM: observedGeneration $OBSERVED is behind generation $GEN"
+  fi
+  case "$READY" in
+    True/*) pass "$PLATFORM Ready=$READY" ;;
+    *) fail "$PLATFORM Ready=$READY" ;;
+  esac
+  echo "  Conditions:"
+  kubectl -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" \
+    -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\n"}{end}' | indent
+  NOT_READY=$(kubectl -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" \
+    -o jsonpath='{range .status.components[*]}{.name}{"\t"}{.state}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}' \
+    | awk -F'\t' '$2 != "Ready" && $2 != "DisabledByPlan"')
+  if [ -n "$NOT_READY" ]; then
+    warn "components not Ready:"
+    echo "$NOT_READY" | indent
+  else
+    pass "all enabled components Ready"
+  fi
+  ADVISORIES=$(kubectl -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" \
+    -o jsonpath='{range .status.advisories[*]}{.capability}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}')
+  [ -z "$ADVISORIES" ] || { echo "  Advisories (information):"; echo "$ADVISORIES" | indent; }
 fi
 
+# ---------------------------------------------------------------
 section "Pods"
-PODS=$(kubectl get pods -n "$NAMESPACE" --no-headers 2>/dev/null) || {
-  fail "Cannot list pods"
-  PODS=''
-}
-TOTAL=$(printf '%s\n' "$PODS" | awk 'NF {count++} END {print count+0}')
-UNHEALTHY=$(printf '%s\n' "$PODS" | awk '
-  NF {
-    split($2, ready, "/")
-    if (!(($3 == "Running" && ready[1] == ready[2]) || $3 == "Completed" || $3 == "Succeeded")) print
-  }')
-if [ "$TOTAL" -eq 0 ]; then
-  fail "No pods found"
-elif [ -z "$UNHEALTHY" ]; then
-  pass "All $TOTAL pods ready"
+# ---------------------------------------------------------------
+BAD=$(kubectl -n "$NAMESPACE" get pods --no-headers 2>/dev/null | grep -v -E 'Running|Completed' || true)
+if [ -z "$BAD" ]; then
+  pass "all Pods Running or Completed"
 else
-  fail "Pods are not ready:"
-  printf '%s\n' "$UNHEALTHY" | sed 's/^/    /'
+  warn "Pods not Running or Completed:"
+  echo "$BAD" | indent
 fi
+RESTARTS=$(kubectl -n "$NAMESPACE" get pods \
+  -o jsonpath='{range .items[*]}{.metadata.name}{" "}{range .status.containerStatuses[*]}{.restartCount}{" "}{end}{"\n"}{end}' \
+  | awk '{t=0; for(i=2;i<=NF;i++) t+=$i; if(t>0) print $1" ("t" restarts)"}')
+[ -z "$RESTARTS" ] || { warn "Pods with restarts:"; echo "$RESTARTS" | indent; }
 
-RESTARTED=$(printf '%s\n' "$PODS" | awk 'NF && $4+0 > 0 {print}')
-if [ -n "$RESTARTED" ]; then
-  warn "Pods have container restarts:"
-  printf '%s\n' "$RESTARTED" | sed 's/^/    /'
+# ---------------------------------------------------------------
+section "Stateful services"
+# ---------------------------------------------------------------
+if kubectl -n "$NAMESPACE" exec core-etcd-0 -c etcd -- etcdctl endpoint health >/dev/null 2>&1; then
+  pass "core-etcd-0 endpoint healthy"
 else
-  pass "No container restarts"
+  fail "core-etcd-0 endpoint health check failed"
 fi
+for db in core-postgres-0:core:kamiwaza keycloak-postgres-0::; do
+  IFS=: read -r pod user name <<<"$db"
+  kubectl -n "$NAMESPACE" get pod "$pod" >/dev/null 2>&1 || continue
+  if kubectl -n "$NAMESPACE" exec "$pod" -c postgres -- pg_isready ${user:+-U "$user"} ${name:+-d "$name"} >/dev/null 2>&1; then
+    pass "$pod accepts connections"
+  else
+    fail "$pod pg_isready failed"
+  fi
+done
 
-section "Persistent storage"
-PVCS=$(kubectl get pvc -n "$NAMESPACE" --no-headers 2>/dev/null) || {
-  fail "Cannot list persistent volume claims"
-  PVCS=''
-}
-PVC_TOTAL=$(printf '%s\n' "$PVCS" | awk 'NF {count++} END {print count+0}')
-UNBOUND=$(printf '%s\n' "$PVCS" | awk 'NF && $2 != "Bound" {print}')
-if [ -n "$UNBOUND" ]; then
-  fail "Persistent volume claims are not bound:"
-  printf '%s\n' "$UNBOUND" | sed 's/^/    /'
-else
-  pass "All $PVC_TOTAL persistent volume claims bound"
-fi
-
+# ---------------------------------------------------------------
 section "Model deployments"
-MODELS=$(kubectl get modeldeployments -n "$NAMESPACE" --no-headers \
-  -o custom-columns='NAME:.metadata.name,GENERATION:.metadata.generation,OBSERVED:.status.observedGeneration,READY:.status.conditions[?(@.type=="Ready")].status,REASON:.status.conditions[?(@.type=="Ready")].reason' 2>/dev/null || true)
+# ---------------------------------------------------------------
+MODELS=$(kubectl -n "$NAMESPACE" get modeldeployments.serving.kamiwaza.io \
+  -o custom-columns='NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,REASON:.status.conditions[?(@.type=="Ready")].reason,PHASE:.status.phase' \
+  --no-headers 2>/dev/null || true)
 if [ -z "$MODELS" ]; then
-  pass "No model deployments declared"
+  pass "no ModelDeployments"
 else
-  printf '%s\n' "$MODELS" | awk '{printf "  %-32s generation %s/%s  Ready=%s  %s\n", $1, $2, $3, $4, $5}'
-  MODEL_ISSUES=$(printf '%s\n' "$MODELS" | awk 'NF && ($2 != $3 || $4 != "True") {count++} END {print count+0}')
-  if [ "$MODEL_ISSUES" -gt 0 ]; then
-    fail "$MODEL_ISSUES model deployment(s) not reconciled and ready"
+  echo "$MODELS" | indent
+  if echo "$MODELS" | awk '$2 != "True"' | grep -q .; then
+    warn "ModelDeployment(s) not Ready"
   else
-    pass "All model deployments reconciled and ready"
+    pass "all ModelDeployments Ready"
   fi
 fi
 
-section "Extensions"
-EXTENSIONS=$(kubectl get kamiwazaextensions -n "$NAMESPACE" --no-headers \
-  -o custom-columns='NAME:.metadata.name,PHASE:.status.phase,READY:.status.conditions[?(@.type=="Ready")].status' 2>/dev/null || true)
-if [ -z "$EXTENSIONS" ]; then
-  pass "No extensions declared"
+# ---------------------------------------------------------------
+section "Routes"
+# ---------------------------------------------------------------
+ROUTES=$(kubectl -n "$NAMESPACE" get httproutes.gateway.networking.k8s.io \
+  -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{range .status.parents[*]}{.conditions[?(@.type=="Accepted")].status}{"/"}{.conditions[?(@.type=="Accepted")].reason}{" "}{end}{"\n"}{end}' \
+  2>/dev/null || true)
+if [ -z "$ROUTES" ]; then
+  warn "no HTTPRoutes in $NAMESPACE"
 else
-  printf '%s\n' "$EXTENSIONS" | awk '{printf "  %-48s phase=%s  Ready=%s\n", $1, $2, $3}'
-  EXTENSION_ISSUES=$(printf '%s\n' "$EXTENSIONS" | awk 'NF && $3 != "True" {count++} END {print count+0}')
-  if [ "$EXTENSION_ISSUES" -gt 0 ]; then
-    fail "$EXTENSION_ISSUES extension(s) not ready"
+  echo "$ROUTES" | indent
+  if echo "$ROUTES" | grep -q 'False/'; then
+    fail "HTTPRoute(s) not Accepted"
   else
-    pass "All extensions ready"
+    pass "all HTTPRoutes Accepted"
   fi
 fi
 
-section "Warning events"
-EVENTS=$(kubectl get events -n "$NAMESPACE" --field-selector type=Warning --sort-by=.lastTimestamp --no-headers 2>/dev/null || true)
-if [ -n "$EVENTS" ]; then
-  warn "Namespace has warning events:"
-  printf '%s\n' "$EVENTS" | sed 's/^/    /'
-else
-  pass "No warning events"
-fi
+# ---------------------------------------------------------------
+section "Warning Events (last 20)"
+# ---------------------------------------------------------------
+kubectl -n "$NAMESPACE" get events --field-selector type=Warning --sort-by=.lastTimestamp 2>/dev/null \
+  | tail -20 | indent
 
+# ---------------------------------------------------------------
 section "Summary"
-if [ "$ERRORS" -gt 0 ]; then
-  printf '%b%b%d error(s), %d warning(s).%b\n' "$RED" "$BOLD" "$ERRORS" "$WARNINGS" "$NC"
-  exit 1
-fi
-if [ "$WARNINGS" -gt 0 ]; then
-  printf '%b%b%d warning(s), no errors.%b\n' "$YELLOW" "$BOLD" "$WARNINGS" "$NC"
+# ---------------------------------------------------------------
+if [ "$ERRORS" -eq 0 ] && [ "$WARNINGS" -eq 0 ]; then
+  pass "no problems found"
 else
-  printf '%b%bAll checks passed.%b\n' "$GREEN" "$BOLD" "$NC"
+  echo "  Errors: $ERRORS, warnings: $WARNINGS"
 fi
+exit "$ERRORS"

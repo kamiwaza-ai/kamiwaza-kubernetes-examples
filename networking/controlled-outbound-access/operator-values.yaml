@@ -1,0 +1,72 @@
+# Overlay for release 2, the kamiwaza-platform-operator chart.
+#
+# Pass this file after ../../operator/quickstart/operator-values.yaml. Helm
+# merges maps but replaces lists, so each list below restates the quickstart
+# entries it keeps.
+rbac:
+  # The admin policy declares a transport section, so the manager needs
+  # transport authority in its own namespace.
+  transportManager:
+    enabled: true
+
+adminPolicy:
+  # Bump the revision with every policy change. The proxy evidence must name
+  # this revision.
+  revision: examples-controlled-egress-r1
+  images:
+    allowedRepositoryPrefixes:
+      - ghcr.io/kamiwaza-internal/
+      - cgr.dev/kamiwaza/
+      # The example extension runs a public Python image by digest.
+      - docker.io/library/
+  transport:
+    # PlatformIssued is the default when no transport section exists. It is
+    # stated here because a declared transport section must name its mode.
+    issuance:
+      mode: PlatformIssued
+    trust:
+      bundleConfigMapName: kamiwaza-trust-bundle
+      publicRoots: Include
+      targetNamespaces:
+        - kamiwaza-examples
+      additionalAuthorities:
+        # The CA that issued the proxy's TLS certificate. A public
+        # certificate, so a ConfigMap in the manager namespace holds it.
+        - name: egress-proxy-ca
+          configMapRef:
+            name: egress-proxy-trust
+            key: ca.crt
+    floor:
+      minimumTLSVersion: TLS1.2
+      hostnameVerification: Required
+    egress:
+      deniedNetworks:
+        - Loopback
+        - LinkLocal
+        - CloudMetadata
+        - PrivateRanges
+      destinations:
+        # An extension image is arbitrary code, so the only admissible mode is
+        # the enforcing proxy. Replace the host with your reviewed echo
+        # service.
+        - name: reviewed-echo
+          kind: ExtensionExternalAPI
+          hosts:
+            - echo.example.invalid
+          ports:
+            - 443
+          transport: TLS
+          authentication:
+            type: None
+          enforcementMode: EnforcingProxy
+          proxyRef: egress-proxy
+      proxies:
+        - name: egress-proxy
+          url: https://egress-proxy.egress-system.svc.cluster.local:3128
+          authorityName: egress-proxy-ca
+          enforcesDestinationPolicy: true
+          # Protected evidence, in the manager namespace, that the proxy
+          # enforces the classes. See README.md for its format.
+          evidenceRef:
+            name: proxy-conformance
+            key: result.json

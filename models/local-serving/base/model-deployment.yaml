@@ -1,0 +1,114 @@
+apiVersion: serving.kamiwaza.io/v1alpha1
+kind: ModelDeployment
+metadata:
+  name: smollm2
+  namespace: kamiwaza-examples
+spec:
+  # The one deployment identity. It must be a UUID. Keep it stable across
+  # reapplies; it is immutable.
+  deploymentId: 6f1c2a4e-3b7d-4c59-9a1e-2d8f0b5c7e31
+  modelId: smollm2-135m-instruct
+  state: running
+  engineName: llamacpp
+  servicePort: 8080
+  servingLimits:
+    # Equal to --ctx-size below.
+    contextWindow: 8192
+  carriedPodTemplate:
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Fetches the pinned artifact through the administrator-approved
+        # enforcing proxy. The operator sets the proxy and trust environment.
+        - name: pull-model
+          image: ghcr.io/ggml-org/llama.cpp@sha256:b15cd87030b2eb8a284d398c095e03c6ba8baf386b68e1b83ab8b46e9555ffe8
+          command:
+            - /bin/sh
+            - -ec
+          args:
+            - |
+              model=/models/model.gguf
+              expected=2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d
+              if [ -s "$model" ] && echo "$expected  $model" | sha256sum -c --status; then
+                echo "model artifact already matches pinned SHA-256"
+                exit 0
+              fi
+              curl -fsSL --retry 3 -o "$model.tmp" \
+                "https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/resolve/09816acd5d99df7be770d85ea30822623dab342c/SmolLM2-135M-Instruct-Q4_K_M.gguf"
+              echo "$expected  $model.tmp" | sha256sum -c
+              mv "$model.tmp" "$model"
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+          volumeMounts:
+            - name: model
+              mountPath: /models
+      containers:
+        - name: server
+          image: ghcr.io/ggml-org/llama.cpp@sha256:b15cd87030b2eb8a284d398c095e03c6ba8baf386b68e1b83ab8b46e9555ffe8
+          args:
+            - --model
+            - /models/model.gguf
+            - --alias
+            - smollm2-135m-instruct
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8080"
+            - --ctx-size
+            - "8192"
+            - --threads
+            - "4"
+            - --parallel
+            - "1"
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 12
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "4"
+              memory: 2Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+          volumeMounts:
+            - name: model
+              mountPath: /models
+              readOnly: true
+      volumes:
+        - name: model
+          emptyDir:
+            sizeLimit: 1Gi

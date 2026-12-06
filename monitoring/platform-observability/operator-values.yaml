@@ -1,0 +1,14 @@
+# Overlay for release 2, the kamiwaza-platform-operator chart.
+#
+# Pass this file after ../../operator/quickstart/operator-values.yaml. Helm
+# merges maps but replaces lists. Each approved sink is an object with name,
+# endpoint, and protocol (grpc or http/protobuf).
+adminPolicy:
+  observability:
+    allowedModes:
+      - Disabled
+      - External
+    approvedSinks:
+      - name: scenario-collector
+        endpoint: http://otel-collector.kamiwaza-examples.svc.cluster.local:4318
+        protocol: http/protobuf

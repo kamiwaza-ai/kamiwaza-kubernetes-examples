@@ -1,0 +1,44 @@
+# Diagnosis fixture, not a model server. The container runs the reviewed
+# model-fetch image and sleeps. It gives the serving controller a real Pod to
+# place without a model download or an egress path.
+# Repair: the same object without the device request. Apply it with the same
+# field manager, so server-side apply removes gpuCount and requiredVendor.
+apiVersion: serving.kamiwaza.io/v1alpha1
+kind: ModelDeployment
+metadata:
+  name: failure-placement
+spec:
+  deploymentId: 9416c1f7-ba82-4be1-84ce-3602644c2ce9
+  modelId: failure-placement
+  state: running
+  engineName: diagnosis-fixture
+  servicePort: 8080
+  carriedPodTemplate:
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: server
+          image: ghcr.io/kamiwaza-internal/containers/images/model-fetch@sha256:ae20c33de54ab28f67513ae71432468ee603415e8462dc7d6d760ff174033a96
+          command:
+            - sleep
+            - "2147483647"
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true

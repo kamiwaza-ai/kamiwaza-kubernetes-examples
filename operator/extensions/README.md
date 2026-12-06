@@ -1,67 +1,93 @@
 # Independent extension lifecycle
 
-Apply a `KamiwazaExtension` through the extension controller in the shared manager.
+Apply one native `Extension` through the extension controller in the shared manager.
 
 **Tags:** #operator #extensions #shared-manager #network-policy
 
+## Contract
+
+- `Extension` is `extensions.kamiwaza.io/v1alpha1`. It names a pinned artifact by `spec.package.digest`. It does not declare its components.
+- The artifact is a component graph (`bundle.yaml`, format `extensions.kamiwaza.ai/bundle-v1alpha1`). It is delivered in the extension's namespace as ConfigMap `extension-bundle-<first 12 hex characters of the digest>`, key `bundle.yaml`.
+- The operator verifies the SHA-256 of the ConfigMap content against the digest before it renders anything. A different content never matches.
+- `spec.state` is `running`, `paused`, or `stopped`. `stopped` scales the workloads to zero and keeps every record, credential, and volume.
+- A component route needs `spec.domain`. Administrator policy (`adminPolicy.domains`) must approve the domain.
+
+`KamiwazaExtension` is the frozen legacy kind. The application writes it for App Garden installs. Do not author new `KamiwazaExtension` objects.
+
 ## Prerequisites
 
-- The shared manager is installed and watches `kamiwaza-examples`.
-- Immutable policy enables extensions in `kamiwaza-examples`.
-- The image repository and digest are approved by immutable image policy and accessible through an installed pull Secret.
+- The [quickstart](../quickstart/) manager watches `kamiwaza-examples`, and its policy sets `adminPolicy.extensions.platformNamespace: kamiwaza-examples`.
+- The quickstart domain is `kamiwaza-examples.example.com`. If you changed it, change `spec.domain` in `extension.yaml`.
+- Image policy approves the component image, and the namespace has the pull Secret for it. The bundle uses the reviewed `frontend` image of the release as a stand-in web application.
 
-The checked-in manifest mirrors the operator's release-verification extension sample. Before use against another release, replace the image tag and digest together with the values published for that release. Platform addresses and trust settings are derived from the `KamiwazaPlatform`; the extension does not restate or weaken them.
+## Files
+
+| Path                 | Purpose                                                 |
+| -------------------- | ------------------------------------------------------- |
+| `bundle.yaml`        | The component graph: one `web` component with one route |
+| `extension.yaml`     | The `Extension` that pins the digest of `bundle.yaml`   |
+| `kustomization.yaml` | Generates the artifact ConfigMap with its exact name    |
+
+## Change the bundle
+
+Edit `bundle.yaml`, then compute the new digest:
+
+```bash
+sha256sum bundle.yaml
+```
+
+Put `sha256:<hex>` in `extension.yaml` under `spec.package.digest`. Put `extension-bundle-<first 12 hex characters>` in `kustomization.yaml` as the ConfigMap name.
 
 ## Apply
 
 ```bash
-kubectl diff --server-side --field-manager=platform-operator-user -f kamiwaza-extension.yaml
-kubectl apply --server-side \
-  --field-manager=platform-operator-user \
-  -f kamiwaza-extension.yaml
+kubectl diff --server-side --field-manager=platform-operator-user -k .
+kubectl apply --server-side --field-manager=platform-operator-user -k .
 ```
 
-The extension is an independent aggregate root. Its controller alone owns extension status, finalizers, and derived workloads. Applying it must not roll platform workloads or change `KamiwazaPlatform` status.
+The extension is an independent aggregate root. Its controller alone owns extension status and derived workloads. Applying it must not roll platform workloads or change `KamiwazaPlatform` status.
 
 ## Observe
 
 ```bash
-kubectl -n kamiwaza-examples get kamiwazaextensions.extensions.kamiwaza.ai example-web
-kubectl -n kamiwaza-examples describe kamiwazaextensions.extensions.kamiwaza.ai example-web
-kubectl -n kamiwaza-examples wait \
-  --for=condition=Ready \
-  kamiwazaextensions.extensions.kamiwaza.ai/example-web \
-  --timeout=10m
+kubectl -n kamiwaza-examples get extensions.extensions.kamiwaza.io example-web \
+  -o jsonpath='{.status.resolvedDigest}{"\n"}{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\n"}{end}'
+kubectl -n kamiwaza-examples wait --for=condition=Ready \
+  extensions.extensions.kamiwaza.io/example-web --timeout=10m
+kubectl -n kamiwaza-examples get deployment,service,networkpolicy,httproute \
+  -l kamiwaza.ai/extension=example-web
 ```
 
-If policy denies the image, namespace, risk tier, ingress mode, or another requested capability, correct the manifest or immutable administrator policy. Do not add permissions to the shared manager ad hoc.
+Expected: `ArtifactVerified` is `True` with reason `DigestVerified`, and `Ready` is `True`.
 
-Inspect extension-owned children using the stable instance label:
+If policy refuses the image, the namespace, the domain, or another requested capability, a condition names it. Correct the bundle or the administrator policy. Do not add permissions to the shared manager ad hoc.
+
+## Verify artifact pinning
+
+Change one byte of the delivered artifact without a new digest. This step changes only the extension, not the platform:
 
 ```bash
-kubectl -n kamiwaza-examples get deployment,service,networkpolicy \
-  -l app.kubernetes.io/instance=example-web
+CONFIGMAP=$(kubectl kustomize . | awk '/^  name: extension-bundle-/{print $2}')
+kubectl -n kamiwaza-examples patch configmap "${CONFIGMAP}" --type=merge \
+  --patch '{"data":{"bundle.yaml":"apiVersion: extensions.kamiwaza.ai/bundle-v1alpha1\ncomponents: []\n"}}'
+kubectl -n kamiwaza-examples get extensions.extensions.kamiwaza.io example-web \
+  -o jsonpath='{.status.conditions[?(@.type=="ArtifactVerified")].reason}{"\n"}'
+kubectl apply --server-side --field-manager=platform-operator-user --force-conflicts -k .
 ```
+
+Expected: reason `DigestMismatch`. The last command restores the artifact, and the extension returns to Ready.
 
 ## Verify root isolation
 
-Record the platform identity and generation, delete the extension, and verify that the independent platform root remains Ready:
+Record the platform generation, delete the extension, and verify the platform root is unchanged:
 
 ```bash
 kubectl -n kamiwaza-examples get kamiwazaplatform kamiwaza \
-  -o custom-columns=NAME:.metadata.name,UID:.metadata.uid,GENERATION:.metadata.generation
-
-kubectl -n kamiwaza-examples delete kamiwazaextension.extensions.kamiwaza.ai example-web
-
+  -o custom-columns=NAME:.metadata.name,GENERATION:.metadata.generation
+kubectl delete -k .
 kubectl -n kamiwaza-examples get kamiwazaplatform kamiwaza \
-  -o custom-columns=NAME:.metadata.name,UID:.metadata.uid,GENERATION:.metadata.generation
-kubectl -n kamiwaza-examples wait \
-  --for=condition=Ready \
-  kamiwazaplatform.platform.kamiwaza.ai/kamiwaza \
-  --timeout=10m
-kubectl -n kamiwaza-examples get deployment,service,networkpolicy,httproute \
-  -l app.kubernetes.io/instance=example-web
-kubectl -n kamiwaza-examples get modeldeployments.serving.kamiwaza.ai
+  -o custom-columns=NAME:.metadata.name,GENERATION:.metadata.generation
+kubectl -n kamiwaza-examples get deployment,service -l kamiwaza.ai/extension=example-web
 ```
 
-The platform UID and generation must remain unchanged. The final child query must return no extension-owned resources. Deleting the extension does not delete the platform or subordinate model resources.
+Deleting the extension removes only its children. It does not delete the platform or model resources. State volumes, if a bundle declares them, stay after deletion.

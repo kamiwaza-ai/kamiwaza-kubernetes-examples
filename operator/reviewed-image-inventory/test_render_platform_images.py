@@ -67,11 +67,9 @@ class RenderPlatformImagesTest(unittest.TestCase):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 RENDERER.render(metadata, selection)
 
-    def test_cli_patch_applies_to_quickstart(self):
+    def test_cli_output_matches_platform_values_shape(self):
         with tempfile.TemporaryDirectory() as directory:
-            directory = Path(directory)
-            metadata_path = directory / "compatibility.json"
-            patch_path = directory / "images.patch.json"
+            metadata_path = Path(directory) / "compatibility.json"
             metadata_path.write_text(json.dumps(self.metadata), encoding="utf-8")
             result = subprocess.run(
                 [sys.executable, str(SCRIPT), str(metadata_path), "--capability", "durableData"],
@@ -79,27 +77,18 @@ class RenderPlatformImagesTest(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
-            patch_path.write_text(result.stdout, encoding="utf-8")
-            quickstart = SCRIPT.parent.parent / "quickstart" / "kamiwaza-platform.yaml"
-            rendered = subprocess.run(
-                [
-                    "kubectl",
-                    "patch",
-                    "--local",
-                    "--type=merge",
-                    "--filename",
-                    str(quickstart),
-                    "--patch-file",
-                    str(patch_path),
-                    "--output=json",
-                ],
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-            platform = json.loads(rendered.stdout)
-            self.assertEqual(platform["spec"]["images"], json.loads(result.stdout)["spec"]["images"])
+        values = json.loads(result.stdout)
+        self.assertEqual(sorted(values), ["spec"])
+        self.assertEqual(sorted(values["spec"]), ["images", "version"])
+        for pin in values["spec"]["images"]["pinned"]:
+            # The KamiwazaPlatform CRD names the digest reference `ref`.
+            self.assertEqual(sorted(pin), ["capability", "ref", "role"])
 
+    def test_refuses_other_schema_version(self):
+        stale = json.loads(json.dumps(self.metadata))
+        stale["schemaVersion"] = "platform.kamiwaza.io/release-metadata-v3"
+        with self.assertRaises(ValueError):
+            RENDERER.render(stale, ["durableData"])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,50 @@
+adminPolicy:
+  revision: federation-east-r1
+  federation:
+    maximumActiveLinks: 8
+    profiles:
+      - name: west
+        remoteClusterID: west
+        destinationClass: west-platform
+        workloadIdentity:
+          trustDomain: west.kamiwaza.example
+          bundleEndpoint: https://identity.west.kamiwaza.example/bundle
+          bundleDestinationClass: west-bundle
+          endpointProfile: HttpsSpiffe
+          acceptedIdentities:
+            - spiffe://west.kamiwaza.example/ns/kamiwaza/sa/core-api
+          maximumBundleStaleness: 15m
+        failurePolicy: FailClosed
+  transport:
+    egress:
+      deniedNetworks:
+        - Loopback
+        - LinkLocal
+        - CloudMetadata
+        - PrivateRanges
+      destinations:
+        - name: west-bundle
+          kind: PlatformInformation
+          hosts:
+            - identity.west.kamiwaza.example
+          ports:
+            - 443
+          transport: TLS
+          authentication:
+            type: None
+          enforcementMode: PolicyAwareDialer
+        - name: west-platform
+          kind: PlatformInformation
+          hosts:
+            - api.west.kamiwaza.example
+          ports:
+            - 443
+          transport: MutualTLS
+          authentication:
+            type: WorkloadIdentityX509
+            maxConnectionAge: 15m
+            workloadIdentityX509:
+              trustDomain: west.kamiwaza.example
+              acceptedIdentities:
+                - spiffe://west.kamiwaza.example/ns/kamiwaza/sa/core-api
+          enforcementMode: PolicyAwareDialer

@@ -1,54 +1,70 @@
+# Values for release 2, the kamiwaza-platform-operator chart.
+#
+# Helm merges these values over the chart defaults. Keys this file does not
+# name keep their chart default. Every key here is in the chart's
+# values.schema.json, which refuses unknown keys.
 manager:
-  # This example starts on an empty cluster. Publish and own the APIs that
-  # coexistence mode withholds while an incumbent operator still serves them.
+  # Core writes ModelDeployment and KamiwazaExtension objects. True installs
+  # those CRDs with this release and starts their controllers. No other
+  # controller that ships those CRDs may exist in the cluster.
   adoptWithheldKinds: true
+  # The manager runs in the Helm release namespace and watches only this
+  # namespace. The namespace must exist before the release is installed.
   watchNamespaces:
     - kamiwaza-examples
-    - kamiwaza-examples-extensions
   watchAnyNamespace: false
 
 adminPolicy:
-  revision: examples-bounded-r1
+  revision: examples-quickstart-r1
   allowedTargetNamespaces:
     - kamiwaza-examples
-  extensions:
-    enabled: true
-    platformNamespace: kamiwaza-examples
-    runtimeNamespace: kamiwaza-examples-extensions
-    allowedNamespaces:
-      - kamiwaza-examples-extensions
   storage:
     # Replace with a dynamic RWO StorageClass available in the target cluster.
     allowedClassNames:
       - example-rwo
     allowedSharedClassNames: []
+  routing:
+    gateway:
+      # The administrator-owned Gateway. An empty namespace selects the
+      # platform namespace. The listener named by sectionName serves HTTPS.
+      name: kamiwaza-gateway
+      namespace: ""
+      sectionName: https
+  trust:
+    # The operator requests platform certificates from this cert-manager
+    # issuer. The administrator installs cert-manager and the issuer.
+    managementPolicy: CertManager
+    issuer:
+      group: cert-manager.io
+      kind: ClusterIssuer
+      name: example-ca
   domains:
     allocationMode: ExplicitAllowlist
-    # Replace with the DNS name routed to the administrator-selected gateway.
+    # Replace with the DNS name routed to the administrator-owned Gateway.
     allowedDomains:
       - kamiwaza-examples.example.com
     allowedSuffixes: []
   images:
-    # Digest enforcement and registry credentials are administrator policy,
-    # not platform intent. The platform names which image it runs; this says
-    # which repositories are approved and which local Secret pulls them, so
-    # the two cannot disagree about who owns the credential.
+    # The platform chart pins every image by digest. This policy refuses an
+    # image that names no digest or comes from another repository.
     requireDigests: true
     allowedRepositoryPrefixes:
       - ghcr.io/kamiwaza-internal/
-      # The relationship store and the protocol data plane are third-party
-      # images the platform pins by digest, so their repositories are named
-      # here rather than left out of the approved set.
-      - ghcr.io/authzed/
-      - ghcr.io/agentgateway/
-    # The Secret created in the target namespace in step 3. It stays a name
-    # here: no registry credential belongs in a values file.
+      - cgr.dev/kamiwaza/
+    # The Secret the administrator creates in the platform namespace. No
+    # registry credential belongs in a values file.
     pullSecretNames:
-      - registry-pull
-  # modelRegistry is absent because this installation declares no model
-  # source. Declaring the block selects an artifact store; omitting it renders
-  # `type: None`, and the administrator-owned registry workflow in
-  # ../registry/ shows what to write when there is one.
+      - kamiwaza-image-pull
+  # The Secret that holds the signed license file. Remove this block only for
+  # an application build that does not enforce a license.
+  license:
+    secretName: kamiwaza-license
+    fileKey: license.lic
+  extensions:
+    platformNamespace: kamiwaza-examples
+    runtimeNamespace: kamiwaza-examples
+    allowedNamespaces:
+      - kamiwaza-examples
   operations:
     adoptionAllowed: false
     deleteAllAllowed: false

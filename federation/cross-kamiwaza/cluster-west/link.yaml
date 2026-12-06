@@ -1,0 +1,9 @@
+apiVersion: federation.kamiwaza.ai/v1alpha1
+kind: FederationLink
+metadata:
+  name: east
+  namespace: kamiwaza
+spec:
+  state: Active
+  profileRef:
+    name: east

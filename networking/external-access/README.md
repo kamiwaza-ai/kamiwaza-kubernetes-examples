@@ -1,126 +1,101 @@
 # Service access patterns
 
-**Scenario:** access an operator-managed Kamiwaza platform from outside its
-namespace. Use `kubectl port-forward` for local diagnostics. Use the
-administrator-owned Gateway API listener for customer traffic.
+Reach platform Services for diagnosis without a public route. For user access,
+publish the platform through a Gateway: see
+[Gateway API external access](../gateway-api-external-access/).
 
-**Tags:** #networking #external-access #port-forward #gateway-api
-
-## Scope
-
-This example uses services that the platform operator creates. It does not
-create a `Gateway`, load balancer, ingress controller, or DNS record.
-
-Set these values before you run the commands:
-
-```bash
-export PLATFORM_NAMESPACE=kamiwaza-examples
-export PLATFORM_NAME=kamiwaza
-```
+**Tags:** #networking #port-forward #diagnostics
 
 ## Service map
 
-| Service | In-cluster URL | Purpose |
-| --- | --- | --- |
-| Frontend | `http://frontend:3000` | Kamiwaza web interface |
-| Core API | `http://core-api:7777` | Platform API |
-| Keycloak | `http://keycloak:80` | Identity provider |
-| Delegated-compute dashboard | `http://core-raycluster-head-svc:8265` | Restricted diagnostic UI |
-| Grafana | `http://kube-prometheus-stack-grafana.monitoring:80` | Optional monitoring UI |
-| PostgreSQL | `core-postgres:5432` | Internal database. Do not expose it. |
-| etcd | `core-etcd:2379` | Internal store. Do not expose it. |
+The operator creates these Services in the platform namespace. All are
+`ClusterIP`. The operator creates no `NodePort`, `LoadBalancer`, or `Ingress`.
 
-## Use a port-forward for diagnostics
+| Service                    | Port    | Protocol | Purpose                                 |
+| -------------------------- | ------- | -------- | --------------------------------------- |
+| `frontend`                 | `3000`  | HTTP     | Web interface, in-cluster               |
+| `frontend`                 | `3001`  | HTTPS    | Web interface, Gateway backend          |
+| `core-api`                 | `7777`  | HTTP     | Application API, in-cluster             |
+| `core-api-edge`            | `7779`  | HTTPS    | Application API, Gateway backend        |
+| `keycloak`                 | `443`   | HTTPS    | Identity provider                       |
+| `keycloak`                 | `9000`  | HTTPS    | Identity provider health and management |
+| `core-raycluster-head-svc` | `8265`  | HTTP     | Ray dashboard                           |
+| `seaweedfs`                | `8333`  | HTTP     | Object storage S3 API                   |
+| `spicedb`                  | `50051` | gRPC     | Relationship store                      |
+| `core-postgres`            | `5432`  | TLS      | Application database                    |
+| `core-etcd`                | `2379`  | mTLS     | Coordination store                      |
 
-Run each port-forward in a separate terminal. When the diagnostic task is
-complete, stop the port-forward.
+Operator-owned NetworkPolicies admit only the platform namespace and the
+manager namespace to these Services. `kubectl port-forward` connects inside
+the Pod network namespace, so it works for an operator with `pods/portforward`
+permission.
 
-```bash
-# Frontend: http://127.0.0.1:3000
-kubectl -n "$PLATFORM_NAMESPACE" port-forward service/frontend 3000:3000
+## Prerequisites
 
-# Core API: http://127.0.0.1:7777
-kubectl -n "$PLATFORM_NAMESPACE" port-forward service/core-api 7777:7777
+- A `Ready` platform. The commands use the quickstart namespace
+  `kamiwaza-examples`.
+- `kubectl` with `get` on Services and Pods, and `create` on
+  `pods/portforward`, in that namespace.
 
-# Keycloak: http://127.0.0.1:9080
-kubectl -n "$PLATFORM_NAMESPACE" port-forward service/keycloak 9080:80
+## Port-forward
 
-# Grafana: http://127.0.0.1:3001
-kubectl -n monitoring port-forward service/kube-prometheus-stack-grafana 3001:80
-```
-
-When the terminal exits, the port-forward stops. It does not change a Service
-or open a cluster port.
-
-## Use Gateway API for customer traffic
-
-The operator publishes standard `HTTPRoute` objects. Each route attaches to the
-administrator-approved `Gateway` and hostname from platform policy.
+Run each command in its own terminal, or append `&` and stop the jobs later.
 
 ```bash
-kubectl -n "$PLATFORM_NAMESPACE" get httproutes
-kubectl -n "$PLATFORM_NAMESPACE" get httproute frontend core keycloak
+export NS=kamiwaza-examples
+
+# Application API health: http://localhost:7777/healthz
+kubectl -n "${NS}" port-forward svc/core-api 7777:7777
+
+# Ray dashboard: http://localhost:8265
+kubectl -n "${NS}" port-forward svc/core-raycluster-head-svc 8265:8265
+
+# Identity provider: https://localhost:8443/realms/kamiwaza
+kubectl -n "${NS}" port-forward svc/keycloak 8443:443
+
+# Web interface: http://localhost:3000
+kubectl -n "${NS}" port-forward svc/frontend 3000:3000
 ```
 
-The default public paths are:
+The web interface and the identity provider build redirects from
+`KamiwazaPlatform.spec.domain`. A browser login through `localhost` therefore
+leaves `localhost`. Use the Gateway route for interactive login.
 
-| Path | Backend |
-| --- | --- |
-| `/` | `frontend:3000` |
-| `/api` | `core-api:7777` |
-| `/.well-known/openid-configuration` | Keycloak realm discovery |
-| `/realms` and `/resources` | `keycloak:80` |
-| `/v1` | governed protocol data plane |
-
-Model and extension controllers can publish more `HTTPRoute` objects. Inspect
-the live objects instead of assuming their generated paths.
-
-### Verify route attachment
-
-Get the route hostname and parent from the live object:
+## Verification
 
 ```bash
-export PLATFORM_DOMAIN="$(kubectl -n "$PLATFORM_NAMESPACE" get \
-  kamiwazaplatform "$PLATFORM_NAME" -o jsonpath='{.spec.domain}')"
-export GATEWAY_NAME="$(kubectl -n "$PLATFORM_NAMESPACE" get httproute frontend \
-  -o jsonpath='{.spec.parentRefs[0].name}')"
-export GATEWAY_NAMESPACE="$(kubectl -n "$PLATFORM_NAMESPACE" get httproute frontend \
-  -o jsonpath='{.spec.parentRefs[0].namespace}')"
-export GATEWAY_NAMESPACE="${GATEWAY_NAMESPACE:-$PLATFORM_NAMESPACE}"
-
-kubectl -n "$PLATFORM_NAMESPACE" get httproute frontend \
-  -o jsonpath='{range .status.parents[0].conditions[*]}{.type}={.status}{"\n"}{end}'
-kubectl -n "$GATEWAY_NAMESPACE" get gateway "$GATEWAY_NAME" \
-  -o jsonpath='{range .status.conditions[*]}{.type}={.status}{"\n"}{end}'
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:7777/healthz
+curl -sk -o /dev/null -w '%{http_code}\n' \
+  https://localhost:8443/realms/kamiwaza/.well-known/openid-configuration
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8265/
 ```
 
-Require `Accepted=True` and `ResolvedRefs=True` on the route. Require
-`Programmed=True` on the Gateway before you send customer traffic.
+Each command prints `200`.
 
-Configure DNS so that `$PLATFORM_DOMAIN` resolves to the Gateway address. If the
-listener uses a private CA, give its CA file to the client. Do not disable TLS
-verification.
+## Credentials
+
+The operator generates these Secrets. Read a value only when you need it, and
+do not paste it into a ticket or a log.
 
 ```bash
-curl --fail --show-error --cacert /path/to/administrator-ca.pem \
-  "https://${PLATFORM_DOMAIN}/"
-curl --fail --show-error --cacert /path/to/administrator-ca.pem \
-  "https://${PLATFORM_DOMAIN}/.well-known/openid-configuration"
+# Identity provider administrator, user name "admin"
+kubectl -n "${NS}" get secret keycloak-admin -o jsonpath='{.data.password}' | base64 -d; echo
+
+# Kamiwaza "admin" user
+kubectl -n "${NS}" get secret kamiwaza-user-admin -o jsonpath='{.data.password}' | base64 -d; echo
 ```
 
-When the listener uses a public CA, omit `--cacert`.
+## Not supported
 
-## Restrict diagnostic surfaces
+- The operator does not create `NodePort` or `LoadBalancer` Services. Do not
+  patch an operator-owned Service. The operator resets the change.
+- The operator does not create `Ingress` objects or vendor route objects. Use
+  Gateway API.
 
-Do not publish PostgreSQL, etcd, the delegated-compute dashboard, model
-runtime, or management ports through public routes.
+## Cleanup
 
-Use a temporary dashboard port-forward only during an approved diagnostic:
+Stop the port-forward processes:
 
 ```bash
-kubectl -n "$PLATFORM_NAMESPACE" port-forward \
-  service/core-raycluster-head-svc 8265:8265
+pkill -f 'kubectl -n kamiwaza-examples port-forward' || true
 ```
-
-Use the approved credential workflow for Keycloak, Grafana, and Kamiwaza. Do
-not print Secret values into terminal logs or automation output.

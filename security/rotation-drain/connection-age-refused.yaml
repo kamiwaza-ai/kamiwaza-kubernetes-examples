@@ -16,42 +16,47 @@
 # outlives the certificate presented in its handshake -- an authenticated
 # session whose authentication expired while it was open, which no drain can
 # fix after the fact because the connection was never scheduled to end.
-transport:
-  issuance:
-    mode: PlatformIssued
+rbac:
+  # The chart refuses adminPolicy.transport without the transport manager RBAC.
+  transportManager:
+    enabled: true
+adminPolicy:
+  transport:
+    issuance:
+      mode: PlatformIssued
 
-  trust:
-    bundleConfigMapName: kamiwaza-trust-bundle
-    publicRoots: Include
+    trust:
+      bundleConfigMapName: kamiwaza-trust-bundle
+      publicRoots: Include
 
-  floor:
-    minimumTLSVersion: TLS1.2
-    hostnameVerification: Required
+    floor:
+      minimumTLSVersion: TLS1.2
+      hostnameVerification: Required
 
-  internal:
-    defaultTransport: PlatformTLS
-    workloadIngressFloor: true
-    hops:
-      - name: CoreToApplicationDatabase
-        transport: PlatformTLS
-        authentication:
-          type: MutualTLS
-          # The defect: longer than the identity below.
-          maxConnectionAge: 4000h
-          mutualTLS:
-            clientIdentityRef: core-client
+    internal:
+      defaultTransport: PlatformTLS
+      workloadIngressFloor: true
+      hops:
+        - name: CoreToKeyValueStore
+          transport: PlatformTLS
+          authentication:
+            type: MutualTLS
+            # The defect: longer than the identity below.
+            maxConnectionAge: 4000h
+            mutualTLS:
+              clientIdentityRef: core-client
 
-  clientIdentities:
-    - name: core-client
-      secretRef:
-        name: kamiwaza-core-client
-      commonName: core-client
-      validity: 2160h
-      renewBefore: 360h
+    clientIdentities:
+      - name: core-client
+        secretRef:
+          name: kamiwaza-core-client
+        commonName: core-client
+        validity: 2160h
+        renewBefore: 360h
 
-  egress:
-    deniedNetworks:
-      - Loopback
-      - LinkLocal
-      - CloudMetadata
-      - PrivateRanges
+    egress:
+      deniedNetworks:
+        - Loopback
+        - LinkLocal
+        - CloudMetadata
+        - PrivateRanges

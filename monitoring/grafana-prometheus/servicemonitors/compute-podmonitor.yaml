@@ -1,9 +1,11 @@
 # Per-pod scrape of the platform's delegated-compute workloads.
 #
 # A ServiceMonitor cannot express this: the operator publishes only the head's
-# gcs, client, and dashboard ports, so no Service carries the metrics port. The
-# head and worker Pods both declare container port 8080 named `metrics`, which
-# is what a PodMonitor selects directly.
+# gcs, transport, and dashboard ports, so no Service carries the metrics port.
+# The head and worker Pods both declare container port 8080 named `metrics`,
+# which is what a PodMonitor selects directly.
+#
+# `scrape-networkpolicies.yaml` admits Prometheus to this port.
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:

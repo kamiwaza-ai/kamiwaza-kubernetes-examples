@@ -1,0 +1,10 @@
+{
+  "consent_enabled": true,
+  "consent_content": null,
+  "consent_button_label": "Accept",
+  "banner_enabled": true,
+  "banner_top_text": "DEMO",
+  "banner_top_color": "#007A33",
+  "banner_bottom_text": "DEMO",
+  "banner_bottom_color": "#007A33"
+}

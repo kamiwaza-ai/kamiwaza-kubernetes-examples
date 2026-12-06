@@ -1,0 +1,11 @@
+# Overlay for release 3, the kamiwaza-platform chart.
+#
+# Pass this file after ../../operator/quickstart/platform-values.yaml. Helm
+# merges maps, so every other key keeps its quickstart value.
+spec:
+  observability:
+    # External sends platform OTLP telemetry to one sink the administrator
+    # approved. sinkRef names the sink. It never carries an endpoint.
+    mode: External
+    sinkRef:
+      name: scenario-collector

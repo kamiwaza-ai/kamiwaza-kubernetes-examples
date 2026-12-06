@@ -8,7 +8,7 @@ Every host in this directory is under `example.invalid`, which RFC 6761 guarante
 
 ## The shape
 
-Administrator policy declares destination classes. A `KamiwazaExtension` or `ModelDeployment` then selects a class **by name** and defines no host, credential, proxy, or exception of its own. No selected class means no external allowance.
+Administrator policy declares destination classes in the operator Helm values, under `adminPolicy.transport.egress`. A `KamiwazaExtension` selects a class **by name** in `spec.networking.destinationClassRefs` and defines no host, credential, proxy, or exception of its own. No selected class means no external allowance. Model serving does not select classes per `ModelDeployment`: the platform's own model clients use the approved `ModelArtifactRegistry` and `ModelProvider` classes, and served model runtimes reach the outside only through the approved enforcing proxy.
 
 Four networks are denied in every profile and no policy can shorten the list: loopback, link-local, cloud metadata, and unapproved private ranges.
 
@@ -36,34 +36,59 @@ Three rules bite in practice:
 
 ## Files
 
-| File                                                                       | Purpose                                                                                      |
-| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| [transport-policy-fragment.yaml](transport-policy-fragment.yaml)           | five destination classes, two client identities, one enforcing proxy, the denied network set |
-| [shared-client-identity-refused.yaml](shared-client-identity-refused.yaml) | refused on purpose: one client identity bound to two destination classes                     |
-| [arbitrary-image-dialer-refused.yaml](arbitrary-image-dialer-refused.yaml) | refused on purpose: a policy-aware dialer declared for an arbitrary image                    |
+| File                                                                       | Purpose                                                                                    |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| [transport-policy-fragment.yaml](transport-policy-fragment.yaml)           | five destination classes, one client identity, one enforcing proxy, the denied network set |
+| [shared-client-identity-refused.yaml](shared-client-identity-refused.yaml) | refused on purpose: one client identity bound to two destination classes                   |
+| [arbitrary-image-dialer-refused.yaml](arbitrary-image-dialer-refused.yaml) | refused on purpose: a policy-aware dialer declared for an arbitrary image                  |
+
+## Prerequisites
+
+- The shared operator installation from the [quickstart](../../operator/quickstart/), with the platform `kamiwaza` Ready in `kamiwaza-examples`.
+- Your operator values file (`operator-values.local.yaml` in the quickstart).
+- To apply the fragment for real: the ConfigMap `enterprise-trust` with the two public roots, the Secrets the fragment names, a reachable corporate proxy with its protected evidence, and an administrator-owned control that protects pod-to-pod traffic in the platform namespace (the fragment carries the minimum Core hops from [../migration/](../migration/)). Replace every `example.invalid` host with a real one.
 
 ## Steps
 
-1. **Declare the authorities first.** Every `requiredAuthorities` entry has to name an authority the policy declares, or the whole policy is refused at load with `EgressAuthorityMissing`. Anchors union, so a far side mid-rotation can be covered by two entries at once.
+1. **Declare the authorities first.** Every `requiredAuthorities` entry has to name an authority the policy declares, or the manager refuses the whole policy with `EgressAuthorityMissing`. Anchors union, so a far side mid-rotation can be covered by two entries at once.
 
-2. **Merge the fragment** into the `AdminCapabilityPolicy` document the operator chart mounts and bump `adminPolicy.revision`.
+2. **Apply the fragment** on top of your operator values, with a new revision:
 
-3. **Select classes from workload intent.** An extension or model deployment names the classes it needs. It cannot add a host, and it cannot widen a class it selects.
+   ```bash
+   export CHART_REPOSITORY=oci://registry.example.com/kamiwaza   # as in the quickstart
+   helm upgrade kamiwaza-platform-operator \
+     "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
+     --namespace kamiwaza-examples-system \
+     --values operator-values.local.yaml \
+     --values security/egress/transport-policy-fragment.yaml \
+     --set adminPolicy.revision=examples-egress-r1 \
+     --rollback-on-failure --timeout=10m
+   ```
 
-4. **Prove the proxy** if any class uses `EnforcingProxy` or `PolicyAwareDialerViaProxy`. The proxy's `evidenceRef` is protected evidence that it enforces destination policy itself; a proxy that only forwards is not enforcement. Absent or stale evidence reports `EgressEnforcementUnavailable`, and a bounded profile stays closed rather than falling back to direct egress.
+   The chart renders both refused files without complaint. The manager refuses them when it loads the policy; see [../failure-modes/](../failure-modes/) for how to observe a refusal.
+
+3. **Select classes from workload intent.** An extension names the classes it needs in `spec.networking.destinationClassRefs`, with `spec.networking.networkPolicy.enabled: true`. It cannot add a host, and it cannot widen a class it selects. The API server refuses `destinationClassRefs` without the network policy.
+
+4. **Prove the proxy** if any class uses `EnforcingProxy` or `PolicyAwareDialerViaProxy`. The proxy's `evidenceRef` is protected evidence that it enforces destination policy itself; a proxy that only forwards is not enforcement. Absent or stale evidence reports `EgressEnforcementUnavailable`, and egress stays closed rather than falling back to direct egress.
 
 ## Verification
 
 ```bash
-# Public egress evidence: class identifiers, enforcement state, and the policy
-# digest. Exact host and port matrices and proxy endpoints are deliberately
-# absent here -- they stay in administrator policy and in protected evidence.
-kubectl -n kamiwaza-examples get kamiwazaplatform kamiwaza \
-  -o jsonpath='{range .status.advisories[?(@.capability=="trust")]}{.reason}{"\t"}{.message}{"\n"}{end}'
+# Component state and advisories. Exact host and port matrices and proxy
+# endpoints are deliberately absent here -- they stay in administrator policy
+# and in protected evidence.
+kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+  -o jsonpath='{range .status.components[?(@.name=="trust")]}{.state}{"\t"}{.reason}{"\n"}{end}{range .status.advisories[*]}{.capability}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
+
+# The destination matrix the operator publishes in its own namespace, as a
+# digest. Read the keys and the digest only.
+kubectl -n kamiwaza-examples-system get configmap \
+  kamiwaza-kamiwaza-examples-kamiwaza-egress-matrix -o jsonpath='{.data.matrix-digest}{"\n"}'
+
 
 # An extension's own transport condition, which is where a selected class that
 # cannot be satisfied surfaces.
-kubectl -n kamiwaza-examples get kamiwazaextension -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{range .status.conditions[?(@.type=="TransportReady")]}{.status}{"\t"}{.reason}{"\t"}{.message}{end}{"\n"}{end}'
+kubectl -n kamiwaza-examples get kamiwazaextensions.extensions.kamiwaza.io -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{range .status.conditions[?(@.type=="TransportReady")]}{.status}{"\t"}{.reason}{"\t"}{.message}{end}{"\n"}{end}'
 
 # The floor that keeps an arbitrary image off the internet. Its egress rules
 # should reach the approved proxy and nothing else.
@@ -78,7 +103,7 @@ kubectl -n kamiwaza-examples get networkpolicy
 | `DestinationDenied`            | host, port, redirect, resolved address, or DNS rebind violates the class   | terminal for that request                     |
 | `EgressAuthorityMissing`       | a class requires an authority the policy does not declare                  | terminal until policy changes                 |
 | `EgressAuthorityInvalid`       | malformed material, or no valid anchor                                     | terminal until the source changes             |
-| `EgressEnforcementUnavailable` | the dialer or the enforcing proxy is unreachable, or its evidence is stale | transient; a bounded profile stays closed     |
+| `EgressEnforcementUnavailable` | the dialer or the enforcing proxy is unreachable, or its evidence is stale | transient; egress stays closed                |
 | `EgressTrustPending`           | the distribution or its cross-namespace copy is not published yet          | transient with bounded backoff                |
 | `EgressTrustReadFailed`        | API timeout or throttling                                                  | transient with exponential backoff and jitter |
 | `EgressTrustForbidden`         | the exact-name read or publication was denied by RBAC                      | terminal until installation policy changes    |
@@ -86,14 +111,16 @@ kubectl -n kamiwaza-examples get networkpolicy
 
 ## On an installation that has not migrated
 
-Nothing here changes it. With no `transport.egress` section the installation keeps whatever outbound behaviour it has today; this contract replaces an unrestricted allowance rather than tightening one silently, so the tightening only happens when the section is merged. The first symptom of adopting it is a workload reporting `DestinationUndeclared` — which is the contract working, and is fixed by naming the class that workload needs.
+Nothing here changes it. With no `adminPolicy.transport.egress` section the installation keeps whatever outbound behaviour it has today; this contract replaces an unrestricted allowance rather than tightening one silently, so the tightening only happens when the section is applied. The first symptom of adopting it is a workload reporting `DestinationUndeclared` — which is the contract working, and is fixed by naming the class that workload needs.
 
 ## How this example was validated
 
-| File                                  | Validated with                                                                                                                                                                                                                                                               |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `transport-policy-fragment.yaml`      | The operator's own loader, `adminpolicy.LoadTransportPolicy`, then `Policy.ValidateCrossReferences` — accepted in the Full and regulated profiles. Also `transport-security.schema.yaml` (`jsonschema`, Draft 2020-12) — valid.                                              |
-| `shared-client-identity-refused.yaml` | Same loader — shape accepted. Same cross-reference rules — **refused on purpose**: `client identity "shared-egress" is already bound to destination class "enterprise-directory"` (`ClientIdentityInvalid`). Same schema — valid.                                            |
-| `arbitrary-image-dialer-refused.yaml` | Same loader — shape accepted. Same cross-reference rules — **refused on purpose**: `destination kind PackageRepository is dialled by an arbitrary image, which requires EnforcingProxy rather than PolicyAwareDialer` (`EgressEnforcementUnavailable`). Same schema — valid. |
+Each file was rendered with `helm template` of the operator chart on top of the quickstart `operator-values.yaml`. The rendered policy document was loaded with the operator's own loader, `adminpolicy.LoadPolicy`, which applies the Full rules.
 
-Nothing in this directory is a Kubernetes object, so nothing was checked with `kubectl`, and there is no kustomization to build.
+| File                                  | Result                                                                                                                                                                                       |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `transport-policy-fragment.yaml`      | accepted. The Core and data reconcilers' own checks (`identityRequest` per Core workload, `validateNativeTransport`) on the loaded policy — no refusal.                                      |
+| `shared-client-identity-refused.yaml` | **refused on purpose**: `client identity "shared-egress" is already bound to destination class "enterprise-directory"` (`ClientIdentityInvalid`).                                            |
+| `arbitrary-image-dialer-refused.yaml` | **refused on purpose**: `destination kind PackageRepository is dialled by an arbitrary image, which requires EnforcingProxy rather than PolicyAwareDialer` (`EgressEnforcementUnavailable`). |
+
+The manager also refuses a `ModelProvider` class that names a `clientIdentityRef`: `model provider credentials must not inherit a class-wide client certificate` (`ClientIdentityInvalid`). That is why `inference-provider` names none.
