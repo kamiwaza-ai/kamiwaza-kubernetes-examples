@@ -207,8 +207,8 @@ kube-state-metrics:
                     labelsFromPath:
                       state: [spec, state]
                       extension_type: [spec, type]
-                      product: [metadata, labels, extensions.kamiwaza.ai/name]
-                      version: [metadata, labels, extensions.kamiwaza.ai/version]
+                      product: [metadata, labels, extensions.kamiwaza.io/name]
+                      version: [metadata, labels, extensions.kamiwaza.io/version]
           - groupVersionKind:
               group: extensions.kamiwaza.io
               version: v1alpha1

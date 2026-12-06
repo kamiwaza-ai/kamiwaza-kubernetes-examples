@@ -38,7 +38,7 @@ Run the script after installing, reinstalling, or removing Tomo. It connects eve
 monitoring/grafana-prometheus/tomo/connect-tomo.sh
 ```
 
-It finds each Tomo extension in namespace `kamiwaza` by its `extensions.kamiwaza.ai/name=kaizen` label. Pass `--extension <name>` to act on one install only, and `--namespace` or `--monitoring-namespace` for other namespaces.
+It finds each Tomo extension in namespace `kamiwaza` by its `extensions.kamiwaza.io/name=kaizen` label. Pass `--extension <name>` to act on one install only, and `--namespace` or `--monitoring-namespace` for other namespaces.
 
 For each install, the script applies, in order:
 
