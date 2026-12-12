@@ -2,6 +2,10 @@
 # release with `helm upgrade --reuse-values -f operator-values.yaml`.
 # Served-model Pods in the platform namespace have no direct external egress.
 # This fragment approves one enforcing proxy for model artifact downloads.
+# The transport section below needs the transport manager's RBAC.
+rbac:
+  transportManager:
+    enabled: true
 adminPolicy:
   revision: local-serving-r1
   transport:

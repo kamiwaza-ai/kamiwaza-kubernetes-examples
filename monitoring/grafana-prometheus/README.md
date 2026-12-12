@@ -1,5 +1,7 @@
 # Grafana + Prometheus monitoring for Kamiwaza
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 **Scenario:** deploy a Prometheus + Grafana + Loki + Alloy monitoring stack for a platform reconciled by the Kamiwaza platform operator, with scrape configuration, exporters, and 10 pre-built dashboards. Each component is independently usable.
 
 **Tags:** #monitoring #prometheus #grafana #loki #dashboards

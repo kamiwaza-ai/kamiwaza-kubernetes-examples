@@ -1,5 +1,7 @@
 # Application API autoscaling
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 Give the replica count of the application API to a Kubernetes
 `HorizontalPodAutoscaler`. The HPA scales the operator-owned
 `PlatformScaleTarget` through the standard scale subresource.
@@ -54,16 +56,16 @@ kubectl -n kamiwaza-examples top pod -l app.kubernetes.io/name=core-api
 
 | File                                         | Purpose                                                   |
 | -------------------------------------------- | --------------------------------------------------------- |
-| [platform-values.yaml](platform-values.yaml) | Release 3 overlay: `applicationAPI` authority `External`  |
+| [platform-values.yaml](platform-values.yaml) | Release 2 overlay: `applicationAPI` authority `External`  |
 | [autoscaling.yaml](autoscaling.yaml)         | HPA on `kamiwaza-application-api`, and a bounded load Job |
 
 ## 1. Give the authority to the scale subresource
 
-Upgrade release 3 with the quickstart values and this overlay:
+Upgrade release 2 with the quickstart values and this overlay:
 
 ```bash
 helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" \
+  "${chart_version_args[@]}" \
   --namespace kamiwaza-examples \
   --values ../../operator/quickstart/platform-values.local.yaml \
   --values platform-values.yaml \
@@ -85,7 +87,8 @@ must select the `core-api` Pods.
 ## 2. Install the autoscaler and send load
 
 `bounded-request-load` sends HTTP requests to `core-api:7777/healthz` for 180
-seconds. The HPA keeps the count between `1` and `4`.
+seconds. Use it to check API reachability and CPU sampling. It might not
+raise CPU utilization above the HPA target. Do not count that as scale-up proof.
 
 ```bash
 kubectl -n kamiwaza-examples delete job/bounded-request-load --ignore-not-found
@@ -105,13 +108,19 @@ kubectl -n kamiwaza-examples describe hpa/application-api
 
 ## Verification
 
+If the health workload does not cross the CPU target, use an approved,
+representative workload on the disposable install. Record the observed
+utilization and watch the scale subresource through both transitions.
+
 - `hpa/application-api` reports `ScalingActive=True` and a current CPU value.
-  `unknown` CPU means the selector or the metrics pipeline is broken.
+  If CPU is unknown, inspect the HPA Events, Pod selector, resource requests, and Metrics API.
 - `spec.replicas` of the target rises above the starting count and stays at
   or below `4`.
 - `kubectl -n kamiwaza-examples get deployment core-api` follows
   `spec.replicas` of the target.
-- After the 300-second scale-down window, the count returns to `1`.
+- After the 300-second scale-down window, the count returns to the platform
+  minimum: `1`, or `2` when the platform declares a failure-domain
+  availability claim (`spec.availability.failureDomainKey`).
 - `KamiwazaPlatform` stays `Ready=True` during the exercise.
 
 Do not use `kubectl scale deployment/core-api` or edit the Deployment. The
@@ -130,7 +139,7 @@ Remove the HPA, then give the authority back to the platform declaration:
 ```bash
 kubectl -n kamiwaza-examples delete hpa/application-api job/bounded-request-load --ignore-not-found
 helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" \
+  "${chart_version_args[@]}" \
   --namespace kamiwaza-examples \
   --values ../../operator/quickstart/platform-values.local.yaml \
   --rollback-on-failure \

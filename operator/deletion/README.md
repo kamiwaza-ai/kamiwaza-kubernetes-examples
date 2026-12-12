@@ -1,5 +1,7 @@
 # Delete a platform and retain data
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 Uninstall the platform release with the default `RetainData` policy. Verify that PVCs, generated Secrets, database contents, and independent extension and model roots stay. Then install the release again and verify that the new platform uses the retained data.
 
 **Tags:** #operator #deletion #retention #recovery
@@ -85,7 +87,7 @@ Install the platform release again with the same chart version and values. `CHAR
 
 ```bash
 helm upgrade --install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" \
+  "${chart_version_args[@]}" \
   --namespace "${NS}" \
   --values platform-values.local.yaml
 helm -n "${NS}" test kamiwaza --timeout 35m

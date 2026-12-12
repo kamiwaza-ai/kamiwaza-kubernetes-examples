@@ -1,5 +1,7 @@
 # LDAP sample LDIF (`ldap-samples/`)
 
+> See [verification status](../../../VERIFICATION.md) for observed results and unverified steps.
+
 **Purpose:** optional **directory content** for labs and training. These files are **not** applied by `kubectl apply -k`; operators copy them into the directory pod and run `ldapadd` / `ldapmodify` (see **`../docs/OPERATOR_GUIDE.md`**).
 
 | File                     | Use                                                                                                                                                                                                    |

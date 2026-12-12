@@ -1,5 +1,7 @@
 # Managed workload drift repair
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 Prove that the operator restores a replaceable platform Deployment after deletion. Retained Secrets must not rotate. Completed lifecycle Jobs must not run again.
 
 **Tags:** #operator #day2 #drift-repair #reconciliation
@@ -10,7 +12,7 @@ Deleting a Deployment is a test action, not an operating procedure. Normal confi
 
 ## Prerequisites
 
-- The [quickstart](../quickstart/) platform release `kamiwaza` is installed in namespace `kamiwaza-examples` and reports `Ready=True`.
+- A disposable [quickstart platform](../quickstart/) in `kamiwaza-examples` with `Ready=True`. The check interrupts one application workload.
 - No install, upgrade, adoption, or deletion is in progress: `Progressing=False` and `status.activeTransition` is empty.
 - You can read Secrets metadata in the platform namespace. Do not print Secret data.
 
@@ -53,14 +55,14 @@ kubectl -n "${NS}" delete deployment "${TARGET_DEPLOYMENT}"
 The operator watches its owned Deployments. It recreates the missing object in the next reconcile.
 
 ```bash
-kubectl -n "${NS}" get deployment "${TARGET_DEPLOYMENT}" -w --request-timeout=5m
+kubectl -n "${NS}" wait --for=create "deployment/${TARGET_DEPLOYMENT}" --timeout=5m
 kubectl -n "${NS}" rollout status "deployment/${TARGET_DEPLOYMENT}" --timeout=10m
 kubectl -n "${NS}" wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=10m
 NEW_UID="$(kubectl -n "${NS}" get deployment "${TARGET_DEPLOYMENT}" -o jsonpath='{.metadata.uid}')"
 test "${OLD_UID}" != "${NEW_UID}"
 ```
 
-Stop the watch with Ctrl-C when the Deployment shows again.
+After rollout, verify a real request to the recovered workload through Envoy.
 
 ## 4. Verify invariants
 

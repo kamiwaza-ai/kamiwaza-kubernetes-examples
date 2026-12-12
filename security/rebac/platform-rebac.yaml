@@ -1,8 +1,4 @@
-# Merge patch for KamiwazaPlatform "kamiwaza" that states the
-# relationship-decision settings explicitly. These values are the defaults.
-#
-#   kubectl -n kamiwaza patch kamiwazaplatform kamiwaza \
-#     --type merge --patch-file security/rebac/platform-rebac.yaml
+# Platform chart values. Apply after the installed platform values.
 spec:
   components:
     identityAndAccess:

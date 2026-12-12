@@ -1,120 +1,53 @@
 # Hosted model providers
 
-## Purpose
+Declare one hosted `ModelDeployment` on a disposable platform. The model and its credential Secret belong in the namespace of the `KamiwazaPlatform` that serves it. Extra watch scope alone does not provide that authority.
 
-Declare a model that Bedrock, Azure AI, Google Vertex, OpenRouter, or an OpenAI-compatible endpoint serves. One `ModelDeployment` contract covers every provider. The cluster runs no Pod, PVC, or accelerator request for a hosted model.
+**Verification:** The provider variants render. A prior lab observed `ProviderCredentialPending` and `HostedByProvider`. No real provider call was made. See [status](../../VERIFICATION.md).
 
-## Contract
+## Choose one variant
 
-- `ModelDeployment` is `serving.kamiwaza.io/v1alpha1`. A hosted model sets `spec.external` and never `spec.engineName` or `spec.carriedPodTemplate`.
-- `spec.deploymentId` is a UUID. It is immutable.
-- `spec.external.provider` is one of `bedrock`, `azure_ai`, `google_vertex`, `openrouter`, `openai_compatible`.
-- The API server enforces the provider addressing:
+| Directory                     | Required provider input       | Secret name                        |
+| ----------------------------- | ----------------------------- | ---------------------------------- |
+| `providers/bedrock`           | Region                        | `model-provider-bedrock`           |
+| `providers/azure-ai`          | HTTPS endpoint and deployment | `model-provider-azure`             |
+| `providers/google-vertex`     | Project and location          | `model-provider-vertex`            |
+| `providers/openrouter`        | Model ID                      | `model-provider-openrouter`        |
+| `providers/openai-compatible` | HTTPS endpoint and model ID   | `model-provider-openai-compatible` |
 
-  | Provider            | Required fields                          |
-  | ------------------- | ---------------------------------------- |
-  | `bedrock`           | `region`                                 |
-  | `azure_ai`          | `endpointURL` (`https://`), `deployment` |
-  | `google_vertex`     | `project`, `location`                    |
-  | `openrouter`        | none                                     |
-  | `openai_compatible` | `endpointURL` (`https://`)               |
+Keep each credential outside Git. Replace provider placeholders before you apply a lane. Use only one lane because each declares the same model name and deployment ID.
 
-- `spec.external.credentialSecretRef` names a Secret in the same namespace. The key defaults to `credential`.
-- The operator checks only that the Secret key exists. It does not call the provider. Then it reports `Ready=True`, reason `HostedByProvider`, and `status.phase: Ready`.
-- `spec.state: paused` or `stopped` reports the model as not offered. Nothing is scaled, because nothing runs.
+## Prove credential gating
 
-## Provider lanes
-
-| Directory                     | `provider`          | Secret                                        |
-| ----------------------------- | ------------------- | --------------------------------------------- |
-| `providers/bedrock`           | `bedrock`           | `model-provider-bedrock/credential`           |
-| `providers/azure-ai`          | `azure_ai`          | `model-provider-azure/credential`             |
-| `providers/google-vertex`     | `google_vertex`     | `model-provider-vertex/credential`            |
-| `providers/openrouter`        | `openrouter`        | `model-provider-openrouter/credential`        |
-| `providers/openai-compatible` | `openai_compatible` | `model-provider-openai-compatible/credential` |
-
-Replace the placeholder model, project, deployment, and endpoint values before you apply a lane.
-
-## Prerequisites
-
-- The [shared operator quickstart](../../operator/quickstart/) is installed.
-- The provider credential. Create the Secret outside Git. Do not commit it.
-
-## Steps
-
-1. Record the current operator release revision. You use it to revert.
-
-   ```bash
-   helm -n kamiwaza-examples-system history kamiwaza-platform-operator --max 1
-   ```
-
-2. Create the namespace. The operator release writes its Role into it, so it must exist first.
-
-   ```bash
-   kubectl create namespace kw-hosted-models
-   kubectl label namespace kw-hosted-models pod-security.kubernetes.io/enforce=restricted
-   ```
-
-3. Merge the fragment into the operator release. This step changes the shared install.
-
-   Helm replaces lists. Set `manager.watchNamespaces` and `adminPolicy.allowedTargetNamespaces` to the union of the values the release already has (at least `kamiwaza-examples`) and `kw-hosted-models`. When you merge several scenario fragments, union these two lists across all of them.
-
-   ```bash
-   helm upgrade kamiwaza-platform-operator <operator-chart> -n kamiwaza-examples-system \
-     --reuse-values -f operator-values.yaml
-   ```
-
-4. Apply one lane without its Secret, and see that the operator waits.
-
-   ```bash
-   kubectl diff --server-side --field-manager=model-owner -k providers/openrouter
-   kubectl apply --server-side --field-manager=model-owner -k providers/openrouter
-   kubectl -n kw-hosted-models get modeldeployment hosted-model \
-     -o jsonpath='{.status.conditions[?(@.type=="Ready")].reason}{"\n"}'
-   ```
-
-   Expected: `ProviderCredentialPending`.
-
-5. Create the Secret, then wait for Ready.
-
-   ```bash
-   kubectl -n kw-hosted-models create secret generic model-provider-openrouter \
-     --from-file=credential=/path/to/openrouter-key
-   kubectl -n kw-hosted-models wait --for=condition=Ready modeldeployment/hosted-model --timeout=2m
-   ```
-
-## Verification
+From this directory, choose the lane and set its Secret name. These commands use OpenRouter with a [quickstart platform](../../operator/quickstart/) in `kamiwaza-examples`. If the platform uses a different namespace, edit the base `ModelDeployment` and use that namespace consistently. Do not create another Namespace or upgrade the operator.
 
 ```bash
-kubectl -n kw-hosted-models get modeldeployment hosted-model \
-  -o jsonpath='{.status.phase}{"\t"}{.status.conditions[?(@.type=="Ready")].reason}{"\t"}{.status.conditions[?(@.type=="Ready")].message}{"\n"}'
-kubectl -n kw-hosted-models get deploy,svc,pvc,pod
+NS=kamiwaza-examples
+LANE=providers/openrouter
+CREDENTIAL_SECRET=model-provider-openrouter
+kubectl -n "$NS" wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=5m
 ```
 
-Expected: `Ready`, `HostedByProvider`, and `model <modelId> is served by <provider>`. The second command returns no resources.
-
-Negative checks. The API server must refuse each one:
+Stop if `hosted-model` or the credential Secret already exists. The first check requires an absent credential. Do not change an existing model to reproduce it.
 
 ```bash
-kubectl kustomize providers/bedrock | sed '/region:/d' \
-  | kubectl apply --dry-run=server -f -   # bedrock requires external.region
-kubectl kustomize providers/openrouter \
-  | sed 's/deploymentId: .*/deploymentId: hosted-model/' \
-  | kubectl apply --dry-run=server -f -   # deploymentId must be a UUID
+kubectl create --field-manager=model-owner -k "$LANE" &&
+  kubectl -n "$NS" wait --timeout=2m \
+    --for=jsonpath='{.status.conditions[?(@.type=="Ready")].reason}'=ProviderCredentialPending \
+    modeldeployment/hosted-model
 ```
 
-## Cleanup
+Then create the Secret and wait:
 
 ```bash
-kubectl -n kw-hosted-models delete modeldeployment hosted-model
-kubectl -n kw-hosted-models delete secret model-provider-openrouter
-helm rollback kamiwaza-platform-operator <revision-from-step-1> -n kamiwaza-examples-system
-kubectl delete namespace kw-hosted-models
+kubectl -n "$NS" create secret generic "$CREDENTIAL_SECRET" \
+  --from-file=credential="${PROVIDER_CREDENTIAL_FILE:?Set the approved credential file}"
+kubectl -n "$NS" wait --for=condition=Ready modeldeployment/hosted-model --timeout=2m
+kubectl -n "$NS" get modeldeployment hosted-model \
+  -o jsonpath='{.status.conditions[?(@.type=="Ready")].reason}{"\n"}'
 ```
 
-Deletion removes only cluster state. The provider account and its remote deployments stay.
+Require `HostedByProvider`. The controller checks the Secret key, not the provider. It creates no model-serving Pod or Service for a hosted model. Do not expect an empty workload list in a platform namespace.
 
-## Limits
+Current Core source can project eligible declarative deployments. Check the selected Core build and serving configuration before expecting inventory or inference. To qualify runtime behavior, verify one authorized completion, authorization denial, and withdrawal through that build. This example does not call a hosted provider.
 
-- `Ready` proves that the credential Secret key exists. It does not prove that the provider accepts the credential or serves the model.
-- A declaratively applied `ModelDeployment` does not appear in the Kamiwaza model inventory or the inference API. Only models that Core creates appear there. No end-to-end inference check is possible from this scenario.
+Delete only the `ModelDeployment` and Secret created for this run. Do not delete the platform namespace or remote provider deployment.

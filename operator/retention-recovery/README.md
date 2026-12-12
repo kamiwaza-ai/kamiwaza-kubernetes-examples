@@ -1,5 +1,7 @@
 # Retention, deletion, and recovery
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 ## Purpose
 
 Exercise the `RetainAll` and guarded `DeleteAll` deletion policies on the quickstart platform. The [deletion](../deletion/) scenario covers the default `RetainData` policy and recovery onto retained data. This is lifecycle validation, not a backup procedure.
@@ -12,11 +14,15 @@ Exercise the `RetainAll` and guarded `DeleteAll` deletion policies on the quicks
 
 The operator separates three things: Kubernetes garbage collection, retained data, and explicitly authorized destructive cleanup. `KamiwazaPlatform`, `Extension`, and `KamiwazaExtension` are independent roots. `ModelDeployment` is serving intent that Core writes. No deletion policy deletes any of them.
 
-| Policy       | Children                                  | PVCs and Secrets labeled with the platform UID |
-| ------------ | ----------------------------------------- | ---------------------------------------------- |
-| `RetainData` | Stateless children are deleted            | Kept                                           |
-| `RetainAll`  | Every child is orphaned and keeps running | Kept                                           |
-| `DeleteAll`  | Stateless children are deleted            | Deleted                                        |
+| Policy       | Children                          | PVCs and Secrets labeled with the platform UID |
+| ------------ | --------------------------------- | ---------------------------------------------- |
+| `RetainData` | Stateless children are deleted    | Kept                                           |
+| `RetainAll`  | Kubernetes orphans owned children | Kept                                           |
+| `DeleteAll`  | Stateless children are deleted    | Deleted                                        |
+
+The platform finalizer still removes cross-namespace trust and network
+resources that it owns. Orphaned workloads can lose reachability or renewal.
+`RetainAll` is not a promise that the platform continues serving.
 
 `DeleteAll` needs three independent controls:
 
@@ -42,7 +48,7 @@ QUICKSTART=../quickstart
 
 ```bash
 helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" --namespace "${NS}" \
+  "${chart_version_args[@]}" --namespace "${NS}" \
   --values "${QUICKSTART}/platform-values.local.yaml" \
   --set spec.deletionPolicy=RetainAll
 timeout 300 sh -c 'until kubectl -n "$0" get kamiwazaplatform kamiwaza -o jsonpath="{.metadata.finalizers}" | grep -q "\"orphan\""; do sleep 5; done' "${NS}"
@@ -83,7 +89,9 @@ kubectl -n "${NS}" get deployments,statefulsets \
 kubectl -n "${NS}" get pods
 ```
 
-Pass criteria: the diff is empty, every `OWNERS` value is `<none>`, and the platform pods still run. No controller reconciles them now.
+Check the retained local inventory and owner references. Inspect workload
+health separately. Do not infer traffic continuity or cross-namespace trust
+retention from an empty inventory diff.
 
 ### 5. Recover
 
@@ -106,7 +114,7 @@ Review the list from the first command before you run the delete. Then install t
 
 ```bash
 helm upgrade --install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" --namespace "${NS}" \
+  "${chart_version_args[@]}" --namespace "${NS}" \
   --values "${QUICKSTART}/platform-values.local.yaml"
 helm -n "${NS}" test kamiwaza --timeout 35m
 NEW_UID="$(kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')"
@@ -124,7 +132,7 @@ With the quickstart operator values, administrator policy denies `DeleteAll`:
 
 ```bash
 helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" --namespace "${NS}" \
+  "${chart_version_args[@]}" --namespace "${NS}" \
   --values "${QUICKSTART}/platform-values.local.yaml" \
   --set spec.deletionPolicy=DeleteAll
 kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
@@ -137,7 +145,7 @@ Require `True	OperationNotAllowed` for the current generation. Do not delete the
 
 ```bash
 helm upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  --version "${CHART_VERSION}" --namespace "${OPERATOR_NS}" \
+  "${chart_version_args[@]}" --namespace "${OPERATOR_NS}" \
   --values "${QUICKSTART}/operator-values.local.yaml" \
   --values operator-values.yaml \
   --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
@@ -159,7 +167,7 @@ UID_NOW="$(kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.metad
 GENERATION="$(kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.generation}')"
 CONFIRMATION="delete:${UID_NOW}:$((GENERATION + 1))"
 helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" --namespace "${NS}" \
+  "${chart_version_args[@]}" --namespace "${NS}" \
   --values "${QUICKSTART}/platform-values.local.yaml" \
   --set spec.deletionPolicy=DeleteAll \
   --set-string spec.destructiveConfirmation="${CONFIRMATION}"
@@ -175,7 +183,8 @@ Require all of these before you continue:
 - The generation equals `GENERATION + 1`.
 - The confirmation equals `CONFIRMATION`.
 - The finalizers include `platform.kamiwaza.ai/delete-retained-data`.
-- `Blocked` is not `True`.
+- `Blocked` is not `True` for the current generation. Wait for current
+  reconciliation before checking this condition.
 
 If the generation is different, a second update happened. Compute a new token and repeat this step. Never put the token in a checked-in file.
 
@@ -215,7 +224,7 @@ Restore the operator release with the quickstart values only. This turns `Delete
 
 ```bash
 helm upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  --version "${CHART_VERSION}" --namespace "${OPERATOR_NS}" \
+  "${chart_version_args[@]}" --namespace "${OPERATOR_NS}" \
   --values "${QUICKSTART}/operator-values.local.yaml" \
   --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
   --set-json 'image.pullSecrets=["kamiwaza-image-pull"]'

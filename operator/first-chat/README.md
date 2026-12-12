@@ -1,81 +1,111 @@
 # First chat quickstart
 
-## Purpose
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
 
-Create one fresh platform and one small local `ModelDeployment`, then send one chat request to the served model. No UI action or product API creates model intent.
-
-## Grounded design
-
-One scenario directory holds ordered apply steps and a real chat check. Administrator policy in `operator-values.yaml` owns the namespace, registry, trust, Gateway, and outbound access. Tenant YAML owns typed platform and model intent.
-
-- `ModelDeployment` is `serving.kamiwaza.io/v1alpha1`. `spec.deploymentId` is a UUID. `spec.state` is `running`, `paused`, or `stopped`.
-- The engine-authored `spec.carriedPodTemplate` fetches the pinned GGUF artifact into an `emptyDir` and verifies its SHA-256. The operator does not download artifacts. A carried template cannot mount a PersistentVolumeClaim, a Secret, or a ConfigMap.
-- Served-model Pods have no direct external egress. The `pull-model` init container reaches Hugging Face only through the approved enforcing proxy.
-- The operator owns the model Deployment, Service, ServiceAccount, and NetworkPolicy. The NetworkPolicy admits only `core-api`, so the check uses a port-forward.
-
-The [local model-serving matrix](../../models/local-serving/) covers GPU lanes and the `paused` and `stopped` states.
+Run one chat completion on a small CPU model. Use the existing platform and
+one `ModelDeployment`. Do not install a second platform.
 
 ## Prerequisites
 
-- Kubernetes 1.34 or later, the operator chart, and the cert-manager and trust-manager versions in `operator-values.yaml`.
-- A dynamic RWO StorageClass. Replace `example-rwo` in `operator-values.yaml` and `platform.yaml`.
-- The administrator-owned Gateway `kamiwaza-gateway` in `kw-first-chat`, DNS for `first-chat.example.invalid`, and certificate Secret `kamiwaza-gateway-tls`.
-- Pull Secrets `registry-pull` and `kamiwaza-registry-credentials`, and every Secret under `spec.secrets.existing` in `platform.yaml`, in `kw-first-chat`.
-- An HTTPS egress proxy that enforces destination policy. Replace `https://egress-proxy.example.invalid:3128` in `operator-values.yaml`. The proxy must admit `huggingface.co` and the CDN hosts that the download redirects to.
-- In the operator namespace: ConfigMap `egress-proxy-root` (key `ca.crt`) with the CA that signs the proxy certificate, and ConfigMap `first-chat-egress-conformance` (key `result.json`) with the current proxy conformance result.
-- Published certificate signer and workload identity agent images, pinned under `adminPolicy.images.pinned` with `capability: platformTransport`. The release data carries placeholder digests for these two images.
+- A Ready [quickstart platform](../quickstart/) in `kamiwaza-examples`.
+- A cluster administrator to approve artifact access and update the operator
+  release in `kamiwaza-examples-system`.
+- Permission to create a `ModelDeployment` and open a port-forward.
+- The enforcing proxy, CA, and evidence from the
+  [local model-serving example](../../models/local-serving/#prerequisites).
+- `curl` and `jq`. No GPU or public ingress is required.
 
-Replace every example domain and endpoint first.
+Use the quickstart's Kamiwaza `1.5.0` image inventory for a release install.
+Use matching build images when you test `develop`. The CPU model fixture
+keeps its own image pinned by digest.
 
-## Install the operator
+## 1. Approve model artifact access (cluster administrator)
 
-Use the [shared operator installation](../quickstart/) with this scenario's `operator-values.yaml`. The values set `rbac.transportManager.enabled: true`, because they carry `adminPolicy.transport`.
-
-## Apply
-
-```bash
-kubectl diff --server-side --field-manager=platform-operator-user -k .
-kubectl apply --server-side --field-manager=platform-operator-user -k .
-```
-
-## Observe
+In the shell you used for the platform quickstart, check the latest operator
+revision. Stop if its status is not `deployed`. Record that deployed revision
+as `OPERATOR_REVISION` for cleanup.
 
 ```bash
-kubectl -n kw-first-chat wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=30m
-kubectl -n kw-first-chat wait --for=condition=Ready modeldeployment/smollm2-cpu --timeout=20m
-kubectl -n kw-first-chat get modeldeployment smollm2-cpu \
-  -o jsonpath='{.status.phase}{"\t"}{.status.conditions[?(@.type=="Ready")].reason}{"\n"}'
-kubectl -n kw-first-chat get deploy,svc,networkpolicy smollm2-cpu
-kubectl -n kw-first-chat logs deploy/smollm2-cpu -c pull-model
+helm -n kamiwaza-examples-system history kamiwaza-platform-operator --max 1
+cd "$(git rev-parse --show-toplevel)/operator/first-chat"
 ```
 
-Expected: phase `Ready`. The init log shows that the SHA-256 check passed.
-
-## Chat check
+Copy the shared overlay:
 
 ```bash
-kubectl -n kw-first-chat port-forward deploy/smollm2-cpu 18080:8080 &
-curl -s http://127.0.0.1:18080/v1/chat/completions -H 'Content-Type: application/json' \
-  -d '{"model":"smollm2-135m-instruct","messages":[{"role":"user","content":"Reply with exactly: declarative chat ready"}],"max_tokens":32}' \
-  | python3 -c 'import json,sys; b=json.load(sys.stdin); print(b["model"], b["choices"][0]["finish_reason"])'
-kill %1
+cp ../../models/local-serving/operator-values.yaml model-egress.local.yaml
 ```
 
-Expected: model `smollm2-135m-instruct` and a stop reason. The command prints no answer text and no credential.
+Set the proxy URL, trust authority, and evidence to match your site.
+Use a new `adminPolicy.revision` if that revision already exists.
+Helm replaces lists. Keep any existing trust authorities, destinations, and
+proxies you still need in the respective lists.
 
-## Failure and reapply
+Apply the overlay to the existing release. This keeps the quickstart's chart
+selection and installed image pins.
 
-A missing Secret, an unavailable StorageClass, or an unreachable proxy stays visible through conditions and the `pull-model` log. Reapplying the directory is a no-op for converged resources and never creates a second model identity. `spec.deploymentId` is immutable.
+```bash
+helm upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
+  "${chart_version_args[@]}" \
+  --namespace kamiwaza-examples-system \
+  --reuse-values \
+  --values model-egress.local.yaml \
+  --rollback-on-failure \
+  --timeout=10m
+```
+
+Record the new deployed revision from `helm history` before handing off to
+the model owner. Use it to check for intervening changes during cleanup.
+
+## 2. Deploy the CPU model
+
+Proceed after the cluster administrator completes step 1 successfully.
+Run the commands from `operator/first-chat`.
+
+```bash
+kubectl create --field-manager=model-owner -k . &&
+  kubectl -n kamiwaza-examples wait --for=condition=Ready modeldeployment/smollm2 --timeout=20m
+```
+
+If the object already exists, stop. Do not update or delete it for this run.
+
+The init container verifies the artifact digest before the model starts.
+
+## 3. Send one request
+
+Run this command in its own terminal. Wait until it prints `Forwarding from`.
+
+```bash
+kubectl -n kamiwaza-examples port-forward svc/smollm2 18080:8080
+```
+
+In a second terminal, check for a non-empty answer:
+
+```bash
+curl --fail --silent --show-error --max-time 60 \
+  http://127.0.0.1:18080/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"smollm2-135m-instruct","messages":[{"role":"user","content":"Reply with ready"}],"max_tokens":32}' |
+  jq -er '.choices[0].message.content | select(type == "string" and length > 0)'
+```
+
+This checks the model Service directly. It does not test Core routing or
+authentication.
 
 ## Cleanup
 
+Stop the port-forward. Delete the model only if you created it for this run.
+
 ```bash
-kubectl -n kw-first-chat delete modeldeployment/smollm2-cpu kamiwazaplatform/kamiwaza
-kubectl -n kw-first-chat get pvc
+kubectl -n kamiwaza-examples delete modeldeployment/smollm2
 ```
 
-The operator deletes the model children with the `ModelDeployment`. The artifact is in an `emptyDir`, so no model data remains. `RetainData` preserves platform claims. Delete retained PVCs only after you review their contents. The Gateway, the proxy, controller installations, and prerequisite Secrets stay administrator-owned.
+If the cluster administrator changed the egress policy for this run, ask that
+administrator to restore `OPERATOR_REVISION` from step 1. Check `helm history`
+first. Proceed only if this run's egress revision is still the latest deployed
+revision and no newer revision exists.
 
-## Known operator gaps
-
-- A declaratively applied `ModelDeployment` does not enter the Kamiwaza model inventory. The application API and the web interface do not list it, and the authenticated `/runtime/models/<deploymentId>` path does not route to it. Only models that the application creates appear there. The chat check therefore uses a port-forward.
+```bash
+helm -n kamiwaza-examples-system rollback kamiwaza-platform-operator \
+  "${OPERATOR_REVISION:?Set the operator revision from step 1}" --wait
+```

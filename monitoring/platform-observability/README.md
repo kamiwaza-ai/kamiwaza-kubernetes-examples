@@ -1,5 +1,7 @@
 # Platform observability
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 Send platform OTLP telemetry to one administrator-approved sink. Chart the
 operator's own Prometheus metrics. The included collector is bounded test
 infrastructure, not a production backend.
@@ -23,14 +25,14 @@ infrastructure, not a production backend.
 ## Prerequisites
 
 - The [fresh platform quickstart](../../operator/quickstart/) inputs. This
-  scenario adds one overlay to release 2 and one overlay to release 3.
+  scenario adds one overlay to release 1 and one overlay to release 2.
 
 ## Files
 
 | File                                         | Owner         | Purpose                                                   |
 | -------------------------------------------- | ------------- | --------------------------------------------------------- |
-| [operator-values.yaml](operator-values.yaml) | Administrator | Release 2 overlay: allow `External`, approve the sink     |
-| [platform-values.yaml](platform-values.yaml) | Operator user | Release 3 overlay: select the sink                        |
+| [operator-values.yaml](operator-values.yaml) | Administrator | Release 1 overlay: allow `External`, approve the sink     |
+| [platform-values.yaml](platform-values.yaml) | Operator user | Release 2 overlay: select the sink                        |
 | [collector.yaml](collector.yaml)             | Tester        | Bounded OpenTelemetry Collector with a debug exporter     |
 | [telemetry-check.yaml](telemetry-check.yaml) | Tester        | Job that waits for accepted OTLP signals at the collector |
 | [dashboard.yaml](dashboard.yaml)             | Administrator | Grafana dashboard for the operator metrics                |
@@ -45,13 +47,13 @@ kubectl -n kamiwaza-examples rollout status deployment/otel-collector --timeout=
 
 ## 2. Approve the sink
 
-Install release 2 as the quickstart shows, with this overlay after the
+Install release 1 as the quickstart shows, with this overlay after the
 quickstart values.
 
 ```bash
 helm upgrade --install kamiwaza-platform-operator \
   "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  --version "${CHART_VERSION}" \
+  "${chart_version_args[@]}" \
   --namespace kamiwaza-examples-system \
   --values ../../operator/quickstart/operator-values.local.yaml \
   --values operator-values.yaml \
@@ -63,11 +65,11 @@ helm upgrade --install kamiwaza-platform-operator \
 
 ## 3. Select the sink
 
-Upgrade release 3 with this overlay after the quickstart values:
+Upgrade release 2 with this overlay after the quickstart values:
 
 ```bash
 helm upgrade --install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" \
+  "${chart_version_args[@]}" \
   --namespace kamiwaza-examples \
   --values ../../operator/quickstart/platform-values.local.yaml \
   --values platform-values.yaml \
@@ -127,7 +129,7 @@ the status does not change. A failed `telemetry-check` is the outage signal.
 
 ## Disable export
 
-Upgrade release 3 without `platform-values.yaml`. The quickstart sets
+Upgrade release 2 without `platform-values.yaml`. The quickstart sets
 `observability.mode: Disabled`. The component reports `TelemetryDisabled`, and
 Core gets `OTEL_SDK_DISABLED=true`.
 
@@ -137,7 +139,7 @@ Core gets `OTEL_SDK_DISABLED=true`.
 kubectl delete -k .
 ```
 
-Then upgrade release 3 without `platform-values.yaml`. Keep release 2 as it
+Then upgrade release 2 without `platform-values.yaml`. Keep release 1 as it
 is, or upgrade it without `operator-values.yaml`. An unused approved sink is
 harmless.
 

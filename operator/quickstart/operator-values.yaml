@@ -1,4 +1,4 @@
-# Values for release 2, the kamiwaza-platform-operator chart.
+# Values for release 1, the kamiwaza-platform-operator chart.
 #
 # Helm merges these values over the chart defaults. Keys this file does not
 # name keep their chart default. Every key here is in the chart's
@@ -23,13 +23,6 @@ adminPolicy:
     allowedClassNames:
       - example-rwo
     allowedSharedClassNames: []
-  routing:
-    gateway:
-      # The administrator-owned Gateway. An empty namespace selects the
-      # platform namespace. The listener named by sectionName serves HTTPS.
-      name: kamiwaza-gateway
-      namespace: ""
-      sectionName: https
   trust:
     # The operator requests platform certificates from this cert-manager
     # issuer. The administrator installs cert-manager and the issuer.
@@ -40,7 +33,7 @@ adminPolicy:
       name: example-ca
   domains:
     allocationMode: ExplicitAllowlist
-    # Replace with the DNS name routed to the administrator-owned Gateway.
+    # Replace with the platform DNS name used for TLS certificates.
     allowedDomains:
       - kamiwaza-examples.example.com
     allowedSuffixes: []
@@ -50,6 +43,7 @@ adminPolicy:
     requireDigests: true
     allowedRepositoryPrefixes:
       - ghcr.io/kamiwaza-internal/
+      - ghcr.io/kamiwaza-mde/kamiwaza-platform-operator/images/
       - cgr.dev/kamiwaza/
     # The Secret the administrator creates in the platform namespace. No
     # registry credential belongs in a values file.
@@ -69,4 +63,3 @@ adminPolicy:
     adoptionAllowed: false
     deleteAllAllowed: false
     genericSecretRotationAllowed: false
-    approvedForwardOnlyUpgradeTargets: []

@@ -1,5 +1,7 @@
 # Independent extension lifecycle
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 Apply one native `Extension` through the extension controller in the shared manager.
 
 **Tags:** #operator #extensions #shared-manager #network-policy
@@ -54,8 +56,9 @@ kubectl -n kamiwaza-examples get extensions.extensions.kamiwaza.io example-web \
   -o jsonpath='{.status.resolvedDigest}{"\n"}{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\n"}{end}'
 kubectl -n kamiwaza-examples wait --for=condition=Ready \
   extensions.extensions.kamiwaza.io/example-web --timeout=10m
-kubectl -n kamiwaza-examples get deployment,service,networkpolicy,httproute \
+kubectl -n kamiwaza-examples get deployment,service,networkpolicy \
   -l kamiwaza.ai/extension=example-web
+kubectl -n kamiwaza-examples get extension example-web -o jsonpath='{.status.routes}{"\n"}'
 ```
 
 Expected: `ArtifactVerified` is `True` with reason `DigestVerified`, and `Ready` is `True`.
@@ -64,15 +67,19 @@ If policy refuses the image, the namespace, the domain, or another requested cap
 
 ## Verify artifact pinning
 
-Change one byte of the delivered artifact without a new digest. This step changes only the extension, not the platform:
+On a disposable extension, change one byte without changing the declared
+digest. Put the altered bundle on the ConfigMap under the same field manager.
 
 ```bash
 CONFIGMAP=$(kubectl kustomize . | awk '/^  name: extension-bundle-/{print $2}')
-kubectl -n kamiwaza-examples patch configmap "${CONFIGMAP}" --type=merge \
-  --patch '{"data":{"bundle.yaml":"apiVersion: extensions.kamiwaza.ai/bundle-v1alpha1\ncomponents: []\n"}}'
-kubectl -n kamiwaza-examples get extensions.extensions.kamiwaza.io example-web \
-  -o jsonpath='{.status.conditions[?(@.type=="ArtifactVerified")].reason}{"\n"}'
-kubectl apply --server-side --field-manager=platform-operator-user --force-conflicts -k .
+kubectl -n kamiwaza-examples create configmap "${CONFIGMAP}" \
+  --from-literal=bundle.yaml='invalid-for-the-declared-digest' --dry-run=client -o yaml |
+  kubectl apply --server-side --field-manager=platform-operator-user -f -
+kubectl -n kamiwaza-examples wait --timeout=5m \
+  --for=jsonpath='{.status.conditions[?(@.type=="ArtifactVerified")].reason}'=DigestMismatch \
+  extension/example-web
+kubectl apply --server-side --field-manager=platform-operator-user -k .
+kubectl -n kamiwaza-examples wait --for=condition=Ready extension/example-web --timeout=10m
 ```
 
 Expected: reason `DigestMismatch`. The last command restores the artifact, and the extension returns to Ready.

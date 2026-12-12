@@ -116,7 +116,7 @@ spec:
                   name: catalog-client
                   key: token
           volumeMounts:
-            - name: gateway-ca
+            - name: platform-ca
               mountPath: /trust
               readOnly: true
           resources:
@@ -133,11 +133,11 @@ spec:
                 - ALL
             readOnlyRootFilesystem: true
       volumes:
-        - name: gateway-ca
-          secret:
-            secretName: kamiwaza-gateway-tls
+        - name: platform-ca
+          configMap:
+            name: kamiwaza-trust-bundle
             items:
-              - key: ca.crt
+              - key: ca-certificates.crt
                 path: ca.crt
 ---
 apiVersion: batch/v1
@@ -194,7 +194,7 @@ spec:
                   name: catalog-client
                   key: token
           volumeMounts:
-            - name: gateway-ca
+            - name: platform-ca
               mountPath: /trust
               readOnly: true
           resources:
@@ -211,9 +211,9 @@ spec:
                 - ALL
             readOnlyRootFilesystem: true
       volumes:
-        - name: gateway-ca
-          secret:
-            secretName: kamiwaza-gateway-tls
+        - name: platform-ca
+          configMap:
+            name: kamiwaza-trust-bundle
             items:
-              - key: ca.crt
+              - key: ca-certificates.crt
                 path: ca.crt

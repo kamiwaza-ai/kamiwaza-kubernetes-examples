@@ -1,24 +1,34 @@
-# Administrator-owned. The operator reads this Gateway and attaches HTTPRoute
-# objects to the listener named by adminPolicy.routing.gateway.sectionName. It
-# never creates, edits, or deletes the Gateway.
+# Both objects belong to the administrator, not the operator.
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
   name: kamiwaza-gateway
   namespace: kamiwaza-examples
 spec:
-  gatewayClassName: replace-with-conformant-class
+  gatewayClassName: replace-with-tls-passthrough-class
   listeners:
-    - name: https
-      protocol: HTTPS
+    - name: platform-tls
+      protocol: TLS
       port: 443
       hostname: kamiwaza-examples.example.com
+      tls:
+        mode: Passthrough
       allowedRoutes:
         namespaces:
           from: Same
-      tls:
-        mode: Terminate
-        certificateRefs:
-          - group: ""
-            kind: Secret
-            name: kamiwaza-gateway-tls
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: TLSRoute
+metadata:
+  name: kamiwaza-platform
+  namespace: kamiwaza-examples
+spec:
+  parentRefs:
+    - name: kamiwaza-gateway
+      sectionName: platform-tls
+  hostnames:
+    - kamiwaza-examples.example.com
+  rules:
+    - backendRefs:
+        - name: kamiwaza-envoy
+          port: 9443
