@@ -41,10 +41,9 @@ adminPolicy:
     # The platform chart pins every image by digest. This policy refuses an
     # image that names no digest or comes from another repository.
     requireDigests: true
+    # Replace this example with prefixes from the selected image inventory.
     allowedRepositoryPrefixes:
-      - ghcr.io/kamiwaza-internal/
-      - ghcr.io/kamiwaza-mde/kamiwaza-platform-operator/images/
-      - cgr.dev/kamiwaza/
+      - registry.example.com/kamiwaza/
     # The Secret the administrator creates in the platform namespace. No
     # registry credential belongs in a values file.
     pullSecretNames:

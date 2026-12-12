@@ -132,6 +132,11 @@ role: `certificateSigner`, `workloadIdentityAgent`, and `pinnedTransportProxy`.
 Each entry has `capability`, `role`, and a pullable digest-pinned `reference`.
 Stop if any pin is missing, all zero, or from a different build.
 
+In `operator-values.local.yaml`, replace the example
+`adminPolicy.images.allowedRepositoryPrefixes` entry with the approved registry
+and repository prefixes for the selected image inventory. Include the prefixes
+for the platform and transport images. Keep `requireDigests: true`.
+
 Review the resulting files. The platform StorageClass and domain must be
 allowed by the admin policy in `operator-values.local.yaml`.
 

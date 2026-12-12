@@ -7,7 +7,7 @@
 > during a trial, see [external-model-poc](external-model-poc/README.md).
 >
 > Kamiwaza 1.4 on GreyMatter, or with your own (BYO) edge certificate: the
-> install stops with `ENG-14728 preflight: ...` until you publish the edge CA.
+> install stops during preflight until you publish the edge CA.
 > See [edge-anchor](edge-anchor/README.md).
 >
 > Kamiwaza 1.4 with the extension operator: a `kamiwaza-trust-bundle` without
