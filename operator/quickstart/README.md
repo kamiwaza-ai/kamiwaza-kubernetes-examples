@@ -1,8 +1,11 @@
 # Fresh platform quickstart
 
-Install one Kamiwaza `1.3.0` platform with three Helm releases. The manager
-runs in `kamiwaza-examples-system` and watches only the dedicated
+Install one Kamiwaza platform with two Helm releases. The manager runs in
+`kamiwaza-examples-system` and watches only the dedicated
 `kamiwaza-examples` namespace.
+
+The release image examples use Kamiwaza `1.5.0`. To test `develop`, use charts
+and image digests from the same reviewed development build.
 
 **Tags:** #operator #quickstart #fresh-install #namespaced #helm
 
@@ -12,47 +15,99 @@ or explicitly approved cluster. It does not adopt an existing installation.
 Helm is the complete install interface. Each lifecycle step is a Helm release
 operation:
 
-| Order | Chart                         | Installed by          | Owns                                                         |
-| ----- | ----------------------------- | --------------------- | ------------------------------------------------------------ |
-| 1     | `kamiwaza-platform-bootstrap` | Cluster administrator | Gateway API definitions and the agent-sandbox controller     |
-| 2     | `kamiwaza-platform-operator`  | Cluster administrator | The manager, every CRD it serves, RBAC, and the admin policy |
-| 3     | `kamiwaza-platform`           | Platform installer    | One `KamiwazaPlatform` and its `helm test`                   |
+| Order | Chart                        | Installed by          | Owns                                                         |
+| ----- | ---------------------------- | --------------------- | ------------------------------------------------------------ |
+| 1     | `kamiwaza-platform-operator` | Cluster administrator | The manager, every CRD it serves, RBAC, and the admin policy |
+| 2     | `kamiwaza-platform`          | Platform installer    | One `KamiwazaPlatform` and its `helm test`                   |
 
 The `KamiwazaPlatform` is always in a different release from its CRD. Upgrade
-release 2 before release 3.
+release 1 before release 2.
 
 ## Prerequisites
 
 - All [operator prerequisites](../README.md#common-prerequisites).
 - Kubernetes `1.34` to `1.37`. The chart `kubeVersion` refuses other versions.
 - Helm `4.2` or later, and `kubectl`.
-- The three charts at one reviewed release: a signed, version-pinned OCI
-  release, or a reviewed local operator checkout pinned to a commit.
-- The manager image digest published with the same release.
+- Both charts from the same verified release, or both from one pinned operator
+  checkout for development testing.
+- The matching manager image digest. For a source checkout, also obtain the
+  three reviewed transport image digests.
 - No other controller that ships the `ModelDeployment` or
-  `KamiwazaExtension` CRDs. Release 2 owns those CRDs, and Helm refuses to
+  `KamiwazaExtension` CRDs. Release 1 owns those CRDs, and Helm refuses to
   install a CRD that another release or a manual apply owns.
 - Registry access for the operator and platform images.
 - The signed license file, if your application build enforces a license.
 
 ## 1. Set installation inputs
 
-For published charts, pin the chart versions and the manager image digest
-supplied with your Kamiwaza release:
+Set the site inputs before you select a chart source:
 
 ```bash
-export CHART_REPOSITORY=oci://registry.example.com/kamiwaza
-export CHART_VERSION=0.1.0
-read -rp "Operator image digest (sha256:...): " OPERATOR_IMAGE_DIGEST
+cd "$(git rev-parse --show-toplevel)/operator/quickstart"
 export KAMIWAZA_STORAGE_CLASS=gp3-csi
 export KAMIWAZA_DOMAIN=kamiwaza-examples.example.com
 export KAMIWAZA_CLUSTER_ISSUER=example-ca
-helm show chart "${CHART_REPOSITORY}/kamiwaza-platform-operator" --version "${CHART_VERSION}"
 ```
 
-For a reviewed local checkout, set `CHART_REPOSITORY` to the checkout's
-`charts` directory, record the checkout commit, and omit every `--version`
-flag below.
+### Release images: Kamiwaza `1.5.0`
+
+Use both charts and the image inventory from the same signed `1.5.0` release.
+This is the Kamiwaza inventory version, not a tag for each component image.
+
+- Manager: use the image digest from the `1.5.0` operator release.
+- Platform: use the `1.5.0` digest pins for Core, the frontend, identity,
+  the databases, and the other platform services.
+- Transport: use the `1.5.0` digest pins for the certificate signer, workload
+  identity agent, and Envoy transport proxy.
+
+Verify the release artifact as described in the
+[reviewed image inventory workflow](../reviewed-image-inventory/).
+Set `RELEASE_METADATA` to its `dist/compatibility.json`. Use `jq` to inspect
+the exact platform and transport references. Do not copy this output into
+the development values. The command rejects other versions:
+
+```bash
+jq -er '
+  if .platformVersion == "1.5.0" then
+    .reviewedImages[] | [.capability, .role, .reference] | @tsv
+  else
+    error("Expected the Kamiwaza 1.5.0 image inventory")
+  end
+' "${RELEASE_METADATA:?Set the path to the verified release metadata}"
+```
+
+Do not install images by tag alone.
+
+```bash
+export CHART_REPOSITORY=oci://registry.example.com/kamiwaza
+read -rp "Helm chart version from the 1.5.0 release: " CHART_VERSION
+export CHART_VERSION
+chart_version_args=(--version "${CHART_VERSION:?Set the published Helm chart version}")
+read -rp "1.5.0 operator image digest (sha256:...): " OPERATOR_IMAGE_DIGEST
+export OPERATOR_IMAGE_DIGEST
+```
+
+### Development images: current `develop`
+
+Record the exact `develop` commit you test. Use the charts from that checkout
+and the manager image digest from its matching build. Do not use the `1.5.0`
+image inventory for this test.
+
+```bash
+export CHART_REPOSITORY=/absolute/path/to/pinned/operator/charts
+chart_version_args=()
+read -rp "Develop operator image digest (sha256:...): " OPERATOR_IMAGE_DIGEST
+export OPERATOR_IMAGE_DIGEST
+```
+
+For both paths, inspect the selected chart metadata:
+
+```bash
+helm show chart "${CHART_REPOSITORY}/kamiwaza-platform-operator" "${chart_version_args[@]}"
+helm show chart "${CHART_REPOSITORY}/kamiwaza-platform" "${chart_version_args[@]}"
+```
+
+For the release path, check that the platform chart has `appVersion: 1.5.0`.
 
 Copy the two checked-in values files, then replace their lab values together:
 
@@ -66,6 +121,14 @@ sed -i "s/kamiwaza-examples.example.com/${KAMIWAZA_DOMAIN}/g" \
 sed -i "s/name: example-ca/name: ${KAMIWAZA_CLUSTER_ISSUER}/" \
   operator-values.local.yaml
 ```
+
+For a source chart, obtain the transport inventory from the reviewed build
+for the exact `develop` commit you recorded. Confirm it matches the chart
+source commit before copying any references. Add `adminPolicy.images.pinned`
+to `operator-values.local.yaml` with one `platformTransport` entry for each
+role: `certificateSigner`, `workloadIdentityAgent`, and `pinnedTransportProxy`.
+Each entry has `capability`, `role`, and a pullable digest-pinned `reference`.
+Stop if any pin is missing, all zero, or from a different build.
 
 Review the resulting files. The platform StorageClass and domain must be
 allowed by the admin policy in `operator-values.local.yaml`.
@@ -89,17 +152,12 @@ The admin policy selects the `CertManager` trust policy. The operator requests
 platform certificates from the named ClusterIssuer. The platform composes its
 own trust bundle, so trust-manager is not a prerequisite.
 
-The platform publishes standard Gateway API `HTTPRoute` objects onto one
-administrator-owned `Gateway`. The admin policy names it `kamiwaza-gateway`, in
-the platform namespace, with an HTTPS listener named `https`. Create that
-Gateway and its listener certificate after step 3, with the
-[Gateway API external access](../../networking/gateway-api-external-access/)
-scenario or your own conformant implementation. The platform names no
-implementation.
+The operator exposes the platform through a `ClusterIP` Service. The quickstart
+does not require a Gateway, Ingress, or public DNS route.
 
 ## 3. Create namespaces and Secrets
 
-The cluster administrator creates both namespaces before release 2, because
+The cluster administrator creates both namespaces before release 1, because
 the manager receives Roles in the namespace it watches. The Secrets stay local
 to their namespaces.
 
@@ -134,40 +192,31 @@ pre-created Secrets instead.
 
 ## 4. Install the shared manager
 
-Release 1 installs the Gateway API definitions and the shared agent-sandbox
-controller. Set `gatewayAPI.manageDefinitions=false` when another
-administrator or distribution already owns the Gateway API CRDs.
-
-```bash
-helm upgrade --install kamiwaza-platform-bootstrap \
-  "${CHART_REPOSITORY}/kamiwaza-platform-bootstrap" \
-  --version "${CHART_VERSION}" \
-  --namespace kamiwaza-examples-system \
-  --set agentSandbox.namespace=kamiwaza-examples-system \
-  --set agentSandbox.createNamespace=false \
-  --set-json 'agentSandbox.imagePullSecrets=[{"name":"kamiwaza-image-pull"}]' \
-  --rollback-on-failure \
-  --timeout=10m
-```
-
-Release 2 installs the manager, every CRD it serves, its RBAC, and the
+Release 1 installs the manager, every CRD it serves, its RBAC, and the
 immutable admin policy. The Helm release namespace places the manager.
-`manager.watchNamespaces` grants the bounded watch authority. Preview the
-rendered release, then install it:
+`manager.watchNamespaces` grants bounded watch authority. The quickstart uses
+`ExtensionManaged` capacity and does not install an Agent Sandbox controller.
+Preview the rendered release, then install it:
 
 ```bash
 helm template kamiwaza-platform-operator \
   "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  --version "${CHART_VERSION}" \
+  "${chart_version_args[@]}" \
   --namespace kamiwaza-examples-system \
   --values operator-values.local.yaml \
   --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
   --set-json 'image.pullSecrets=["kamiwaza-image-pull"]' \
   >/tmp/kamiwaza-platform-operator.yaml
+```
 
+Before installing, compare the rendered manager digest and all three
+transport pins with the verified inventory for the selected release or
+development build. Stop if a reference differs.
+
+```bash
 helm upgrade --install kamiwaza-platform-operator \
   "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  --version "${CHART_VERSION}" \
+  "${chart_version_args[@]}" \
   --namespace kamiwaza-examples-system \
   --values operator-values.local.yaml \
   --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
@@ -180,27 +229,36 @@ kubectl -n kamiwaza-examples-system rollout status \
   --timeout=5m
 ```
 
-Release 2 ships its CRDs as kept release templates. `helm upgrade` applies a
+Release 1 ships its CRDs as kept release templates. `helm upgrade` applies a
 schema change together with the manager that needs it, and `helm uninstall`
 keeps the CRDs and every custom resource. Do not install a second extension or
 model manager.
 
 ## 5. Install the platform
 
-Release 3 renders exactly one `KamiwazaPlatform`. The chart's
+Release 2 renders exactly one `KamiwazaPlatform`. The chart's
 `values.schema.json` comes from the served CRD schema, so Helm refuses a field
-the operator does not serve. `spec.version` and `spec.images.pinned` keep the
-reviewed values the chart ships.
+the operator does not serve. The chart provides `spec.version` and the
+matching `spec.images.pinned` defaults. Do not override either one for this
+quickstart. The prepared release chart sets the transport pins in operator
+policy. A source install uses the transport pins you supplied in step 1.
 
 ```bash
 helm template kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" \
+  "${chart_version_args[@]}" \
   --namespace kamiwaza-examples \
   --values platform-values.local.yaml \
   >/tmp/kamiwaza-platform.yaml
+```
 
+Before installing, check `spec.version` and `spec.images.pinned` in the
+rendered `KamiwazaPlatform` against the selected inventory. For a release
+install, `spec.version` must be `1.5.0`. For development, use the version and
+pins from the same reviewed build as the charts.
+
+```bash
 helm upgrade --install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" \
+  "${chart_version_args[@]}" \
   --namespace kamiwaza-examples \
   --values platform-values.local.yaml \
   --timeout=5m
@@ -244,33 +302,31 @@ helm test kamiwaza --namespace kamiwaza-examples --timeout 35m
 ./verify.sh
 ```
 
-`verify.sh` requires an available manager Deployment, the platform `Ready`
-condition, and `status.currentVersion` equal to `1.3.0`. It also lists
-`ModelDeployment` objects. A fresh quickstart has none, and an empty list is
-the expected result.
+`verify.sh` checks that the manager is available and the platform is Ready
+at the current generation. It also checks that `status.currentVersion`
+matches `spec.version`. A fresh quickstart has no `ModelDeployment` objects.
 
 ## Cleanup
 
-Use the [deletion and retention](../deletion/) workflow. Remove release 3
-first:
+Use the [deletion and retention](../deletion/) workflow. Remove release 2 first:
 
 ```bash
 helm uninstall kamiwaza --namespace kamiwaza-examples
+kubectl -n kamiwaza-examples wait --for=delete kamiwazaplatform/kamiwaza --timeout=10m
 ```
 
 This deletes the `KamiwazaPlatform`. Under `deletionPolicy: RetainData`, its
 volumes and credentials stay, and a later install of the same platform adopts
-them. Do not uninstall release 2 before the platform finalizer completes.
-Uninstalling release 2 keeps the CRDs and every custom resource.
+them. Do not uninstall release 1 before the platform finalizer completes.
+Uninstalling release 1 keeps the CRDs and every custom resource.
 
-## How these inputs were validated
+## Validate changes to the inputs
 
-| File                                         | Validated with                                                                                                                                                                                                                                                                                                          |
-| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [operator-values.yaml](operator-values.yaml) | `helm template` against the operator chart, which checks `values.schema.json`. The rendered admin policy loads through the manager's policy loader. The rendered namespaced objects pass `kubectl apply --dry-run=server --validate=strict`, with namespaces substituted for ones that exist on the validating cluster. |
-| [platform-values.yaml](platform-values.yaml) | `helm template` against the platform chart, which checks the CRD-generated `values.schema.json`. The rendered `KamiwazaPlatform`, test RBAC, and test Pod pass `kubectl apply --dry-run=server --validate=strict` against the served CRD.                                                                               |
+Render both charts with `helm template`. This checks the chart values against
+their schemas. On a disposable cluster, use server-side dry-run to check the
+rendered `KamiwazaPlatform` against the served CRD. Dry-run does not test
+reconciliation.
 
-Every image digest comes from the operator release's reviewed-image record,
-through the platform chart defaults. To pin a different reviewed set, use the
-[reviewed image inventory workflow](../reviewed-image-inventory/). Never
-substitute tags or hand-edit one digest without the related release roles.
+To change the platform image set, follow the
+[reviewed image inventory workflow](../reviewed-image-inventory/).
+Keep all image roles on the same reviewed set.
