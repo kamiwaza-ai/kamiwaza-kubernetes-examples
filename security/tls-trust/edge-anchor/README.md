@@ -1,5 +1,7 @@
 # Edge anchor for GreyMatter and BYO edge certificates
 
+> **Historical or lab-only.** Do not apply this as an operator runbook. See [verification status](../../../VERIFICATION.md).
+
 **Scenario:** you are installing or upgrading to Kamiwaza 1.4 on OpenShift with
 GreyMatter, or on Istio or Envoy with an edge certificate the chart did not
 issue from a CA it holds: your own certificate (`network.tls.mode: byo`, the

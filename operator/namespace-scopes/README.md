@@ -1,5 +1,7 @@
 # Manager placement and namespace scope
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 Choose where the shared manager runs and which namespaces it can watch. Placement, watch scope, and target mutation authority are separate administrator decisions.
 
 **Tags:** #operator #rbac #namespaces #multi-tenant

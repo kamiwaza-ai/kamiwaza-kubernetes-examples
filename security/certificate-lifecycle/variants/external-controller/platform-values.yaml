@@ -1,4 +1,4 @@
-# Platform values for the ControllerIssued variant (release 3 of the quickstart).
+# Platform values for the ControllerIssued variant (release 2 of the quickstart).
 # spec.version and spec.images.pinned keep the reviewed values the chart ships.
 name: kamiwaza
 

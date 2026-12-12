@@ -23,9 +23,9 @@ Two policy blocks name certificates, and they are separate:
 
 ## Prerequisites
 
-- A **dedicated test cluster** with the quickstart prerequisites: cert-manager, the ClusterIssuer `example-ca`, Gateway API, the StorageClass `example-rwo`, and the operator image digest. Each variant's `operator-values.yaml` replaces the operator values of the shared manager release and moves its watch scope. Do not run it against an installation other people use.
+- A dedicated cluster that meets the [quickstart prerequisites](../../operator/quickstart/). Each variant sets its own watch scope. Do not replace the policy on a shared installation.
 - An administrator-owned control that protects pod-to-pod traffic in the platform namespace, such as a service mesh. Each variant declares the Ray internal hop as `MeshDelegated` and `AdminAttested`; see [../migration/](../migration/#why-stage-1-is-more-than-one-field).
-- A Gateway `kamiwaza-gateway` in the variant namespace with an `https` listener for the variant domain. Its listener certificate must chain to an authority in the published trust bundle, or the certificate check fails.
+- A TLS path to the Envoy edge for the variant's domain. Use an administrator-owned front door if needed. Its client connection must verify with the published bundle.
 - `ControllerIssued` only: the ClusterIssuer that `transport.issuance.controllerIssued.issuerRef` names (`example-ca` here).
 - `AdministratorSupplied` only: the Secrets `supplied-server-authority` and `supplied-client-authority` (key `ca.crt`) in the operator namespace, issued by your PKI.
 
@@ -33,19 +33,19 @@ Replace `example-rwo`, `example-ca`, and the `*.example.invalid` domains. Never 
 
 ## Apply and verify
 
-Run one variant at a time. Follow the [quickstart](../../operator/quickstart/) for release 1 and for the pull and license Secrets, with the variant namespace in place of `kamiwaza-examples`.
+Run one variant at a time. Reuse the quickstart chart inputs, pull and license Secrets, and matching transport pins for a source chart. Use the variant namespace in place of `kamiwaza-examples`.
 
 ```bash
-export CHART_REPOSITORY=oci://registry.example.com/kamiwaza   # as in the quickstart
 export MODE=platform-issued   # or external-controller, administrator-supplied
 export NS=kw-cert-platform    # or kw-cert-controller, kw-cert-supplied
 cd security/certificate-lifecycle
 
 kubectl apply -f variants/${MODE}/namespace.yaml
 
-# Release 2: the shared manager with this variant's policy.
+# Operator release: the manager and the variant policy.
 helm upgrade --install kamiwaza-platform-operator \
   "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
+  "${chart_version_args[@]}" \
   --namespace kamiwaza-examples-system \
   --values variants/${MODE}/operator-values.yaml \
   --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
@@ -53,8 +53,9 @@ helm upgrade --install kamiwaza-platform-operator \
   --rollback-on-failure --timeout=10m
 kubectl -n kamiwaza-examples-system rollout status deployment/kamiwaza-platform-operator --timeout=5m
 
-# Release 3: the platform.
+# Platform release: the KamiwazaPlatform.
 helm upgrade --install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
+  "${chart_version_args[@]}" \
   --namespace "${NS}" \
   --values variants/${MODE}/platform-values.yaml \
   --timeout=5m
@@ -142,12 +143,8 @@ kubectl -n "${NS}" get pvc
 - The operator computes the rotation projection (phase, consumer counts, blocking consumers) but does not publish it in `KamiwazaPlatform` status. Read the `trust` component reason and message, and the ledger ConfigMap.
 - The operator builds the `AdministratorSupplied` Secret contract but does not publish it in status. The `trust` component message names a missing Secret.
 
-## How this example was validated
+## Verification boundary
 
-| File                                 | Validated with                                                                                                                                                                                                                                              |
-| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `variants/*/operator-values.yaml`    | `helm template` of the operator chart, which checks `values.schema.json`. The rendered policy loads through the operator's loader `adminpolicy.LoadPolicy` (Full rules), and the Core and data reconcilers' own checks on the loaded policy refuse nothing. |
-| `variants/*/platform-values.yaml`    | `helm template` of the platform chart. The rendered `KamiwazaPlatform` passes `kubectl create --dry-run=server --validate=strict` against the served CRD, with the namespace substituted for one that exists.                                               |
-| `variants/*/certificate-checks.yaml` | `kubectl create --dry-run=server --validate=strict`, with the namespace substituted.                                                                                                                                                                        |
-| `variants/*/namespace.yaml`          | `kubectl create --dry-run=server --validate=strict`.                                                                                                                                                                                                        |
-| `rotation/*.yaml`                    | `kubectl apply --server-side --field-manager=platform-operator-user --dry-run=server --validate=strict` against a live platform object — accepted.                                                                                                          |
+Offline tests and a prior cert-manager lab do not prove every issuance mode.
+See [scenario status](../../VERIFICATION.md). Qualify the handshake, renewal,
+and consumer transition separately for each mode.

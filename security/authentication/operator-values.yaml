@@ -21,11 +21,6 @@ adminPolicy:
       - example-rwo
       - absent-class
     allowedSharedClassNames: []
-  routing:
-    gateway:
-      name: identity-gateway
-      namespace: gateway-system
-      sectionName: https
   trust:
     managementPolicy: CertManager
     issuer:
@@ -70,8 +65,6 @@ adminPolicy:
     adoptionAllowed: false
     deleteAllAllowed: false
     genericSecretRotationAllowed: false
-    approvedForwardOnlyUpgradeTargets:
-      - 1.3.0
   extensions:
     # The sandbox provider runs in the runtime namespace, so that namespace
     # must be one the manager watches.
@@ -96,16 +89,6 @@ adminPolicy:
       versionConstraint: ">=0.22.0 <1.0.0"
       evidenceSource: AdminAttested
       namespace: kw-auth-built-in
-    routing:
-      managementPolicy: External
-      versionConstraint: ">=1.28.0 <2.0.0"
-      evidenceSource: AdminAttested
-      namespace: gateway-system
-    gatewayAPI:
-      managementPolicy: External
-      versionConstraint: ">=1.5.0 <2.0.0"
-      evidenceSource: AdminAttested
-      namespace: gateway-system
   domains:
     allocationMode: ExplicitAllowlist
     allowedDomains:
@@ -154,8 +137,6 @@ adminPolicy:
     edge:
       listenerCertificate: PlatformIssued
       listenerCertificateSecretName: kamiwaza-gateway-tls
-      httpsRedirect: RequireWhenSupported
-      backendTLS: RequireWhenSupported
     internal:
       defaultTransport: PlatformTLS
       workloadIngressFloor: true

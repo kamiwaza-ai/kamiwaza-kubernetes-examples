@@ -1,5 +1,7 @@
 # Persistent multi-service extension
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 ## Purpose
 
 Run a two-component extension. The `api` component depends on the `worker` component. The worker writes idempotent results to a retained state volume. A bounded Job submits one workflow, evicts one worker Pod, and verifies the same durable result after replacement.

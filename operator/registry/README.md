@@ -1,5 +1,7 @@
 # Administrator-owned development registry
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 Deploy a small authenticated OCI registry for isolated development clusters.
 
 **Tags:** #operator #registry #development #storage
@@ -107,7 +109,7 @@ overlay, in that order:
 ```bash
 helm upgrade kamiwaza-platform-operator \
   "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  --version "${CHART_VERSION}" \
+  "${chart_version_args[@]}" \
   --namespace kamiwaza-examples-system \
   --values ../quickstart/operator-values.local.yaml \
   --values operator-values.yaml \

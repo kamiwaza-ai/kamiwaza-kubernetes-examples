@@ -1,5 +1,7 @@
 # Kaizen offline frontend font hotfix (0.13.0)
 
+> **Historical or lab-only.** Do not apply this as an operator runbook. See [verification status](../../../../VERIFICATION.md).
+
 Use this only for disconnected `release/0.13.0` installs where one or more
 Kaizen frontends fail during their App Garden startup rebuild because
 `next/font/google` tries to reach Google Fonts.

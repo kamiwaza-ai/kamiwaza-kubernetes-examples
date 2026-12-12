@@ -1,5 +1,7 @@
 # Failure modes: what the platform says when something it does not own is missing
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 **Scenario:** read the transport plane's failure surface before you meet it in production. Every dependency the platform does not own — an external PKI, a certificate controller, the signer, an enforcing proxy, a Gateway — has a named outcome, a retry class, and an owner.
 
 **Tags:** #security #transport #failure #fail-closed #reasons

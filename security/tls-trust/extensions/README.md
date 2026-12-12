@@ -1,5 +1,7 @@
 # Extension trust (declared pods + Kaizen sandboxes) — 0.13.0
 
+> **Historical or lab-only.** Do not apply this as an operator runbook. See [verification status](../../../VERIFICATION.md).
+
 Use this folder **after** the parent [`../`](../) packet is green for core / Ray.
 
 > **The mechanism is the mutating admission webhook:

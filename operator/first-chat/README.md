@@ -1,5 +1,7 @@
 # First chat quickstart
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 Run one chat completion on a small CPU model. Use the existing platform and
 one `ModelDeployment`. Do not install a second platform.
 

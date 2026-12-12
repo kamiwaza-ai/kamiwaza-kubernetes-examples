@@ -1,5 +1,7 @@
 # Tomo shared-workroom isolation
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 Deploy the real Tomo application from the Kamiwaza application catalog, then prove that two tenants share the main platform and its published models without sharing private agents, conversations, files, or credentials.
 
 **Tags:** #multi-tenancy #tomo #rebac #workrooms #models
@@ -18,7 +20,7 @@ The current catalog identifier is `kaizen`; the displayed product name may be To
 ## Prerequisites
 
 1. A Ready platform with ReBAC enabled and community fallback disabled. Start with the [operator quickstart](../../operator/quickstart/), then apply the selected [authentication profile](../../security/authentication/).
-2. At least one Ready model that an administrator deployed through the Kamiwaza UI or Core API. Core lists only the models it deployed. A `ModelDeployment` that you apply with `kubectl` is not in Core inventory, so Tomo cannot use it. The quickstart declares no model.
+2. At least one Ready model listed in the selected Core build and authorized for the test users. Prefer an administrator-deployed model. For a declarative model, verify both Core inventory and a permitted inference request. The quickstart does not deploy a model.
 3. Tomo present in the application catalog for the selected release.
 4. Three test identities:
    - Tenant A owner
@@ -26,7 +28,7 @@ The current catalog identifier is `kaizen`; the displayed product name may be To
    - Tenant B user
 5. The identity provider issues matching `tenant_id` and `tenant` claims. The two Tenant A users receive the same value; the Tenant B user receives a different value.
 
-Configure claim mapping as described in [ReBAC tenants](../../security/rebac/#tenants). Tenant scope comes from the token claims. The operator does not configure a Core tenant registry, so there is no registry to populate. Relationship edges are no longer bootstrapped by CLI: grant them with the [plan, diff, apply workflow](../../security/rebac/) in that same directory, which previews every change and reports which producers own each edge before anything is written. Do not encode tenant membership in Kubernetes namespace names for this scenario.
+Configure claims with the administrator-supported identity profile. See [ReBAC tenants](../../security/rebac/#tenants). Grant test access through the selected release's supported product workflow. A Kubernetes namespace is not a Core tenant. Stop if the selected release cannot establish the test identities or their access.
 
 ## 1. Verify the main platform and shared model
 
@@ -67,20 +69,15 @@ Sign in as an authorized platform application administrator:
 
 Do not replace this step with a hand-written demonstration extension. The platform renders the release's actual Tomo Compose/template contract into its `KamiwazaExtension` resource.
 
-Find the generated resource without assuming its generated name or installation namespace:
+Find the generated resource. Match it to the deployment you just created.
+If several resources match the catalog identifier, do not select the first.
 
 ```bash
 kubectl get kamiwazaextensions.extensions.kamiwaza.io -A \
   -l extensions.kamiwaza.io/name=kaizen
 
-TOMO_NAMESPACE="$(kubectl get kamiwazaextensions.extensions.kamiwaza.io -A \
-  -l extensions.kamiwaza.io/name=kaizen \
-  -o jsonpath='{.items[0].metadata.namespace}')"
-TOMO_EXTENSION="$(kubectl get kamiwazaextensions.extensions.kamiwaza.io -A \
-  -l extensions.kamiwaza.io/name=kaizen \
-  -o jsonpath='{.items[0].metadata.name}')"
-test -n "${TOMO_NAMESPACE}"
-test -n "${TOMO_EXTENSION}"
+test -n "${TOMO_NAMESPACE:?Set the namespace of the reviewed deployment}"
+test -n "${TOMO_EXTENSION:?Set the name of the reviewed deployment}"
 kubectl -n "${TOMO_NAMESPACE}" wait \
   --for=condition=Ready \
   "kamiwazaextension/${TOMO_EXTENSION}" \

@@ -1,4 +1,4 @@
-# Overlay for release 2, the kamiwaza-platform-operator chart.
+# Overlay for release 1, the kamiwaza-platform-operator chart.
 #
 # Pass this file after ../../operator/quickstart/operator-values.yaml. Helm
 # merges maps but replaces lists, so each list below restates the quickstart

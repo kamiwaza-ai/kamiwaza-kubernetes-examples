@@ -1,5 +1,5 @@
 # Operator values for the ControllerIssued variant. This file replaces the operator
-# values of the shared manager release (release 2 of the quickstart). It is
+# values of the shared manager release (release 1 of the quickstart). It is
 # not a fragment: apply it to a dedicated test installation, because it
 # moves the manager's watch scope to kw-cert-controller.
 #
@@ -26,11 +26,6 @@ adminPolicy:
     allowedClassNames:
       - example-rwo
     allowedSharedClassNames: []
-  routing:
-    gateway:
-      name: kamiwaza-gateway
-      namespace: ""
-      sectionName: https
   trust:
     managementPolicy: CertManager
     issuer:
@@ -61,7 +56,6 @@ adminPolicy:
     adoptionAllowed: false
     deleteAllAllowed: false
     genericSecretRotationAllowed: false
-    approvedForwardOnlyUpgradeTargets: []
   transport:
     issuance:
       # The operator creates namespaced certificate intent; the approved

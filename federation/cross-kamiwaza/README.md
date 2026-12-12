@@ -1,5 +1,7 @@
 # Cross-Kamiwaza federation
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 ## Purpose
 
 Declare two independent Kamiwaza installations that trust each other without merging trust domains or transferring resource authority. Each installation accepts its own one-way `FederationLink`. Mutual trust needs both links.

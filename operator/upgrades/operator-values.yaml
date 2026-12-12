@@ -1,8 +1,0 @@
-# Overlay for the operator release from ../quickstart/. Pass it after the
-# quickstart operator values. It approves the forward-only 1.3.0 target.
-adminPolicy:
-  # Changing the admin policy needs a new revision.
-  revision: examples-upgrade-r1
-  operations:
-    approvedForwardOnlyUpgradeTargets:
-      - 1.3.0

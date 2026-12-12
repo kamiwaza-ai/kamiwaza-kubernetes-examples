@@ -1,5 +1,7 @@
 # Apply configuration changes, reinstall, and uninstall
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 Change the configuration of a running platform, reinstall it, or uninstall it.
 Helm is the complete install interface (ADR-0066). Every change goes through
 one of the three quickstart releases.
@@ -8,11 +10,10 @@ one of the three quickstart releases.
 
 ## Where each setting lives
 
-| Release | Chart                         | Namespace                  | Change here                                              |
-| ------- | ----------------------------- | -------------------------- | -------------------------------------------------------- |
-| 1       | `kamiwaza-platform-bootstrap` | `kamiwaza-examples-system` | Cluster prerequisites the cluster team owns              |
-| 2       | `kamiwaza-platform-operator`  | `kamiwaza-examples-system` | Manager, RBAC, CRDs, and the immutable admin policy      |
-| 3       | `kamiwaza-platform`           | `kamiwaza-examples`        | The `KamiwazaPlatform` spec: domain, components, scaling |
+| Release | Chart                        | Namespace                  | Change here                                              |
+| ------- | ---------------------------- | -------------------------- | -------------------------------------------------------- |
+| 1       | `kamiwaza-platform-operator` | `kamiwaza-examples-system` | Manager, RBAC, CRDs, and the immutable admin policy      |
+| 2       | `kamiwaza-platform`          | `kamiwaza-examples`        | The `KamiwazaPlatform` spec: domain, components, scaling |
 
 Each release takes the quickstart values file first and your overlay last.
 Helm merges maps and replaces lists, so an overlay list must restate every
@@ -33,7 +34,7 @@ reconcile. See [drift repair](../../operator/drift-repair/).
 
 ```bash
 helm template kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" \
+  "${chart_version_args[@]}" \
   --namespace kamiwaza-examples \
   --values ../../operator/quickstart/platform-values.local.yaml \
   --values platform-overrides.yaml \
@@ -41,15 +42,15 @@ helm template kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
   kubectl diff --server-side -f -
 ```
 
-Helm validates the values against the chart schema. The schema of release 3
+Helm validates the values against the platform chart schema. The schema
 comes from the served CRD, so Helm refuses a field the operator does not
 serve.
 
-## 2. Apply a platform change (release 3)
+## 2. Apply a platform change
 
 ```bash
 helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" \
+  "${chart_version_args[@]}" \
   --namespace kamiwaza-examples \
   --values ../../operator/quickstart/platform-values.local.yaml \
   --values platform-overrides.yaml \
@@ -62,7 +63,7 @@ helm test kamiwaza --namespace kamiwaza-examples --timeout 35m
 `helm upgrade` returns before the operator converges. `helm test` waits for
 `Ready=True` at the current `observedGeneration`.
 
-## 3. Apply an administrator policy change (release 2)
+## 3. Apply an administrator policy change
 
 The admin policy is immutable inside one manager revision. A change rolls the
 manager. Bump `adminPolicy.revision` with every policy change.
@@ -70,7 +71,7 @@ manager. Bump `adminPolicy.revision` with every policy change.
 ```bash
 helm upgrade kamiwaza-platform-operator \
   "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  --version "${CHART_VERSION}" \
+  "${chart_version_args[@]}" \
   --namespace kamiwaza-examples-system \
   --values ../../operator/quickstart/operator-values.local.yaml \
   --values operator-overrides.yaml \
@@ -86,7 +87,7 @@ A chart version change follows [chart upgrades](../../operator/chart-upgrades/).
 
 ## 4. Reinstall the platform
 
-Uninstall release 3, wait for the finalizer, then install it again. The
+Uninstall the platform release, wait for the finalizer, then install it again. The
 quickstart sets `deletionPolicy: RetainData`, so volumes and generated
 credentials stay, and the new platform adopts them.
 
@@ -97,7 +98,7 @@ kubectl -n kamiwaza-examples wait --for=delete \
 kubectl -n kamiwaza-examples get pvc
 
 helm upgrade --install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" \
+  "${chart_version_args[@]}" \
   --namespace kamiwaza-examples \
   --values ../../operator/quickstart/platform-values.local.yaml \
   --timeout=5m
@@ -111,7 +112,7 @@ the full retention checks, see
 ## 5. Uninstall
 
 Uninstall in reverse order. Wait for the platform finalizer before you remove
-release 2.
+the operator release.
 
 ```bash
 helm uninstall kamiwaza --namespace kamiwaza-examples
@@ -120,7 +121,7 @@ kubectl -n kamiwaza-examples wait --for=delete \
 helm uninstall kamiwaza-platform-operator --namespace kamiwaza-examples-system
 ```
 
-Release 2 keeps its CRDs and every custom resource. Retained PVCs and Secrets
+The operator release keeps its CRDs and every custom resource. Retained PVCs and Secrets
 stay until you delete them.
 
 **Warning:** Deleting a retained PVC permanently deletes its data. Take a

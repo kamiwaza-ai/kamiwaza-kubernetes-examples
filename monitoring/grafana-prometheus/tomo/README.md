@@ -1,5 +1,7 @@
 # Tomo monitoring
 
+> See [verification status](../../../VERIFICATION.md) for observed results and unverified steps.
+
 `connect-tomo.sh` connects every installed Tomo extension to this monitoring stack for two dashboards:
 
 - `../dashboards/kam-10-tomo-product.json`, **Tomo product insight**: how do members use Tomo, where do they struggle, and which features earn their place?

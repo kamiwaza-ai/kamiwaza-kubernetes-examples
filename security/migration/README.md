@@ -1,5 +1,7 @@
 # Migration: from an installation with no transport policy to a hardened one
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 **Scenario:** adopt the transport contract on a cluster that is already running, in three stages, without a flag day. Each stage is a values file for the operator release. Render it before you apply it, and go back to the previous values to reverse it.
 
 **Tags:** #security #transport #migration #dual-topology #profiles

@@ -15,9 +15,6 @@ adminPolicy:
   images:
     allowedRepositoryPrefixes:
       - docker.io/library/
-  domains:
-    allowedDomains:
-      - webhook.kamiwaza.example.test
   extensions:
     allowedNamespaces:
       - kamiwaza-examples

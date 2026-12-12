@@ -1,5 +1,7 @@
 # Apply a reviewed image inventory
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 Use the image inventory shipped with a Kamiwaza release to create auditable
 `KamiwazaPlatform.spec.images.pinned` intent. This workflow works for every
 qualified image variant because the platform API records image digests, not a
@@ -89,7 +91,7 @@ chart defaults. This step does not contact the cluster:
 
 ```bash
 helm template kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" \
+  "${chart_version_args[@]}" \
   --namespace kamiwaza-examples \
   --values ../quickstart/platform-values.local.yaml \
   --values kamiwaza-images.values.json \
@@ -112,7 +114,7 @@ adding a tag or widening repository policy without review.
 
 ```bash
 helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" \
+  "${chart_version_args[@]}" \
   --namespace kamiwaza-examples \
   --values ../quickstart/platform-values.local.yaml \
   --values kamiwaza-images.values.json \

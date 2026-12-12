@@ -8,30 +8,34 @@ Declare a production-shaped platform with immutable images, existing Secret refe
 
 This security contract contains no credential or certificate value. Platform owners select only administrator-approved profiles. The operator issues or references short-lived identities and never exposes key material.
 
-Administrator policy lives in the operator chart values (`operator-values.yaml`). Tenant intent lives in `platform.yaml`. The platform pins every application image by digest with the reviewed values of the `kamiwaza-platform` chart.
+Administrator policy lives in `operator-values.yaml`. Platform intent lives in
+`platform.yaml`. Use only the reviewed image pins for the selected build.
 
-Telemetry export is off in this release of the example. See [Known operator gaps](#known-operator-gaps).
+This example keeps telemetry export off. It does not qualify production
+security. See [verification status](../../VERIFICATION.md).
 
 ## Prerequisites
 
-- Kubernetes 1.34 or later, the operator CRDs, and cert-manager and trust-manager at the versions in `operator-values.yaml`.
-- A conformant Gateway API implementation and the administrator-owned Gateway `kamiwaza-gateway` in `kw-production-secure`, with listener `https`.
+- Use the Kubernetes version, certificates, and release inputs from the [quickstart](../quickstart/).
+- For external access, use an [administrator-owned front door](../../networking/gateway-api-external-access/) to the owned Envoy edge.
 - The Prometheus Operator CRDs, because `adminPolicy.observability.monitoring.enabled` is `true`.
 - Nodes that carry the label `topology.kubernetes.io/zone`.
 - A StorageClass. Replace `example-rwo` in both files.
 - Every exact-name Secret in `platform.yaml` under `spec.secrets.existing`, plus `registry-pull` and `kamiwaza-registry-credentials`, from your secret-management system.
-- Published images for the transport certificate signer and the workload identity agent. The release data carries placeholder digests for these two images. Pin the images you built or received under `adminPolicy.images.pinned`, with `capability: platformTransport` and roles `certificateSigner` and `workloadIdentityAgent`. Add their repository prefix to `adminPolicy.images.allowedRepositoryPrefixes`.
+- For source charts, add all three matching `platformTransport` pins from the quickstart. Stop if one is missing, all zero, or not pullable.
 
 Replace all `example.invalid` values. Keep administrator values in a separately protected source. Tenant users receive only namespaced custom-resource permissions.
 
 ## Install the operator
 
-Use the [shared operator installation](../quickstart/) with this scenario's values:
+On a dedicated test cluster, create `namespace.yaml` before installing the manager.
+Add the pull Secrets in their target namespaces. Run the command with the quickstart chart inputs:
 
 ```bash
+kubectl apply -f namespace.yaml
 helm upgrade --install kamiwaza-platform-operator \
   "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  --version "${CHART_VERSION}" \
+  "${chart_version_args[@]}" \
   --namespace kamiwaza-examples-system \
   --values operator-values.yaml \
   --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
@@ -67,7 +71,8 @@ kubectl -n kw-production-secure get configmap kamiwaza-trust-bundle --show-label
 
 ## Failure behavior
 
-Storage, Gateway, and identity failures name their dependency. Transient outages stay in a waiting state and preserve data. Terminal policy errors stop until desired state changes. One dependency outage must not stop independent component convergence. Do not delete pods, remove finalizers, or patch status as recovery.
+Inspect the named dependency and its reason when a component waits or is
+blocked. Do not patch status or remove finalizers to bypass the condition.
 
 ## Cleanup
 
@@ -77,8 +82,3 @@ kubectl -n kw-production-secure get pvc,secret
 ```
 
 `RetainData` preserves data and identity material. External Gateway, certificate, registry, and secret-management systems stay untouched.
-
-## Known operator gaps
-
-- External telemetry export cannot be configured through the chart. The chart schema accepts `adminPolicy.observability.approvedSinks` only as a list of names. The operator policy loader reads each entry as an object with `name`, `endpoint`, and `protocol`, and refuses a name. Until these agree, keep `observability.mode: Disabled`.
-- The release data pins the certificate signer and the workload identity agent with placeholder digests. An administrator must pin real images, as the prerequisites say.

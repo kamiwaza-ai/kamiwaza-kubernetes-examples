@@ -1,5 +1,7 @@
 # Healthcheck probe kills a healthy container
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 **Scenario:** a pod logs that it started successfully (e.g. `✓ Ready`) but Kubernetes
 keeps restarting it into `CrashLoopBackOff`. The container's last state is
 **Exit Code 0 / Reason: Completed** — it did not crash, the **kubelet killed it**

@@ -1,102 +1,36 @@
-# Service access patterns
+# Platform access and diagnostics
 
-Reach platform Services for diagnosis without a public route. For user access,
-publish the platform through a Gateway: see
-[Gateway API external access](../gateway-api-external-access/).
+Use the operator-owned `kamiwaza-envoy` Service for platform HTTPS. Its `https` port (`443`) is the internal entry point. Its `ingress` port (`9443`) serves approved external front doors. Backend Services are not public entry points.
 
-**Tags:** #networking #port-forward #diagnostics
+**Verification:** In a lab, the edge served the frontend and OIDC discovery with verified TLS. Public DNS, a public listener, and sign-in need separate checks. See [status](../../VERIFICATION.md).
 
-## Service map
+## Verify the edge locally
 
-The operator creates these Services in the platform namespace. All are
-`ClusterIP`. The operator creates no `NodePort`, `LoadBalancer`, or `Ingress`.
-
-| Service                    | Port    | Protocol | Purpose                                 |
-| -------------------------- | ------- | -------- | --------------------------------------- |
-| `frontend`                 | `3000`  | HTTP     | Web interface, in-cluster               |
-| `frontend`                 | `3001`  | HTTPS    | Web interface, Gateway backend          |
-| `core-api`                 | `7777`  | HTTP     | Application API, in-cluster             |
-| `core-api-edge`            | `7779`  | HTTPS    | Application API, Gateway backend        |
-| `keycloak`                 | `443`   | HTTPS    | Identity provider                       |
-| `keycloak`                 | `9000`  | HTTPS    | Identity provider health and management |
-| `core-raycluster-head-svc` | `8265`  | HTTP     | Ray dashboard                           |
-| `seaweedfs`                | `8333`  | HTTP     | Object storage S3 API                   |
-| `spicedb`                  | `50051` | gRPC     | Relationship store                      |
-| `core-postgres`            | `5432`  | TLS      | Application database                    |
-| `core-etcd`                | `2379`  | mTLS     | Coordination store                      |
-
-Operator-owned NetworkPolicies admit only the platform namespace and the
-manager namespace to these Services. `kubectl port-forward` connects inside
-the Pod network namespace, so it works for an operator with `pods/portforward`
-permission.
-
-## Prerequisites
-
-- A `Ready` platform. The commands use the quickstart namespace
-  `kamiwaza-examples`.
-- `kubectl` with `get` on Services and Pods, and `create` on
-  `pods/portforward`, in that namespace.
-
-## Port-forward
-
-Run each command in its own terminal, or append `&` and stop the jobs later.
+Use a Ready [quickstart platform](../../operator/quickstart/) and a kube context you have reviewed. Use an authorized administrator account with port-forward permission. Bind the forward to loopback only:
 
 ```bash
-export NS=kamiwaza-examples
-
-# Application API health: http://localhost:7777/healthz
-kubectl -n "${NS}" port-forward svc/core-api 7777:7777
-
-# Ray dashboard: http://localhost:8265
-kubectl -n "${NS}" port-forward svc/core-raycluster-head-svc 8265:8265
-
-# Identity provider: https://localhost:8443/realms/kamiwaza
-kubectl -n "${NS}" port-forward svc/keycloak 8443:443
-
-# Web interface: http://localhost:3000
-kubectl -n "${NS}" port-forward svc/frontend 3000:3000
+NS=kamiwaza-examples
+kubectl -n "$NS" port-forward --address 127.0.0.1 svc/kamiwaza-envoy 8443:443
 ```
 
-The web interface and the identity provider build redirects from
-`KamiwazaPlatform.spec.domain`. A browser login through `localhost` therefore
-leaves `localhost`. Use the Gateway route for interactive login.
-
-## Verification
+In another terminal, set `PLATFORM_DOMAIN` from `spec.domain`. Point curl at the forward without changing the TLS hostname or HTTP authority. Use the server CA that signs the platform listener:
 
 ```bash
-curl -s -o /dev/null -w '%{http_code}\n' http://localhost:7777/healthz
-curl -sk -o /dev/null -w '%{http_code}\n' \
-  https://localhost:8443/realms/kamiwaza/.well-known/openid-configuration
-curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8265/
+host=${PLATFORM_DOMAIN:?Set the platform domain}
+ca=${PLATFORM_CA_FILE:?Set the approved server CA file}
+curl --fail --silent --show-error --cacert "$ca" \
+  --connect-to "$host:443:127.0.0.1:8443" "https://$host/" >/dev/null
+curl --fail --silent --show-error --cacert "$ca" \
+  --connect-to "$host:443:127.0.0.1:8443" "https://$host/.well-known/openid-configuration" |
+  jq -e --arg origin "https://$host" '.issuer | startswith($origin + "/")'
 ```
 
-The first command prints `204`. Core `/healthz` answers with no content. The
-other commands print `200`.
+Stop the port-forward after the check. This verifies the edge without changing DNS. Do not use a loopback URL as the issuer or a browser login address.
 
-## Credentials
+## Verify public access
 
-The operator generates these Secrets. Read a value only when you need it, and
-do not paste it into a ticket or a log.
+Configure an [administrator-owned front door](../gateway-api-external-access/) to port `9443`. Repeat the two requests against public DNS without `--connect-to`. Confirm authenticated access and anonymous denial on a restricted route.
 
-```bash
-# Identity provider administrator, user name "admin"
-kubectl -n "${NS}" get secret keycloak-admin -o jsonpath='{.data.password}' | base64 -d; echo
+## Backend diagnostics
 
-# Kamiwaza "admin" user
-kubectl -n "${NS}" get secret kamiwaza-user-admin -o jsonpath='{.data.password}' | base64 -d; echo
-```
-
-## Not supported
-
-- The operator does not create `NodePort` or `LoadBalancer` Services. Do not
-  patch an operator-owned Service. The operator resets the change.
-- The operator does not create `Ingress` objects or vendor route objects. Use
-  Gateway API.
-
-## Cleanup
-
-Stop the port-forward processes:
-
-```bash
-pkill -f 'kubectl -n kamiwaza-examples port-forward' || true
-```
+Use [diagnostic commands](../../troubleshooting/diagnostic-commands/) to inspect internal Services and workloads. Do not expose database services, Keycloak management, or a delegated compute dashboard. Use approved credential access procedures; do not print credential Secrets in a diagnostic record.
