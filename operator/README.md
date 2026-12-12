@@ -2,17 +2,17 @@
 
 These scenarios exercise the declarative Kamiwaza lifecycle provided by the Kamiwaza Platform Operator. They use one shared manager with separate controllers for `KamiwazaPlatform`, `KamiwazaExtension`, and `ModelDeployment` resources.
 
-Helm is the complete install interface. An installation is three Helm releases: `kamiwaza-platform-bootstrap` for cluster prerequisites, `kamiwaza-platform-operator` for the CRDs, the manager, and the immutable admin policy, and `kamiwaza-platform` for one `KamiwazaPlatform`.
+The quickstart uses two Helm releases. `kamiwaza-platform-operator` owns the CRDs, the manager, and administrator policy. `kamiwaza-platform` owns one `KamiwazaPlatform`.
 
 The operator is under release verification. Use these workflows on disposable or explicitly approved clusters until your Kamiwaza release publishes the operator as a supported lifecycle authority. Existing Helmfile installations remain Helmfile-managed unless you complete the explicit adoption workflow.
 
 ## Responsibilities
 
-| Actor                 | Owns                                                                                                                                                  |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Cluster administrator | Bootstrap and operator releases, CRDs, immutable admin policy, watched namespaces, shared prerequisites, external Secrets, and optional RBAC overlays |
-| Platform user         | Platform release values and `KamiwazaExtension` intent in approved namespaces                                                                         |
-| Shared manager        | Platform children, extension children, model workloads, status, and continuous drift repair within installed authority                                |
+| Actor                 | Owns                                                                                                                                 |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Cluster administrator | Operator release, CRDs, administrator policy, watched namespaces, shared prerequisites, external Secrets, and optional RBAC overlays |
+| Platform user         | Platform release values and `KamiwazaExtension` intent in approved namespaces                                                        |
+| Shared manager        | Platform children, extension children, model workloads, status, and continuous drift repair within installed authority               |
 
 The manager never installs CRDs, StorageClasses, ingress controllers, certificate controllers, device plugins, or registries during reconciliation.
 
@@ -30,7 +30,7 @@ before applying namespaced scenario resources.
 
 | Scenario                                              | Start here when                                                        | Destructive                                                     |
 | ----------------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------- |
-| [Quickstart](quickstart/)                             | Installing one fresh `1.3.0` platform in a bounded namespace           | No                                                              |
+| [Quickstart](quickstart/)                             | Installing a fresh platform in a bounded namespace                     | No                                                              |
 | [Reviewed image inventory](reviewed-image-inventory/) | Applying release-reviewed image digests to platform intent             | No                                                              |
 | [Namespace scopes](namespace-scopes/)                 | Choosing manager placement and watch authority                         | No                                                              |
 | [Transport scopes](transport-scopes/)                 | Pairing transport policy with the manager's watch scope                | No                                                              |
@@ -53,9 +53,8 @@ Product-level tenant and workroom isolation lives under
 - `kubectl` and Helm `4.2` or later.
 - Access to a signed operator chart or a reviewed local operator checkout.
 - A dynamic RWO StorageClass.
-- The routing and trust prerequisites selected by immutable admin policy. The quickstart values use a Gateway API implementation with an existing Gateway and a cert-manager `ClusterIssuer`.
-- A Kamiwaza license Secret.
+- A cert-manager `ClusterIssuer` for quickstart certificates. The quickstart does not require a Gateway.
+- A signed Kamiwaza license Secret if your build requires a license.
 - Registry credentials for the digest-pinned operator and platform images.
-- A DNS name routed to the selected gateway.
 
 Start with [quickstart](quickstart/). Every other scenario states whether it requires a fresh or existing installation.

@@ -1,4 +1,4 @@
-# Values for release 3, the kamiwaza-platform chart.
+# Values for release 2, the kamiwaza-platform chart.
 #
 # The chart renders exactly one KamiwazaPlatform. `spec` below is the
 # KamiwazaPlatform spec. Helm merges it over the chart defaults, so
@@ -34,8 +34,6 @@ spec:
     # `required: true` states that the administrator installed the
     # prerequisite. The operator observes it and never installs it.
     certManager:
-      required: true
-    gatewayAPI:
       required: true
   components:
     identityAndAccess:

@@ -1,13 +1,17 @@
-# Overlay for release 2, the kamiwaza-platform-operator chart.
-#
-# Pass this file after ../../operator/quickstart/operator-values.yaml. Helm
-# merges maps, so every other key keeps its quickstart value.
+# Merge after the installed operator values. Replace the data plane namespace.
+rbac:
+  transportManager:
+    enabled: true
 adminPolicy:
-  dependencies:
-    gatewayAPI:
-      # The Gateway API features the administrator states the installed
-      # implementation serves. Use only names the implementation documents as
-      # supported. BackendTLSPolicy lets the Gateway dial the TLS backends of
-      # the platform.
-      attestedFeatures:
-        - BackendTLSPolicy
+  revision: examples-gateway-passthrough-r1
+  transport:
+    issuance:
+      mode: PlatformIssued
+    edge:
+      exposure:
+        serviceType: ClusterIP
+        allowedSources:
+          namespaces:
+            - gateway-system
+        trustedProxyHops: 0
+        proxyProtocol: Disabled

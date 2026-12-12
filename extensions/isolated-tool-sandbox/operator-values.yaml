@@ -6,6 +6,10 @@ manager:
   watchNamespaces:
     - kamiwaza-examples
     - kw-tool-sandbox
+# The transport section below needs the transport manager's RBAC.
+rbac:
+  transportManager:
+    enabled: true
 adminPolicy:
   revision: kw-tool-sandbox-r1
   images:

@@ -1,5 +1,7 @@
 # Trial escape hatch: unverified external model endpoints
 
+> **Historical or lab-only.** Do not apply this as an operator runbook. See [verification status](../../../VERIFICATION.md).
+
 **Scenario:** during a trial or proof of concept, Kamiwaza has to reach an
 external model endpoint (chat, embedding, reranking, vision) whose certificate
 it cannot verify yet, and nobody has set up the CA. This turns off certificate

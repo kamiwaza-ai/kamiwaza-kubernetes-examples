@@ -1,5 +1,7 @@
 # Multi-zone scheduling and disruption
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 Claim high availability across three zones. Keep the application API healthy
 through one voluntary Pod eviction.
 
@@ -63,14 +65,14 @@ kubectl get storageclass "${KAMIWAZA_STORAGE_CLASS}" -o jsonpath='{.volumeBindin
 
 | File                                                           | Purpose                                                  |
 | -------------------------------------------------------------- | -------------------------------------------------------- |
-| [platform-values.yaml](platform-values.yaml)                   | Release 3 overlay: failure domain, placement, disruption |
+| [platform-values.yaml](platform-values.yaml)                   | Release 2 overlay: failure domain, placement, disruption |
 | [service-continuity-check.yaml](service-continuity-check.yaml) | Job that polls `core-api:7777/healthz` for 300 seconds   |
 
 ## 1. Claim the failure domain
 
 ```bash
 helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" \
+  "${chart_version_args[@]}" \
   --namespace kamiwaza-examples \
   --values ../../operator/quickstart/platform-values.local.yaml \
   --values platform-values.yaml \
@@ -149,7 +151,7 @@ Remove the overlay to return to the quickstart placement:
 ```bash
 kubectl -n kamiwaza-examples delete job/service-continuity-check --ignore-not-found
 helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" \
+  "${chart_version_args[@]}" \
   --namespace kamiwaza-examples \
   --values ../../operator/quickstart/platform-values.local.yaml \
   --rollback-on-failure \

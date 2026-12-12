@@ -1,5 +1,7 @@
 # BYO ingress cert — serve Kamiwaza's public TLS from a non-Kamiwaza CA
 
+> **Historical or lab-only.** Do not apply this as an operator runbook. See [verification status](../../../VERIFICATION.md).
+
 **Scenario:** make Traefik present an ingress (UI / API / runtime) certificate that
 chains to **your own CA**, not the platform `app-ca`, while leaving the internal
 cert-manager PKI intact.

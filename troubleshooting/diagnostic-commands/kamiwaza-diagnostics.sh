@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Kamiwaza platform diagnostic report.
 #
-# Read-only. Reads operator status first, then workloads, routes, and Events.
+# Read-only. Reads operator status first, then workloads, edge endpoints, and Events.
 # The only exec calls run etcdctl and pg_isready inside their own Pods.
 #
 # Usage:
@@ -132,20 +132,18 @@ else
 fi
 
 # ---------------------------------------------------------------
-section "Routes"
+section "Platform edge"
 # ---------------------------------------------------------------
-ROUTES=$(kubectl -n "$NAMESPACE" get httproutes.gateway.networking.k8s.io \
-  -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{range .status.parents[*]}{.conditions[?(@.type=="Accepted")].status}{"/"}{.conditions[?(@.type=="Accepted")].reason}{" "}{end}{"\n"}{end}' \
-  2>/dev/null || true)
-if [ -z "$ROUTES" ]; then
-  warn "no HTTPRoutes in $NAMESPACE"
+if ! kubectl -n "$NAMESPACE" get service kamiwaza-envoy >/dev/null 2>&1; then
+  fail "cannot read Service kamiwaza-envoy in $NAMESPACE"
+elif ! ENDPOINTS=$(kubectl -n "$NAMESPACE" get endpointslices.discovery.k8s.io \
+    -l kubernetes.io/service-name=kamiwaza-envoy \
+    -o jsonpath='{range .items[*].endpoints[?(@.conditions.ready==true)]}{.addresses[0]}{"\n"}{end}'); then
+  warn "cannot read EndpointSlices for kamiwaza-envoy"
+elif [ -z "$ENDPOINTS" ]; then
+  fail "kamiwaza-envoy has no ready endpoints"
 else
-  echo "$ROUTES" | indent
-  if echo "$ROUTES" | grep -q 'False/'; then
-    fail "HTTPRoute(s) not Accepted"
-  else
-    pass "all HTTPRoutes Accepted"
-  fi
+  pass "kamiwaza-envoy has ready endpoints"
 fi
 
 # ---------------------------------------------------------------

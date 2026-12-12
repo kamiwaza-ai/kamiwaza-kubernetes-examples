@@ -1,5 +1,7 @@
 # Isolated tool sandbox
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 ## Purpose
 
 Send one tool request to an extension. The extension's `sandbox-controller` component starts a separate worker Pod, calls the worker, returns the result, and deletes the worker. The operator admits the sandbox capacity and grants the controller its sandbox permissions. It does not own each sandbox.

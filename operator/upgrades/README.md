@@ -1,5 +1,7 @@
 # Controlled platform upgrade
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 Request the exact supported forward upgrade and observe preflight, versioned
 Jobs, and staged convergence.
 
@@ -12,14 +14,17 @@ source with active KubeRay `1.6.2` is blocked. No pair has a reviewed reverse
 migration, so no rollback of `spec.version` across a datastore migration is
 supported.
 
+**Not verified end to end:** This procedure needs the exact published source,
+a tested restore, and a healthy target. Do not run it against a fresh
+quickstart or a synthetic source.
+
 The commands use `kamiwaza-examples` for an isolated rehearsal. Replace it only
 after selecting and recording the reviewed production namespace.
 
 ## Prerequisites
 
-- The three Helm releases from the [quickstart](../quickstart/), with the
-  values files copied to `operator-values.local.yaml` and
-  `platform-values.local.yaml`.
+- The operator and platform releases with their complete local values. Use
+  the target release inputs from the [quickstart](../quickstart/).
 - [Adoption](../adoption/) of the supported source is complete, or the source
   installation already satisfies the published ownership contract.
 - A current backup exists outside the cluster, including recovery credentials.
@@ -43,19 +48,16 @@ KubeRay tombstone state must match the published edge.
 
 ## 2. Upgrade the operator release
 
-The operator release carries the CRDs. Upgrade it first, so Helm validates the
-platform values against the schema the new manager serves. The overlay
-[operator-values.yaml](operator-values.yaml) sets a new policy revision and
-approves the forward-only target `1.3.0`. Pass it after the complete quickstart
-operator values:
+The operator release carries the CRDs. Upgrade it first with the complete
+reviewed policy, matching image, and target chart. Confirm that the release
+supports both the installed source and the intended target:
 
 ```bash
 helm upgrade kamiwaza-platform-operator \
   "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  --version "${CHART_VERSION}" \
+  "${chart_version_args[@]}" \
   --namespace kamiwaza-examples-system \
   --values ../quickstart/operator-values.local.yaml \
-  --values operator-values.yaml \
   --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
   --set-json 'image.pullSecrets=["kamiwaza-image-pull"]' \
   --rollback-on-failure \
@@ -67,24 +69,25 @@ for this release. Do not use a tenant resource to widen this policy.
 
 ## 3. Request the upgrade
 
-Request the version through the platform release. The `1.3.0` platform chart
-sets `spec.version: 1.3.0` and the reviewed image pins of that release:
+The target chart supplies `spec.version: 1.3.0` and its matching image pins.
+Before this command, the data owner must approve the forward-only migration.
+Set `spec.upgradeConfirmation` to the exact target version in the same change:
 
 ```bash
 helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" \
+  "${chart_version_args[@]}" \
   --namespace kamiwaza-examples \
   --values ../quickstart/platform-values.local.yaml \
+  --set-string spec.upgradeConfirmation=1.3.0 \
   --timeout=5m
 ```
 
 Do not patch the `KamiwazaPlatform` with `kubectl`. The platform release owns
 it, and the next Helm upgrade would revert the patch.
 
-The controller checks, in order: the API compatibility contract, the immutable
-policy, the approved forward-only targets, the source-controller state, the
-migration digest, and the prerequisites. It does this before it changes any
-platform child.
+The controller checks the API compatibility contract, immutable policy,
+target confirmation, source-controller state, migration digest, and
+prerequisites before it changes any platform child.
 
 ## 4. Observe without bypassing blockers
 
@@ -137,6 +140,6 @@ release publishes no automated downgrade.
 
 ## Cleanup
 
-After the upgrade completes, upgrade the operator release without
-[operator-values.yaml](operator-values.yaml) and with a new
-`adminPolicy.revision`. This withdraws the forward-only approval.
+After verifying convergence, remove `spec.upgradeConfirmation` from the
+platform release values on the next planned update. Do not change the operator
+policy to authorize or withdraw a platform version confirmation.

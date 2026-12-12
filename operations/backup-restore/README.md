@@ -1,152 +1,52 @@
-# Backup and restore
+# Backup and restore verification
 
-Take logical backups of the platform databases and an etcd snapshot. Prove
-each backup with a restore into a scratch database. Recover a lost platform
-from retained volumes.
+The operator does not take backups or restore database rows. A `RetainData` reinstall reuses volumes. It does not replay a backup and does not prove recovery from volume loss.
 
-**Tags:** #operations #backup #restore #postgres #etcd
+**Verification:** The source databases and etcd endpoint were reachable on the lab platform. A complete backup, restore, and application recovery were not verified. See [verification status](../../VERIFICATION.md).
 
-The operator publishes no backup API and takes no scheduled copy. Relational
-rows, object storage, and model artifacts come back only from retained volumes
-or from your own backups. The operator rebuilds schema, identity seeds,
-certificates, routes, and workloads from declarative state. See the operator
-recovery guide, `docs/recovery.md`.
+## 1. Capture logical backups
 
-## What to back up
-
-| Data                     | Workload            | PVC                            | Method                  |
-| ------------------------ | ------------------- | ------------------------------ | ----------------------- |
-| Application rows         | `core-postgres`     | `core-postgres-data`           | `pg_dump` of `kamiwaza` |
-| Identity realm and users | `keycloak-postgres` | `keycloak-postgres-data`       | `pg_dump` of `keycloak` |
-| Runtime coordination     | `core-etcd`         | `core-etcd-data-core-etcd-<n>` | `etcdctl snapshot save` |
-| Object storage           | `seaweedfs`         | `seaweedfs-data`               | Volume snapshot         |
-| Model artifacts          | Core                | `core-model-artifacts`         | Volume snapshot         |
-
-For object storage and model artifacts, use `VolumeSnapshot` or the backup
-tool of your storage vendor.
-
-## Prerequisites
-
-- A `Ready` platform. The commands use the quickstart namespace.
-- `kubectl` with `pods/exec` in the platform namespace.
-- Storage for the backup files outside the cluster.
+Use a Ready platform and a reviewed kube context. Store the output in approved, encrypted backup storage outside the cluster. These archives contain private data. For a consistent application recovery point, coordinate the database exports and storage snapshots with the application and identity owners. The two commands below do not create one cross-service snapshot.
 
 ```bash
-export NS=kamiwaza-examples
+set -euo pipefail
+umask 077
+NS=kamiwaza-examples
+backup_dir=$(mktemp -d "${BACKUP_ROOT:?Set an approved backup directory}/kamiwaza.XXXXXXXX")
+kubectl -n "$NS" exec core-postgres-0 -c postgres -- \
+  pg_dump -U core -d kamiwaza --format=custom >"$backup_dir/core.dump"
+kubectl -n "$NS" exec keycloak-postgres-0 -c postgres -- \
+  pg_dump -U keycloak -d keycloak --format=custom >"$backup_dir/keycloak.dump"
+pg_restore --list "$backup_dir/core.dump" >/dev/null
+pg_restore --list "$backup_dir/keycloak.dump" >/dev/null
 ```
 
-## 1. Back up PostgreSQL
+Discard incomplete output if a command fails. Record source version, time, and checksums with the backup. Listing an archive checks readability only.
 
-The database containers set `PGHOST=/tmp`. Local socket connections inside
-the Pod use `trust`, so no password is necessary.
+## 2. Restore both databases on an independent target
+
+Provision a disposable PostgreSQL server outside the source platform. Match the versions and required extensions of the source databases, including `vector` where used. Create two empty databases on that server. Use a dedicated PostgreSQL service file with entries `core-restore-check` and `keycloak-restore-check` that resolve **only** to that server. Configure TLS and credentials in the approved client configuration. Do not reuse a live platform endpoint, database, or service file.
+
+Confirm the target identity and database names before you restore. Connect as an account that can create the restored objects. The commands do not drop existing objects:
 
 ```bash
-kubectl -n "${NS}" exec core-postgres-0 -c postgres -- \
-  pg_dump -U core -d kamiwaza --clean --if-exists >kamiwaza-postgres.sql
-kubectl -n "${NS}" exec keycloak-postgres-0 -c postgres -- \
-  pg_dump -U keycloak -d keycloak --clean --if-exists >keycloak-postgres.sql
-grep -c '^CREATE TABLE' kamiwaza-postgres.sql keycloak-postgres.sql
+export PGSERVICEFILE="${RESTORE_SERVICE_FILE:?Set the disposable target service file}"
+psql 'service=core-restore-check' -X -Atc 'SELECT current_database(), inet_server_addr()'
+psql 'service=keycloak-restore-check' -X -Atc 'SELECT current_database(), inet_server_addr()'
+pg_restore --dbname='service=core-restore-check' \
+  --exit-on-error --single-transaction --no-owner --no-privileges "$backup_dir/core.dump"
+pg_restore --dbname='service=keycloak-restore-check' \
+  --exit-on-error --single-transaction --no-owner --no-privileges "$backup_dir/keycloak.dump"
 ```
 
-Each count must be greater than zero.
+Verify representative application rows and realm metadata against the backup record. Do not print user records, hashes, or credentials. Use a separate disposable platform to verify application reads and test-user sign-in before you mark recovery as passed.
 
-## 2. Prove the PostgreSQL backup
+## 3. Plan recovery of non-database state
 
-Restore into a scratch database. This step does not change the live
-database.
+Use a supported storage-vendor workflow for object storage and durable model artifacts. Protect the required external Secrets and identity material separately. Verify a snapshot by restoring it to another volume and checking application data, not only PVC binding.
 
-```bash
-kubectl -n "${NS}" exec core-postgres-0 -c postgres -- \
-  psql -U core -d postgres -c 'CREATE DATABASE kamiwaza_restore_check OWNER core;'
-kubectl -n "${NS}" exec -i core-postgres-0 -c postgres -- \
-  psql -U core -d kamiwaza_restore_check -v ON_ERROR_STOP=1 -q <kamiwaza-postgres.sql
-kubectl -n "${NS}" exec core-postgres-0 -c postgres -- \
-  psql -U core -d kamiwaza_restore_check -tAc \
-  "SELECT count(*) FROM pg_tables WHERE schemaname = 'public';"
-kubectl -n "${NS}" exec core-postgres-0 -c postgres -- \
-  psql -U core -d postgres -c 'DROP DATABASE kamiwaza_restore_check;'
-```
+An etcd snapshot saved with the matching etcd tooling is diagnostic evidence until you test restoration on an independent cluster. The operator supplies no etcd restore input. Never replace a running member's data directory.
 
-The table count must equal the `CREATE TABLE` count of the live schema.
+## Production recovery boundary
 
-## 3. Snapshot etcd
-
-The etcd container sets `ETCDCTL_ENDPOINTS`, `ETCDCTL_CACERT`, `ETCDCTL_CERT`,
-and `ETCDCTL_KEY` for client mTLS. `etcdctl` therefore needs no flags.
-
-```bash
-kubectl -n "${NS}" exec core-etcd-0 -- etcdctl endpoint health
-kubectl -n "${NS}" exec core-etcd-0 -- etcdctl snapshot save /data/backup-snapshot.db
-```
-
-The etcd image has no shell. Read the file through a helper Pod on the same
-node:
-
-```bash
-NODE=$(kubectl -n "${NS}" get pod core-etcd-0 -o jsonpath='{.spec.nodeName}')
-sed "s/NODE_NAME/${NODE}/" etcd-snapshot-reader.yaml | kubectl apply -f -
-kubectl -n "${NS}" wait --for=condition=Ready pod/etcd-snapshot-reader --timeout=2m
-kubectl -n "${NS}" exec etcd-snapshot-reader -- cat /data/backup-snapshot.db >etcd-snapshot.db
-kubectl -n "${NS}" exec etcd-snapshot-reader -- rm /data/backup-snapshot.db
-kubectl -n "${NS}" delete pod etcd-snapshot-reader
-ls -l etcd-snapshot.db
-```
-
-The helper Pod is not in the operator's etcd ingress list. It only reads the
-volume and opens no connection to etcd.
-
-## 4. Restore
-
-**Warning:** A restore replaces live data. Users lose every change after the
-backup. Run it only during an approved maintenance window.
-
-### PostgreSQL rows
-
-Stop the application writers first. Uninstall release 3 with the default
-`deletionPolicy: RetainData`. The operator deletes the stateless workloads and
-keeps the database volumes. Then follow
-[deletion and retention](../../operator/deletion/) to reinstall, and replay
-the dump before users return:
-
-```bash
-kubectl -n "${NS}" exec -i core-postgres-0 -c postgres -- \
-  psql -U core -d kamiwaza -v ON_ERROR_STOP=1 -q <kamiwaza-postgres.sql
-```
-
-`--clean --if-exists` in the dump drops and creates each object, so a replay
-is idempotent.
-
-### Lost volumes
-
-To recover a lost platform, restore the volumes first. Then reapply the admin
-policy, the operator, and the platform with the same `spec.clusterID`,
-`spec.domain`, and `spec.version`. The operator mounts the volumes it finds.
-The operator recovery guide, `docs/recovery.md`, has the full procedure.
-
-### etcd
-
-etcd holds runtime coordination state that Core rebuilds. The operator owns
-the etcd StatefulSet and has no restore input. Keep the snapshot for
-diagnosis. Do not replace a member data directory under a running operator.
-
-## Verification
-
-```bash
-kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
-  -o jsonpath='{range .status.components[*]}{.name}={.state}{"\n"}{end}'
-kubectl -n "${NS}" get pvc \
-  -o custom-columns=NAME:.metadata.name,VOLUME:.spec.volumeName,STATUS:.status.phase
-```
-
-- Each component is `Ready` or disabled by plan.
-- Each PVC is bound to the volume you kept or restored.
-- A query of an application table returns the expected rows.
-
-## Cleanup
-
-```bash
-kubectl -n "${NS}" delete pod etcd-snapshot-reader --ignore-not-found
-```
-
-Keep the backup files in protected storage. They contain user data and
-password hashes.
+Do not replay these archives into a running platform. A production recovery plan must enforce a writer gate for API, background jobs, and identity before restore. Keep that gate until the authorized operators verify both databases, other retained state, and application behavior. Use the release-specific recovery procedure for the writer gate, storage handoff, and rollback decisions.

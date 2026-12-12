@@ -1,15 +1,16 @@
 # Upgrade the operator Helm release
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 Upgrade the shared manager chart without confusing operator lifecycle with
 `KamiwazaPlatform.spec.version`.
 
 **Tags:** #operator #helm #chart-upgrade #crd
 
-The operator release (release 2 of the [quickstart](../quickstart/)) owns the
-manager Deployment, its ServiceAccount, the immutable admin policy, the
-scope-specific RBAC, and every CRD the manager serves. The platform release
-(release 3) owns the `KamiwazaPlatform`. A chart upgrade does not authorize a
-platform version change.
+The operator release owns the manager, its ServiceAccount, immutable admin
+policy, scope-specific RBAC, and the CRDs. The platform release owns the
+`KamiwazaPlatform`. A chart upgrade does not authorize a platform version
+change. Upgrade the operator release first.
 
 The operator chart ships its CRDs as kept release templates. `helm upgrade`
 applies a schema change together with the manager that needs it. The manager

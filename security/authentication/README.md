@@ -10,12 +10,12 @@ Identity-provider prerequisites stay outside application custom resources. The i
 
 ## Current operator support
 
-| Variant  | Entry point         | Method type           | Current result                                                                                         |
-| -------- | ------------------- | --------------------- | ------------------------------------------------------------------------------------------------------ |
-| Built-in | `variants/built-in` | `BuiltInKeycloak`     | Supported. The platform reaches `Ready=True`.                                                          |
-| OIDC     | `variants/oidc`     | `BrokeredOIDC`        | Accepted by policy, not configured. `identityAndAccess` reports `ProviderIntentUntranslatable`.        |
-| SAML     | `variants/saml`     | `SAML`                | Accepted by policy, not configured. `identityAndAccess` reports `ProviderIntentUntranslatable`.        |
-| LDAP     | `variants/ldap`     | `LDAPThroughKeycloak` | Accepted by policy, not configured. Use the declarative federation bundle in [../ldap](../ldap) today. |
+| Variant  | Entry point         | Method type           | Current result                                                                                      |
+| -------- | ------------------- | --------------------- | --------------------------------------------------------------------------------------------------- |
+| Built-in | `variants/built-in` | `BuiltInKeycloak`     | Implemented. Verify readiness and a real sign-in on the selected build.                             |
+| OIDC     | `variants/oidc`     | `BrokeredOIDC`        | Accepted by policy, not configured. `identityAndAccess` reports `ProviderIntentUntranslatable`.     |
+| SAML     | `variants/saml`     | `SAML`                | Accepted by policy, not configured. `identityAndAccess` reports `ProviderIntentUntranslatable`.     |
+| LDAP     | `variants/ldap`     | `LDAPThroughKeycloak` | Accepted by policy, not configured by this operator. Standalone [LDAP](../ldap/) is a separate lab. |
 
 The operator loads all four profiles. At reconcile time it configures only `BuiltInKeycloak` methods. For any other enabled method type, the `identityAndAccess` capability reports `Allowed=false` with reason `ProviderIntentUntranslatable` and the message `authentication method type "<type>" has no installed runtime configurator`. The platform stays `Ready=False`. This is the expected result for the OIDC, SAML, and LDAP variants until the operator gains those configurators. Do not weaken the profile to make them pass.
 
@@ -34,7 +34,7 @@ Built-in initialization seeds only `identity-bootstrap-admin` and `default-platf
 
 ## Prerequisites
 
-- A cluster that runs Kubernetes 1.34 or later, with Gateway API, cert-manager (the policy selects `trust.managementPolicy: CertManager`), and the Gateway `gateway-system/identity-gateway` with an `https` listener.
+- A dedicated cluster that meets the [quickstart prerequisites](../../operator/quickstart/). Use operator Envoy for public discovery. Configure DNS and a verified CA for each tested hostname.
 - The operator chart. This scenario installs its own operator release, because the admin policy is immutable and names four watch namespaces. Do not run it against a shared operator release.
 - In each variant namespace, the Secrets and ConfigMaps that its profile names:
 
@@ -48,21 +48,24 @@ Built-in initialization seeds only `identity-bootstrap-admin` and `default-platf
 
 ## Install and run one variant
 
-1. Install the operator with this scenario's values. Use the procedure in the [operator quickstart](../../operator/quickstart/), with `operator-values.yaml` from this directory:
+1. Create all four watched namespaces before installing the dedicated operator. Use the quickstart chart inputs and matching transport pins for a source chart.
 
    ```bash
-   helm upgrade --install kamiwaza-platform-operator "${OPERATOR_CHART}" \
+   kubectl apply -f variants/built-in/namespace.yaml -f variants/oidc/namespace.yaml \
+     -f variants/saml/namespace.yaml -f variants/ldap/namespace.yaml
+   helm upgrade --install kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
+     "${chart_version_args[@]}" \
      --namespace kw-auth-system --create-namespace \
      --values operator-values.yaml \
      --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
-     --atomic --timeout=10m
+     --rollback-on-failure --timeout=10m
    ```
 
-2. Create the variant namespace, then its Secrets and ConfigMaps from the table above.
+2. Create the Secrets and ConfigMaps for the selected variant.
 
    ```bash
    VARIANT=built-in
-   kubectl apply --server-side --field-manager=platform-operator-user -f variants/${VARIANT}/namespace.yaml
+   # Choose one of: built-in, oidc, saml, ldap.
    ```
 
 3. Apply the variant:
@@ -92,9 +95,12 @@ Before you accept `Ready=True`, check that `observedGeneration` on the platform 
 
 ## Positive and negative checks
 
-`auth-checks.yaml` sends a malformed bearer to `/api/models/` and requires a refusal. It also performs bounded discovery or protocol rejection for the profile. Replace public authorities first. Complete one browser sign-in only where redirect protocols require it. Confirm runtime identity uses the provider's immutable subject and the configured audience, ACR/AMR, tenant context, and ReBAC checks.
+`auth-checks.yaml` tests discovery and denial. Run it only on a Ready built-in
+platform. For the other variants, verify `ProviderIntentUntranslatable`
+instead. Do not claim an upstream protocol test passed from this refusal.
 
-Run one provider-specific invalid case in disposable infrastructure:
+After a selected release implements a provider configurator, qualify that
+provider's sign-in and invalid cases in disposable infrastructure:
 
 - OIDC: wrong issuer, audience, signature, required ACR, or required AMR.
 - SAML: unsigned assertion, wrong audience, expired assertion, and replay.
@@ -111,10 +117,7 @@ kubectl -n kw-auth-${VARIANT} get pvc
 
 `RetainData` preserves local identity and authorization state. External providers and trust stores remain administrator-owned. Remove the operator release only after every variant platform is deleted, so each finalizer completes.
 
-## How this example was validated
+## Verification boundary
 
-| File                                                             | Validated with                                                                                                                                                                                                                                                                                                                                            |
-| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `operator-values.yaml`                                           | `helm template` against the operator chart renders the admin-policy ConfigMap. The policy document it produces was loaded through the manager's own policy loader, including cross-references: accepted, four profiles. Earlier versions were refused for `kubernetes-tokenreview-v1` attestation profiles and a missing `rbac.transportManager.enabled`. |
-| `variants/*/platform.yaml`, `namespace.yaml`, `auth-checks.yaml` | `kubectl apply --dry-run=server --validate=strict` against the served `platform.kamiwaza.ai/v1alpha1` CRD, with the namespace replaced by one that exists: accepted. Every image digest is copied from the operator release's reviewed-image record (`charts/kamiwaza-platform/values.yaml`).                                                             |
-| Profile support table                                            | Read from the operator's auth component, which configures only `BuiltInKeycloak` methods.                                                                                                                                                                                                                                                                 |
+See [scenario status](../../VERIFICATION.md) for the observed cases. Neither
+the chart render nor a discovery response proves signed-in access.

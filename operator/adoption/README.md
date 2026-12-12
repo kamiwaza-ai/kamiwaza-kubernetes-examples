@@ -1,5 +1,7 @@
 # Preview and adopt an existing installation
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 Transfer explicitly selected resources from a supported Helmfile-managed
 Kamiwaza installation to the operator without changing retained identities.
 
@@ -16,9 +18,9 @@ recording the reviewed source namespace.
 
 ## Prerequisites
 
-- The bootstrap and operator releases from the [quickstart](../quickstart/),
-  with the operator watching the source namespace. Do not install the platform
-  release yet.
+- Install only the operator release from the [quickstart](../quickstart/).
+  Keep `manager.adoptWithheldKinds=false` until the approved controller and
+  CRD ownership handoff. Do not install the platform release yet.
 - The quickstart values copied to `operator-values.local.yaml` and
   `platform-values.local.yaml`. Edit the platform values so storage, domain,
   dependencies, Secrets, and components match the live installation.
@@ -32,8 +34,8 @@ Preview is read-only. Explicit transfer requires all of these controls:
 
 1. The installed operator's compatibility artifact supports the exact source
    version and revision.
-2. The immutable admin policy sets `operations.adoptionAllowed: true` and
-   approves the forward-only target `1.3.0`.
+2. The immutable admin policy sets `operations.adoptionAllowed: true`.
+   The data owner confirms the forward-only target in `spec.upgradeConfirmation`.
 3. `spec.adoption.allowResources` names every resource that may transfer.
 4. `spec.adoption.allowFieldManagers` names every existing server-side-apply
    manager that may transfer.
@@ -65,17 +67,17 @@ provenance blocks preview.
 ## 2. Enable adoption authority
 
 The overlay [operator-values.yaml](operator-values.yaml) sets a new policy
-revision, grants adoption, and approves the forward-only `1.3.0` target. Pass
-it after the complete quickstart operator values. Never apply a partial values
-file alone, because that resets the rest of the policy:
+revision and grants adoption. Pass it after the complete quickstart operator
+values. A partial values file alone resets the rest of the policy:
 
 ```bash
 helm upgrade kamiwaza-platform-operator \
   "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  --version "${CHART_VERSION}" \
+  "${chart_version_args[@]}" \
   --namespace kamiwaza-examples-system \
   --values ../quickstart/operator-values.local.yaml \
   --values operator-values.yaml \
+  --set manager.adoptWithheldKinds=false \
   --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
   --set-json 'image.pullSecrets=["kamiwaza-image-pull"]' \
   --rollback-on-failure \
@@ -93,7 +95,7 @@ Install the platform release with the adoption block on the first install:
 
 ```bash
 helm install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" \
+  "${chart_version_args[@]}" \
   --namespace kamiwaza-examples \
   --values ../quickstart/platform-values.local.yaml \
   --values adoption-values.yaml \
@@ -135,18 +137,22 @@ ADOPTION_REVISION="$(kubectl -n kamiwaza-examples get kamiwazaplatforms.platform
 test "${#ADOPTION_REVISION}" -eq 64
 ```
 
-Stop the exact legacy controller only at the reviewed handoff point. Then bind
-Explicit mode to the current preview through the platform release. The same
-values files keep the resource and field-manager allowlists:
+Before the transfer, complete the source release's controller and CRD ownership
+handoff. Stop if the incumbent controllers still reconcile these kinds, or a
+different release still owns their CRDs. Do not force-take CRD ownership as
+part of this command. Bind Explicit mode to the current preview only after the
+handoff and the data owner's confirmation. This cannot qualify a migration
+without a real source installation and a tested backup.
 
 ```bash
 helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" \
+  "${chart_version_args[@]}" \
   --namespace kamiwaza-examples \
   --values ../quickstart/platform-values.local.yaml \
   --values adoption-values.yaml \
   --set spec.adoption.mode=Explicit \
   --set-string spec.adoption.inventoryRevision="${ADOPTION_REVISION}" \
+  --set-string spec.upgradeConfirmation=1.3.0 \
   --timeout=5m
 ```
 
@@ -178,9 +184,9 @@ Never edit status or force ownership globally.
 
 After the handoff, remove the adoption block. Upgrade the platform release
 with only the quickstart platform values, which set `spec.adoption.mode:
-Disabled`. Then upgrade the operator release without
-[operator-values.yaml](operator-values.yaml) and with a new
-`adminPolicy.revision` to withdraw adoption authority.
+Disabled`. Withdraw `operations.adoptionAllowed` in a new admin policy
+revision. Keep the installed manager's approved controller ownership and the
+matching image pins.
 
 A rehearsal that never left Preview is not destructive. To discard it, run
 `helm uninstall kamiwaza --namespace kamiwaza-examples`. The default

@@ -1,7 +1,7 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: extension-bundle-33df55e26c2f
+  name: extension-bundle-7c0dc9e0ee7f
   namespace: kw-webhook
 data:
   bundle.yaml: |
@@ -14,7 +14,7 @@ data:
       - -c
       args:
       - |
-        import hashlib, hmac, http.client, json, os, random, threading, time
+        import hashlib, hmac, http.client, json, os, random, re, threading, time
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
         queue = "/state/queue"
@@ -55,10 +55,13 @@ data:
             def do_POST(self):
                 body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
                 key = self.headers.get("Idempotency-Key", "")
+                if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", key) is None:
+                    self.send_error(400)
+                    return
                 want = hmac.new(
                     os.environ["WEBHOOK_SECRET"].encode(), body, hashlib.sha256
                 ).hexdigest()
-                if not key or not hmac.compare_digest(
+                if not hmac.compare_digest(
                     want, self.headers.get("X-Signature", "")
                 ):
                     self.send_error(401)
@@ -106,11 +109,10 @@ metadata:
   namespace: kw-webhook
 spec:
   type: connector
-  # Must be in adminPolicy.domains, and served by an administrator Gateway
-  # listener that admits routes from this namespace.
-  domain: webhook.kamiwaza.example.test
+  # Use the installed platform domain. The Envoy edge authorizes this path.
+  domain: kamiwaza-examples.example.com
   package:
-    digest: sha256:33df55e26c2fe7d64a181eae282f68ab949a7a4bee0439c91ac91e48f62ce308
+    digest: sha256:7c0dc9e0ee7fa8cedb06df3325f52830a4a963c76d8cbec3de7b40ae96f60b44
   state: running
   secrets:
     existing:

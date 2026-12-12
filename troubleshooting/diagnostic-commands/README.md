@@ -1,5 +1,7 @@
 # Diagnostic commands
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 **Scenario:** read-only diagnostic commands for a Kamiwaza platform that the Kamiwaza Platform Operator manages. Run `kamiwaza-diagnostics.sh` for a full report, or use single commands from this reference.
 
 **Tags:** #troubleshooting #diagnostics #health-check
@@ -7,7 +9,7 @@
 ## Prerequisites
 
 - A platform installed through Helm, as in the [operator quickstart](../../operator/quickstart/).
-- `kubectl` read access to the platform namespace and the operator namespace. The etcd and PostgreSQL checks also need `pods/exec` in the platform namespace.
+- `kubectl` read access to the platform and operator namespaces, including Services and EndpointSlices. The etcd and PostgreSQL checks also need `pods/exec` in the platform namespace.
 
 ```bash
 export NS=kamiwaza                 # namespace of the KamiwazaPlatform
@@ -19,7 +21,7 @@ export PLATFORM="$(kubectl -n "${NS}" get kamiwazaplatforms.platform.kamiwaza.ai
 
 ```bash
 chmod +x troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh
-KAMIWAZA_NAMESPACE="${NS}" OPERATOR_NAMESPACE="${OPERATOR_NS}" \
+KAMIWAZA_NAMESPACE="${NS}" OPERATOR_NAMESPACE="${OPERATOR_NS}" KAMIWAZA_PLATFORM="${PLATFORM}" \
   ./troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh
 ```
 
@@ -27,7 +29,8 @@ The script exits with the number of failed checks. `0` means no failures.
 
 ## Order of diagnosis
 
-Start with operator status. The operator copies the reason that Kubernetes or the Gateway implementation published, so status usually names the failed child. Read Events next. Read logs only for a child that status or an Event names.
+Start with operator status. It names the observed component or dependency
+when possible. Read Events next. Read logs for the named workload.
 
 ### Platform status
 
@@ -147,16 +150,15 @@ kubectl -n "${NS}" get pods -l app.kubernetes.io/name=frontend
 kubectl -n "${NS}" logs deployment/frontend -c frontend --tail=50
 ```
 
-### Routes and network policy
+### Platform edge and network policy
 
-The platform publishes Gateway API `HTTPRoute` objects that attach to the administrator Gateway named in the operator policy. The Gateway implementation writes the route status. The operator copies a rejected route reason, such as `NoMatchingListenerHostname`, into component status without a change.
+The operator owns Envoy and its Service. Ready endpoints confirm a backend
+exists, not that public DNS, TLS, or authorization works. Those checks belong
+to the [public access guide](../../networking/gateway-api-external-access/).
 
 ```bash
-kubectl -n "${NS}" get gateways.gateway.networking.k8s.io
-kubectl -n "${NS}" get httproutes.gateway.networking.k8s.io \
-  -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{range .status.parents[*]}{.conditions[?(@.type=="Accepted")].status}{"/"}{.conditions[?(@.type=="Accepted")].reason}{" "}{end}{"\n"}{end}'
-
-# The operator installs a default-deny ingress floor and one policy for each component.
+kubectl -n "${NS}" get service kamiwaza-envoy
+kubectl -n "${NS}" get endpointslices.discovery.k8s.io -l kubernetes.io/service-name=kamiwaza-envoy
 kubectl -n "${NS}" get networkpolicies
 ```
 

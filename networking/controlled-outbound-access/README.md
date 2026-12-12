@@ -1,5 +1,7 @@
 # Controlled outbound access
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 Let one extension reach one administrator-approved destination class through
 an external enforcing proxy. Direct, unlisted, IP-literal, and link-local
 requests stay denied.
@@ -27,7 +29,7 @@ For the full destination-class vocabulary, see
 ## Prerequisites
 
 - The [fresh platform quickstart](../../operator/quickstart/) inputs. This
-  scenario adds one overlay to release 2.
+  scenario adds one overlay to release 1.
 - A CNI that enforces Kubernetes NetworkPolicy.
 - An administrator-owned TLS forward proxy. It listens at
   `egress-proxy.egress-system.svc.cluster.local:3128`. It allows only the
@@ -41,7 +43,7 @@ For the full destination-class vocabulary, see
 
 | File                                         | Owner         | Purpose                                                      |
 | -------------------------------------------- | ------------- | ------------------------------------------------------------ |
-| [operator-values.yaml](operator-values.yaml) | Administrator | Release 2 overlay: transport egress class and proxy          |
+| [operator-values.yaml](operator-values.yaml) | Administrator | Release 1 overlay: transport egress class and proxy          |
 | [extension.yaml](extension.yaml)             | Tenant        | Package ConfigMap and the `Extension` that selects the class |
 | [egress-checks.yaml](egress-checks.yaml)     | Tester        | Ingress for the check, and the check Job                     |
 
@@ -54,27 +56,25 @@ kubectl -n kamiwaza-examples-system create configmap egress-proxy-trust \
   --from-file=ca.crt="${EGRESS_PROXY_CA_FILE:?Set the proxy CA file}"
 ```
 
-The proxy owner produces the conformance evidence after a test of the proxy
-against policy revision `examples-controlled-egress-r1`. Evidence older than
-24 hours is stale.
+Obtain the protected result of the proxy owner's conformance test. It must
+cover `reviewed-echo` on the approved proxy and match the applied admin policy
+revision. The manager refuses expired results. Do not create or refresh the
+timestamp yourself. Stop if you do not have a passing result.
 
 ```bash
 kubectl -n kamiwaza-examples-system create configmap proxy-conformance \
-  --from-literal=result.json="$(cat <<EOF
-{"proxy":"egress-proxy","observedAt":"$(date -u +%Y-%m-%dT%H:%M:%SZ)","policyRevision":"examples-controlled-egress-r1","enforcesDestinationPolicy":true,"enforcedClasses":["reviewed-echo"]}
-EOF
-)"
+  --from-file=result.json="${PROXY_CONFORMANCE_FILE:?Set the verified conformance result}"
 ```
 
 ## 2. Install the operator with the egress policy
 
-Install release 2 as the quickstart shows, with this overlay after the
+Install release 1 as the quickstart shows, with this overlay after the
 quickstart values:
 
 ```bash
 helm upgrade --install kamiwaza-platform-operator \
   "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  --version "${CHART_VERSION}" \
+  "${chart_version_args[@]}" \
   --namespace kamiwaza-examples-system \
   --values ../../operator/quickstart/operator-values.local.yaml \
   --values operator-values.yaml \
@@ -84,7 +84,7 @@ helm upgrade --install kamiwaza-platform-operator \
   --timeout=10m
 ```
 
-Then install or keep release 3 from the quickstart, and wait for
+Then install or keep release 2 from the quickstart, and wait for
 `KamiwazaPlatform` `Ready=True`.
 
 ## 3. Create the extension Secret
