@@ -128,7 +128,7 @@ Use a disposable cluster.
 kubectl delete -f tool-check.yaml
 kubectl -n kw-tool-sandbox delete extension isolated-tool
 helm rollback kamiwaza-platform-operator <revision-from-step-1> -n kamiwaza-examples-system
-kubectl delete -k .
+kubectl -n kw-tool-sandbox delete sandboxpool/kamiwaza-sandbox configmap/extension-bundle-249445067415
 ```
 
-Roll back before you delete the namespace. The chart owns the sandbox Role and ServiceAccount in `kw-tool-sandbox`, and the rollback removes them.
+The rollback removes the chart-owned sandbox Role and ServiceAccount. Keep the namespace. Delete only a pool created for this isolated test, never a shared pool.

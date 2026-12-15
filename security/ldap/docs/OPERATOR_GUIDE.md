@@ -10,7 +10,7 @@ This document is the **hands-on runbook** for the `security/ldap` example. Start
 
 | Layer                    | Directory                                                      | What operators should know                                                                                                                                                                                                     |
 | ------------------------ | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Kubernetes manifests** | `namespace.yaml`, `openldap/`, `jobs/`                         | What `kubectl apply -k .` applies: the lab directory, its content, and the bootstrap Job. Images are pinned by digest.                                                                                                         |
+| **Kubernetes manifests** | `namespace.yaml`, `openldap/`, `jobs/`                         | Create the namespace separately. Kustomize builds the lab directory, its content and the bootstrap Job. Images are pinned by digest.                                                                                           |
 | **Administrator policy** | `auth-profile-fragment.yaml`, `transport-policy-fragment.yaml` | The auth profile and the egress destination an operator-managed platform uses for a directory the customer owns. Two files because they merge into different sections of the policy document, and each is separately loadable. |
 | **LDAP sample LDIF**     | `ldap-samples/`                                                | Optional files you apply yourself with `ldapadd` / `ldapmodify`. Not mounted by default, and no passwords in them.                                                                                                             |
 | **Keycloak automation**  | `keycloak-federation/`                                         | Versioned JSON and shell scripts that call the Keycloak Admin API from a workstation.                                                                                                                                          |
@@ -52,14 +52,7 @@ Browser → Kamiwaza UI / API
 
 ## 4. Credentials
 
-Four values are generated locally, and Git ignores the directory that holds them:
-
-```bash
-mkdir -p local-secrets
-for name in admin-password config-password federation-bind-password demo-user-password; do
-  openssl rand -hex 32 > "local-secrets/${name}"
-done
-```
+Use the [creation procedure](../README.md#steps) once. It records ownership and generates four restricted local files with no trailing newline. Never regenerate credentials over an existing installation.
 
 Kustomize turns them into Secret `openldap-secret` in namespace `ldap`:
 
@@ -70,7 +63,7 @@ Kustomize turns them into Secret `openldap-secret` in namespace `ldap`:
 | `federation-bind-password` | the federation bind account, and nothing else                    |
 | `demo-user-password`       | the three lab users                                              |
 
-Rotation is a re-run: write a new value into `local-secrets/`, re-apply, and delete the completed Job so it runs again. The Job sets the credentials on every run, so a rotated Secret takes effect rather than leaving the directory on a stale password.
+The Job sets reader and demo-user passwords, not the directory manager or configuration password. Changing a Kubernetes Secret alone does not rotate those directory credentials. Do not use this bootstrap as a rotation procedure.
 
 ---
 
@@ -90,7 +83,7 @@ kubectl -n ldap wait --for=condition=complete job/ldap-bootstrap-import --timeou
 kubectl -n ldap logs job/ldap-bootstrap-import
 ```
 
-To re-run: `kubectl -n ldap delete job ldap-bootstrap-import` then `kubectl apply -k .`.
+To repeat bootstrap, verify the [lab identities](../README.md#cleanup) first. Delete only your completed Job if it still exists, then run `kubectl create -f jobs/ldap-bootstrap-job.yaml` from `security/ldap`. Record the new Job UID.
 
 Optional richer content lives in `ldap-samples/bootstrap.ldif` (`title`, `manager`, …). Apply it before the Job, or on a fresh directory, because `ldapadd -c` skips DNs that already exist. Set any password it needs afterwards with `ldappasswd`, which prompts.
 
@@ -160,15 +153,13 @@ cd keycloak-federation && KEYCLOAK_INSECURE_TLS=1 ./validate-keycloak-ldap.sh
 ```bash
 POD="$(kubectl get pod -n ldap -l app=openldap -o jsonpath='{.items[0].metadata.name}')"
 kubectl cp MY.ldif "ldap/${POD}:/tmp/MY.ldif"
-kubectl -n ldap get secret openldap-secret -o jsonpath='{.data.admin-password}' | base64 -d |
-  kubectl -n ldap exec -i "$POD" -- sh -lc 'read -r pw
-    ldapmodify -x -c -H ldap://127.0.0.1:389 \
-      -D "cn=admin,dc=kamiwaza,dc=local" -w "$pw" -f /tmp/MY.ldif'
+kubectl -n ldap exec -it "$POD" -- ldapmodify -x -W -H ldap://127.0.0.1:389 \
+  -D "cn=admin,dc=kamiwaza,dc=local" -f /tmp/MY.ldif
 kubectl -n ldap exec -it "$POD" -- ldappasswd -x -W -H ldap://127.0.0.1:389 \
   -D "cn=admin,dc=kamiwaza,dc=local" -S "uid=<uid>,ou=people,dc=kamiwaza,dc=local"
 ```
 
-The manager credential arrives on standard input, so it stays out of your shell history and the process table. `ldappasswd -W -S` prompts for both passwords rather than taking them as arguments.
+Enter the manager password at the `-W` prompt. `ldappasswd -S` also prompts for the new password. Do not put passwords in command arguments or the LDIF.
 
 Then Keycloak: **Synchronize changed users**.
 

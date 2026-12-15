@@ -20,16 +20,30 @@ PLATFORM="${KAMIWAZA_PLATFORM:-$(kubectl -n "$NAMESPACE" get kamiwazaplatforms.p
   -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)}"
 
 if [ -t 1 ]; then
-  GREEN='\033[0;32m'; RED='\033[0;31m'; YELLOW='\033[0;33m'; NC='\033[0m'; BOLD='\033[1m'
+  GREEN='\033[0;32m'
+  RED='\033[0;31m'
+  YELLOW='\033[0;33m'
+  NC='\033[0m'
+  BOLD='\033[1m'
 else
-  GREEN=''; RED=''; YELLOW=''; NC=''; BOLD=''
+  GREEN=''
+  RED=''
+  YELLOW=''
+  NC=''
+  BOLD=''
 fi
 
 ERRORS=0
 WARNINGS=0
 pass() { echo -e "  ${GREEN}[OK]${NC} $1"; }
-warn() { echo -e "  ${YELLOW}[WARN]${NC} $1"; WARNINGS=$((WARNINGS + 1)); }
-fail() { echo -e "  ${RED}[FAIL]${NC} $1"; ERRORS=$((ERRORS + 1)); }
+warn() {
+  echo -e "  ${YELLOW}[WARN]${NC} $1"
+  WARNINGS=$((WARNINGS + 1))
+}
+fail() {
+  echo -e "  ${RED}[FAIL]${NC} $1"
+  ERRORS=$((ERRORS + 1))
+}
 section() { echo -e "\n${BOLD}=== $1 ===${NC}"; }
 indent() { sed 's/^/    /'; }
 
@@ -40,8 +54,8 @@ if kubectl -n "$OPERATOR_NAMESPACE" get deployment kamiwaza-platform-operator >/
   READY=$(kubectl -n "$OPERATOR_NAMESPACE" get deployment kamiwaza-platform-operator \
     -o jsonpath='{.status.readyReplicas}/{.spec.replicas}')
   pass "kamiwaza-platform-operator ready $READY"
-  ERRS=$(kubectl -n "$OPERATOR_NAMESPACE" logs deployment/kamiwaza-platform-operator -c manager --tail=200 2>/dev/null \
-    | grep -c '"level":"error"' || true)
+  ERRS=$(kubectl -n "$OPERATOR_NAMESPACE" logs deployment/kamiwaza-platform-operator -c manager --tail=200 2>/dev/null |
+    grep -c '"level":"error"' || true)
   [ "$ERRS" -eq 0 ] || warn "$ERRS error line(s) in the last 200 manager log lines"
 else
   fail "deployment kamiwaza-platform-operator not found in $OPERATOR_NAMESPACE"
@@ -61,15 +75,15 @@ else
     warn "$PLATFORM: observedGeneration $OBSERVED is behind generation $GEN"
   fi
   case "$READY" in
-    True/*) pass "$PLATFORM Ready=$READY" ;;
-    *) fail "$PLATFORM Ready=$READY" ;;
+  True/*) pass "$PLATFORM Ready=$READY" ;;
+  *) fail "$PLATFORM Ready=$READY" ;;
   esac
   echo "  Conditions:"
   kubectl -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" \
     -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\n"}{end}' | indent
   NOT_READY=$(kubectl -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" \
-    -o jsonpath='{range .status.components[*]}{.name}{"\t"}{.state}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}' \
-    | awk -F'\t' '$2 != "Ready" && $2 != "DisabledByPlan"')
+    -o jsonpath='{range .status.components[*]}{.name}{"\t"}{.state}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}' |
+    awk -F'\t' '$2 != "Ready" && $2 != "DisabledByPlan"')
   if [ -n "$NOT_READY" ]; then
     warn "components not Ready:"
     echo "$NOT_READY" | indent
@@ -78,7 +92,10 @@ else
   fi
   ADVISORIES=$(kubectl -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" \
     -o jsonpath='{range .status.advisories[*]}{.capability}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}')
-  [ -z "$ADVISORIES" ] || { echo "  Advisories (information):"; echo "$ADVISORIES" | indent; }
+  [ -z "$ADVISORIES" ] || {
+    echo "  Advisories (information):"
+    echo "$ADVISORIES" | indent
+  }
 fi
 
 # ---------------------------------------------------------------
@@ -92,9 +109,12 @@ else
   echo "$BAD" | indent
 fi
 RESTARTS=$(kubectl -n "$NAMESPACE" get pods \
-  -o jsonpath='{range .items[*]}{.metadata.name}{" "}{range .status.containerStatuses[*]}{.restartCount}{" "}{end}{"\n"}{end}' \
-  | awk '{t=0; for(i=2;i<=NF;i++) t+=$i; if(t>0) print $1" ("t" restarts)"}')
-[ -z "$RESTARTS" ] || { warn "Pods with restarts:"; echo "$RESTARTS" | indent; }
+  -o jsonpath='{range .items[*]}{.metadata.name}{" "}{range .status.containerStatuses[*]}{.restartCount}{" "}{end}{"\n"}{end}' |
+  awk '{t=0; for(i=2;i<=NF;i++) t+=$i; if(t>0) print $1" ("t" restarts)"}')
+[ -z "$RESTARTS" ] || {
+  warn "Pods with restarts:"
+  echo "$RESTARTS" | indent
+}
 
 # ---------------------------------------------------------------
 section "Stateful services"
@@ -137,8 +157,8 @@ section "Platform edge"
 if ! kubectl -n "$NAMESPACE" get service kamiwaza-envoy >/dev/null 2>&1; then
   fail "cannot read Service kamiwaza-envoy in $NAMESPACE"
 elif ! ENDPOINTS=$(kubectl -n "$NAMESPACE" get endpointslices.discovery.k8s.io \
-    -l kubernetes.io/service-name=kamiwaza-envoy \
-    -o jsonpath='{range .items[*].endpoints[?(@.conditions.ready==true)]}{.addresses[0]}{"\n"}{end}'); then
+  -l kubernetes.io/service-name=kamiwaza-envoy \
+  -o jsonpath='{range .items[*].endpoints[?(@.conditions.ready==true)]}{.addresses[0]}{"\n"}{end}'); then
   warn "cannot read EndpointSlices for kamiwaza-envoy"
 elif [ -z "$ENDPOINTS" ]; then
   fail "kamiwaza-envoy has no ready endpoints"
@@ -149,8 +169,8 @@ fi
 # ---------------------------------------------------------------
 section "Warning Events (last 20)"
 # ---------------------------------------------------------------
-kubectl -n "$NAMESPACE" get events --field-selector type=Warning --sort-by=.lastTimestamp 2>/dev/null \
-  | tail -20 | indent
+kubectl -n "$NAMESPACE" get events --field-selector type=Warning --sort-by=.lastTimestamp 2>/dev/null |
+  tail -20 | indent
 
 # ---------------------------------------------------------------
 section "Summary"

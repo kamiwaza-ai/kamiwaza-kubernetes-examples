@@ -18,7 +18,7 @@ The only provider in this release is DataHub (`adminPolicy.metadataCatalog.provi
 - Existing `catalog-client` bearer-token Secret for the check Jobs.
 - A verified DNS and TLS path to the operator-owned edge for the catalog platform domain. Use the [Gateway passthrough example](../../networking/gateway-api-external-access/) if it matches your infrastructure.
 - Apply `base/namespace.yaml` before installing the dedicated manager. Use the matching `platformTransport` pins for a source chart.
-- Pull Secret `registry-pull` and every Secret under `spec.secrets.existing` in `base/platform.yaml`.
+- Pull Secret `registry-pull`, the [registry credential](../registry/) `kamiwaza-registry-credentials` (keys `username`, `password`) in the target namespace, and every Secret under `spec.secrets.existing` in `base/platform.yaml`.
 - Shared manager installed through the [operator quickstart](../quickstart/) with this scenario's `operator-values.yaml`. The values set `adminPolicy.extensions.platformNamespace` and `runtimeNamespace` to `kw-metadata-catalog`, because the chart requires the extension sandbox namespace to be a watched namespace.
 
 Replace `catalog.example.invalid` and all environment-specific names. Runtime entities, lineage, identities, and grants are application data. Do not model them as Kubernetes custom resources.
@@ -71,8 +71,8 @@ During a catalog-only dependency outage, Metadata Catalog reports a component-sp
 
 ```bash
 kubectl -n kw-metadata-catalog delete job catalog-ingest catalog-query --ignore-not-found
-kubectl delete -k disabled
-kubectl -n kw-metadata-catalog get pvc
+kubectl -n kw-metadata-catalog delete kamiwazaplatform/kamiwaza --wait=true --timeout=30m
+kubectl -n kw-metadata-catalog get pvc,secret -o custom-columns='KIND:kind,NAME:metadata.name,UID:metadata.uid'
 ```
 
-`RetainData` keeps platform and catalog state. Delete retained catalog data only through an approved application lifecycle.
+Keep the namespace. Deleting the Kustomization would delete it and defeat `RetainData`. Compare the retained identities to the pre-deletion inventory. Delete retained catalog data only through an approved application lifecycle.

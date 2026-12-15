@@ -106,7 +106,8 @@ Use a disposable cluster for these checks.
 
 ```bash
 kubectl delete -f workflow-check.yaml
-kubectl delete -k .
+kubectl -n kw-persistent-extension delete extension/persistent-workflow --wait=true
+kubectl -n kw-persistent-extension delete configmap/extension-bundle-2a990e5260c7
 helm rollback kamiwaza-platform-operator <revision-from-step-1> -n kamiwaza-examples-system
 ```
 

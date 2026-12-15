@@ -13,7 +13,7 @@ Publish the platform through an administrator-owned Gateway. The Gateway forward
 
 ## 1. Admit the Gateway data plane
 
-Copy [operator-values.yaml](operator-values.yaml) to `operator-values.local.yaml` in this directory. Set `allowedSources.namespaces` to the namespace that runs the Gateway data plane. Keep existing approved sources. Set a new policy revision if the sample revision is in use. The example does not trust forwarded client addresses or PROXY protocol.
+Use [operator-values.yaml](operator-values.yaml) as a reference, not an upgrade overlay. In a private copy of the installed values add the Gateway data-plane namespace to `adminPolicy.transport.edge.exposure.allowedSources.namespaces`. Keep the existing sources, issuance mode, authority settings and proxy trust. Use the sample issuance mode only for a new policy. Set a new policy revision. Check the rendered difference before applying it.
 
 Upgrade the operator release without changing its chart or image pins:
 
@@ -21,7 +21,7 @@ Upgrade the operator release without changing its chart or image pins:
 helm upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
   "${chart_version_args[@]}" \
   --namespace kamiwaza-examples-system \
-  --reuse-values --values operator-values.local.yaml \
+  --reuse-values --values "${GATEWAY_VALUES:?Set the reviewed site values path}" \
   --rollback-on-failure --timeout=10m
 ```
 

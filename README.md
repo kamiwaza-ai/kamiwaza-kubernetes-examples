@@ -123,6 +123,12 @@ Category indexes:
 
 Add a directory with a `README.md` and the required manifests or scripts. Link it from this index and [record the evidence](VERIFICATION.md). State which steps require a disposable installation.
 
+Check the scenario index and verification entries from the repository root. CI runs the same test:
+
+```bash
+python3 -m unittest discover -s tests -p 'test_scenario_inventory.py'
+```
+
 **Lint and format** ([pre-commit](https://pre-commit.com)):
 
 - Run `pre-commit install` from the repository root, then `pre-commit run --all-files`.

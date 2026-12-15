@@ -15,13 +15,13 @@ kubectl -n kamiwaza-examples create configmap edge-client-ca \
   --from-file=ca.crt="${CLIENT_CA_FILE:?Set the client CA file}"
 ```
 
-Merge [transport-policy-fragment.yaml](transport-policy-fragment.yaml) into the installed operator values. Keep the approved ingress sources and all unrelated policy. Use a new `adminPolicy.revision`. Upgrade with the same chart and pins:
+Prepare a site-specific values file outside the checkout. From [the example](transport-policy-fragment.yaml), copy only `adminPolicy.transport.edge.clientCertificate` into the installed policy. Keep the existing issuance mode, authority references, ingress sources and unrelated settings. Use a new `adminPolicy.revision`. For a new transport policy only, select the approved issuance mode and enable the required transport RBAC. Review the rendered policy before upgrading with the same chart and pins:
 
 ```bash
 helm upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
   "${chart_version_args[@]}" \
   --namespace kamiwaza-examples-system --reuse-values \
-  --values transport-policy-fragment.yaml \
+  --values "${EDGE_VALUES:?Set the reviewed site values path}" \
   --rollback-on-failure --timeout=10m
 ```
 

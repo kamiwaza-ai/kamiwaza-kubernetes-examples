@@ -17,11 +17,11 @@ kubectl -n "$NS" exec core-postgres-0 -c postgres -- \
   pg_dump -U core -d kamiwaza --format=custom >"$backup_dir/core.dump"
 kubectl -n "$NS" exec keycloak-postgres-0 -c postgres -- \
   pg_dump -U keycloak -d keycloak --format=custom >"$backup_dir/keycloak.dump"
-pg_restore --list "$backup_dir/core.dump" >/dev/null
-pg_restore --list "$backup_dir/keycloak.dump" >/dev/null
+pg_restore --file=/dev/null "$backup_dir/core.dump"
+pg_restore --file=/dev/null "$backup_dir/keycloak.dump"
 ```
 
-Discard incomplete output if a command fails. Record source version, time, and checksums with the backup. Listing an archive checks readability only.
+Discard incomplete output if a command fails. Record source version, time, and checksums with the backup. Unlike `--list`, `--file=/dev/null` reads the archive payloads without sending SQL to a database. Use a compatible PostgreSQL client. The native test piped each dump directly into this check with `pipefail`; it did not test backup storage or restoration.
 
 ## 2. Restore both databases on an independent target
 

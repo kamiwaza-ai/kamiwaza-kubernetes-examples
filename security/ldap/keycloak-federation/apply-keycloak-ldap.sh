@@ -46,28 +46,8 @@ print_zero_sync_hint() {
     - OpenLDAP is not in this cluster (expect openldap.ldap.svc.cluster.local).
     - User DN / object classes do not match the LDAP provider (see ldap-provider.json).
 
-  Quick LDAP check (needs kubectl + ldap namespace + LDAP_BIND_PASSWORD):
+  Run the interactive reader check in security/ldap/README.md under Verify.
 EOF
-  if command -v kubectl >/dev/null 2>&1 && [[ -n ${LDAP_BIND_PASSWORD:-} ]]; then
-    echo '    kubectl exec -n ldap deploy/openldap -- ldapsearch -x \' >&2
-    echo '      -H ldap://127.0.0.1:389 \' >&2
-    echo '      -D "cn=federation-reader,ou=services,dc=kamiwaza,dc=local" -w "<from openldap-secret>" \' >&2
-    echo '      -b "ou=people,dc=kamiwaza,dc=local" "(objectClass=inetOrgPerson)" dn' >&2
-    echo >&2
-    echo "  diagnostic (live):" >&2
-    if kubectl exec -n ldap deploy/openldap -- ldapsearch -x \
-      -H ldap://127.0.0.1:389 \
-      -D "cn=federation-reader,ou=services,dc=kamiwaza,dc=local" \
-      -w "$LDAP_BIND_PASSWORD" \
-      -b "ou=people,dc=kamiwaza,dc=local" \
-      "(objectClass=inetOrgPerson)" dn 2>/dev/null | head -40 >&2; then
-      :
-    else
-      echo "  (ldapsearch failed — check deploy/openldap in namespace ldap.)" >&2
-    fi
-  else
-    echo "    (kubectl or LDAP_BIND_PASSWORD unavailable; set password or run kubectl from this host.)" >&2
-  fi
 }
 
 echo "Applying Keycloak LDAP federation from ${DECL_ROOT} (realm: $(realm_name))..."

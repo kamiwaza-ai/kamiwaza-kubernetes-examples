@@ -102,7 +102,16 @@ kubectl -n "${NS}" get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
 
 While a rotation runs, the `trust` component reports `AuthorityRotationPhase`. While the retired anchor is held for consumers not yet on the new generation, it reports `AuthorityAnchorRetentionRequired` and names them. Outside `maintenanceWindows`, the request is deferred and reported as deferred.
 
-Reapplying the unchanged request does not start another operation. To repeat a completed request, apply `rotation/clear-request.yaml` with the same field manager, then apply the request again.
+Reapplying an unchanged request does not start another operation. Before repeating a completed request, clear it on the same platform with the same field manager:
+
+```bash
+sed "s/namespace: kw-cert-platform/namespace: ${NS:?select the same namespace}/" rotation/clear-request.yaml |
+  kubectl apply --server-side --field-manager=platform-operator-user -f -
+kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o json |
+  jq -e '(.metadata.annotations // {}) | has("transport.kamiwaza.ai/rotate-authority") or has("transport.kamiwaza.ai/rotate-operation") | not'
+```
+
+Stop if either annotation remains. Otherwise submit the new request.
 
 For key replacement:
 

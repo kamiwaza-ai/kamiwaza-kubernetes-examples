@@ -28,37 +28,32 @@
 
 ## Steps
 
+Run from the repository root in an isolated lab. The directory serves plaintext LDAP. Restrict network access to the lab clients. Use a new namespace with no concurrent writers. Never reuse an existing `ldap` namespace or credential directory.
+
 ```bash
-# 1) generate the lab credentials (Git ignores local-secrets/)
-mkdir -p security/ldap/local-secrets
+set -euo pipefail
+umask 077
+mkdir security/ldap/local-secrets
 for name in admin-password config-password federation-bind-password demo-user-password; do
-  openssl rand -hex 32 > "security/ldap/local-secrets/${name}"
+  value=$(openssl rand -hex 32)
+  printf %s "$value" > "security/ldap/local-secrets/${name}"
+  unset value
 done
-
-# 2) apply the directory, its content, and the read-only bind account
-kubectl apply -k security/ldap
-
-# 3) wait for the bootstrap Job, which also proves the bind account is read-only
+ldap_uid=$(kubectl create -f security/ldap/namespace.yaml -o jsonpath='{.metadata.uid}')
+printf 'Lab namespace UID: %s\n' "$ldap_uid"
+kubectl create -k security/ldap -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}'
 kubectl -n ldap wait --for=condition=complete job/ldap-bootstrap-import --timeout=300s
-
-# 4) reach the Keycloak admin API; the operator routes only /realms, /resources,
-#    and the discovery document through the Gateway, not /admin
-kubectl -n kamiwaza port-forward svc/keycloak 8443:443 &
-
-# 5) apply the declarative federation from your workstation
-#    (KEYCLOAK_INSECURE_TLS=1: the certificate names the Service, not localhost)
-cd security/ldap/keycloak-federation
-KEYCLOAK_INSECURE_TLS=1 ./apply-keycloak-ldap.sh
-KEYCLOAK_INSECURE_TLS=1 ./validate-keycloak-ldap.sh
 ```
 
-Hex rather than base64: these values are written into LDIF, where a value beginning with a space or a colon has to be base64-encoded to be read back correctly.
+Record the UIDs for cleanup. Stop on a creation error. Use hex without a trailing newline because the clients read password files verbatim. Check a real bind under [Verify](#verify) before proceeding. Two immediate reconnects failed after a Pod replacement in the native test, even though the readiness probe passed.
+
+Stop here for standalone LDAP. Only with approval to change a disposable realm, follow the [federation runbook](docs/OPERATOR_GUIDE.md#6-keycloak-federation). Its sync can create users and grant roles.
 
 ## Layout
 
 | Group                  | Paths                                                        | Purpose                                                                                        |
 | ---------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| **Manifests**          | `kustomization.yaml`, `namespace.yaml`, `openldap/`, `jobs/` | Runnable resources (`kubectl apply -k .`)                                                      |
+| **Manifests**          | `kustomization.yaml`, `namespace.yaml`, `openldap/`, `jobs/` | Separate namespace creation and directory resources                                            |
 | **Federation bundle**  | `keycloak-federation/`                                       | Declarative Keycloak LDAP provider, mappers, and apply/validate/revert scripts                 |
 | **Auth profile**       | `auth-profile-fragment.yaml`                                 | Loadable `profiles` fragment; merge as `adminPolicy.authProfiles` in the operator chart values |
 | **Egress destination** | `transport-policy-fragment.yaml`                             | Loadable `transport` fragment; merge under `adminPolicy.transport.egress.destinations`         |
@@ -79,22 +74,13 @@ The operator accepts this profile, but does not apply it yet. See [Operator gap]
 kubectl -n ldap get pods
 kubectl -n ldap get job ldap-bootstrap-import
 
-# The federation account reads the user branch...
-kubectl -n ldap get secret openldap-secret -o jsonpath='{.data.federation-bind-password}' | base64 -d |
-  kubectl -n ldap exec -i deploy/openldap -- sh -lc 'read -r pw
-    ldapsearch -x -LLL -H ldap://127.0.0.1:389 \
-      -D "cn=federation-reader,ou=services,dc=kamiwaza,dc=local" -w "$pw" \
-      -b "ou=people,dc=kamiwaza,dc=local" "(objectClass=inetOrgPerson)" dn'
-
-# ...and cannot read a password hash.
-kubectl -n ldap get secret openldap-secret -o jsonpath='{.data.federation-bind-password}' | base64 -d |
-  kubectl -n ldap exec -i deploy/openldap -- sh -lc 'read -r pw
-    ldapsearch -x -LLL -H ldap://127.0.0.1:389 \
-      -D "cn=federation-reader,ou=services,dc=kamiwaza,dc=local" -w "$pw" \
-      -b "uid=alice,ou=people,dc=kamiwaza,dc=local" -s base userPassword'
+# At the prompt, enter the generated federation-bind-password.
+kubectl -n ldap exec -it deploy/openldap -- ldapsearch -x -LLL -W -A \
+  -H ldap://127.0.0.1:389 -D "cn=federation-reader,ou=services,dc=kamiwaza,dc=local" \
+  -b "ou=people,dc=kamiwaza,dc=local" "(objectClass=inetOrgPerson)" uid userPassword
 ```
 
-The credential arrives on standard input rather than on a command line, so it stays out of your shell history and out of the process table. The second command returns the entry with no `userPassword` attribute, which is the read restriction working.
+Expect the DNs for `alice`, `bob` and `carol` and no `userPassword` attribute. `-A` shows attribute names without values. A failed bind or empty result does not prove the restriction. `-W` prompts without putting the password in client arguments.
 
 For script-based validation and troubleshooting, use `docs/OPERATOR_GUIDE.md`.
 
@@ -109,22 +95,30 @@ The operator accepts a `LDAPThroughKeycloak` method in `adminPolicy.authProfiles
 
 ## Cleanup
 
+If you configured federation, first follow the [federation guide](keycloak-federation/) to undo only your lab changes. Reverting can remove imported users. Skip this step for standalone LDAP.
+
+Compare the live namespace and object UIDs with your creation records. Stop if the namespace changed, if you cannot confirm ownership or if another workload uses the directory. The completed Job may already have expired.
+
 ```bash
-# with the port-forward from step 4 still open
-cd security/ldap/keycloak-federation
-KEYCLOAK_INSECURE_TLS=1 ./revert-keycloak-ldap.sh
-cd -
-kubectl delete -k security/ldap
-rm -rf security/ldap/local-secrets
+test "$(kubectl get namespace ldap -o jsonpath='{.metadata.uid}')" = "${ldap_uid:?missing creation UID}" || exit 1
+kubectl -n ldap get deployment,job,service,configmap,secret,pvc -l kamiwaza.ai/example=ldap-keycloak-federation \
+  -o custom-columns='KIND:kind,NAME:metadata.name,UID:metadata.uid'
 ```
 
-`revert-keycloak-ldap.sh` removes only the provider, mappers, and role mappings named in `manifest.json`. It also removes the users it imported unless you set `REVERT_SKIP_REMOVE_IMPORTED_USERS=1`.
+Only after the comparison, remove the lab workload. Keep both claims, bootstrap data and credentials for recovery.
+
+```bash
+kubectl -n ldap delete job/ldap-bootstrap-import --ignore-not-found
+kubectl -n ldap delete deployment/openldap service/openldap
+```
+
+Deleting `openldap-data` or `openldap-config` can destroy the directory. Retire storage, credentials and the dedicated namespace separately only after the owner approves data loss and confirms no unrelated resources remain. Never use `kubectl delete -k` as routine teardown.
 
 ## How this example was validated
 
 | Item                                                                        | Validated with                                                                                                                                                                         |
 | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kustomization.yaml` (`namespace.yaml`, `openldap/`, `jobs/`)               | `kubectl apply -k --dry-run=server --validate=strict` with throwaway `local-secrets/` files: every object accepted.                                                                    |
+| `kustomization.yaml` (`openldap/`, `jobs/`)                                 | `kubectl apply -k --dry-run=server --validate=strict` with throwaway `local-secrets/` files: every object accepted.                                                                    |
 | `auth-profile-fragment.yaml` and `transport-policy-fragment.yaml`           | Merged into [../authentication/operator-values.yaml](../authentication/operator-values.yaml), rendered with `helm template`, and loaded through the manager's policy loader: accepted. |
 | Keycloak admin access (port-forward, `admin`, Secret `kamiwaza-user-admin`) | Token request and a read of the realm's user-storage components against an operator-managed Keycloak: both succeeded. No change was made.                                              |
 | `keycloak-federation/*.sh`                                                  | `bash -n` syntax check.                                                                                                                                                                |

@@ -1,10 +1,10 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: webhook-check
+  generateName: webhook-check-
   namespace: kw-webhook
 spec:
-  backoffLimit: 2
+  backoffLimit: 0
   ttlSecondsAfterFinished: 600
   template:
     metadata:
@@ -28,14 +28,19 @@ spec:
             - -c
           args:
             - |
-              import hashlib, hmac, http.client, json, os, ssl, time, urllib.request
+              import hashlib, hmac, http.client, json, os, re, ssl, time, urllib.request, uuid
               from pathlib import Path
 
               domain = os.environ["PLATFORM_DOMAIN"]
               edge = os.environ["EDGE_ADDRESS"]
               token = Path("/credentials/token").read_text(encoding="utf-8").strip()
               body = b'{"event":"example.created","value":1}'
-              key = "example-event-001"
+              key = os.environ.get("EVENT_KEY") or uuid.uuid4().hex
+              phase = os.environ.get("CHECK_PHASE", "normal")
+              if not re.fullmatch("[A-Za-z0-9][A-Za-z0-9_-]{0,63}", key):
+                  raise SystemExit("Invalid event key")
+              if phase != "normal" and not os.environ.get("EVENT_KEY"):
+                  raise SystemExit("A shared event key is required for recovery checks")
               signature = hmac.new(
                   Path("/credentials/webhook-key").read_bytes(), body, hashlib.sha256
               ).hexdigest()
@@ -60,21 +65,37 @@ spec:
                       connection.close()
 
 
-              assert submit(signature, authorized=False) in (401, 403)
-              assert submit("invalid", authorized=True) == 401
-              for _ in range(2):
-                  assert submit(signature, authorized=True) == 202
-              for attempt in range(20):
+              def count():
                   with urllib.request.urlopen(
                       "http://webhook-receiver:8080/results/" + key, timeout=5
                   ) as response:
                       result = json.load(response)
-                  if result["accepted"] == 1:
-                      print(json.dumps(result))
-                      break
-                  if attempt == 19:
-                      raise SystemExit(result)
-                  time.sleep(min(1 + attempt // 4, 5))
+                  if result["idempotencyKey"] != key:
+                      raise SystemExit("Wrong event key")
+                  return result["accepted"]
+
+
+              if phase not in ("normal", "before", "submit", "after"):
+                  raise SystemExit("Unknown check phase")
+              if phase in ("normal", "before") and count() != 0:
+                  raise SystemExit("Event already recorded; choose a fresh key")
+              if phase in ("normal", "submit"):
+                  if submit(signature, authorized=False) not in (401, 403):
+                      raise SystemExit("Expected authorization refusal")
+                  if submit("invalid", authorized=True) != 401:
+                      raise SystemExit("Expected signature refusal")
+                  for _ in range(2):
+                      if submit(signature, authorized=True) != 202:
+                          raise SystemExit("Expected accepted submission")
+              if phase in ("normal", "after"):
+                  for attempt in range(20):
+                      accepted = count()
+                      if accepted == 1:
+                          break
+                      if accepted != 0 or attempt == 19:
+                          raise SystemExit("Expected one receiver record")
+                      time.sleep(min(1 + attempt // 4, 5))
+              print(phase, key, "passed")
           env:
             - name: PLATFORM_DOMAIN
               value: kamiwaza-examples.example.com

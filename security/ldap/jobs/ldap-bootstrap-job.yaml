@@ -3,7 +3,7 @@
 # `openldap-secret`. It is the only writer of the directory tree.
 #
 # The Job is idempotent: an entry that already exists is skipped, and the
-# passwords are set on every run so a rotated Secret takes effect.
+# reader and demo-user passwords are set on every run.
 #
 # It finishes by proving the claim the example makes: the federation bind
 # account can read the user branch and cannot write to it. If a write
@@ -14,12 +14,16 @@ kind: Job
 metadata:
   name: ldap-bootstrap-import
   namespace: ldap
+  labels:
+    kamiwaza.ai/example: ldap-keycloak-federation
 spec:
   backoffLimit: 10
+  activeDeadlineSeconds: 300
   ttlSecondsAfterFinished: 600
   template:
     spec:
       restartPolicy: OnFailure
+      automountServiceAccountToken: false
       # Reduce ndots so the trailing-dot cluster FQDN below resolves
       # absolutely on clusters whose node search domain has a wildcard record.
       dnsConfig:
@@ -43,7 +47,7 @@ spec:
               import_ldif() {
                 file="$1"
                 set +e
-                out="$(ldapadd -x -c -H "$DIR" -D "$ADMIN" -w "$LDAP_ADMIN_PASSWORD" -f "$file" 2>&1)"
+                out="$(ldapadd -x -c -H "$DIR" -D "$ADMIN" -y /credentials/admin-password -f "$file" 2>&1)"
                 rc=$?
                 set -e
                 echo "$out"
@@ -56,7 +60,7 @@ spec:
               }
 
               echo "Waiting for the directory to answer..."
-              until ldapsearch -x -H "$DIR" -D "$ADMIN" -w "$LDAP_ADMIN_PASSWORD" \
+              until ldapsearch -x -H "$DIR" -D "$ADMIN" -y /credentials/admin-password \
                 -b "$BASE" -s base "(objectClass=*)" dn >/dev/null 2>&1; do
                 sleep 3
               done
@@ -72,17 +76,17 @@ spec:
               objectClass: simpleSecurityObject
               cn: federation-reader
               description: Read-only bind account for directory federation.
-              userPassword: ${FEDERATION_BIND_PASSWORD}
+              userPassword: $(cat /credentials/federation-bind-password)
               LDIF
               import_ldif /tmp/federation-reader.ldif
               rm -f /tmp/federation-reader.ldif
 
               echo "Setting credentials from the referenced Secret..."
-              ldappasswd -x -H "$DIR" -D "$ADMIN" -w "$LDAP_ADMIN_PASSWORD" \
-                -s "$FEDERATION_BIND_PASSWORD" "$READER" >/dev/null
+              ldappasswd -x -H "$DIR" -D "$ADMIN" -y /credentials/admin-password \
+                -T /credentials/federation-bind-password "$READER" >/dev/null
               for uid in alice bob carol; do
-                ldappasswd -x -H "$DIR" -D "$ADMIN" -w "$LDAP_ADMIN_PASSWORD" \
-                  -s "$DEMO_USER_PASSWORD" "uid=${uid},ou=people,${BASE}" >/dev/null
+                ldappasswd -x -H "$DIR" -D "$ADMIN" -y /credentials/admin-password \
+                  -T /credentials/demo-user-password "uid=${uid},ou=people,${BASE}" >/dev/null
               done
 
               # The shipped access control grants read to the directory
@@ -96,10 +100,10 @@ spec:
               # `by * break` matches every other identity, grants nothing, and
               # hands evaluation to the next rule, which keeps manager and
               # self behaviour exactly as shipped.
-              if ! ldapsearch -x -H "$DIR" -D "$READER" -w "$FEDERATION_BIND_PASSWORD" \
+              if ! ldapsearch -x -H "$DIR" -D "$READER" -y /credentials/federation-bind-password \
                 -b "ou=people,${BASE}" -s base dn >/dev/null 2>&1; then
                 echo "Granting the bind account read access..."
-                ldapmodify -x -H "$DIR" -D "cn=admin,cn=config" -w "$LDAP_CONFIG_PASSWORD" <<LDIF
+                ldapmodify -x -H "$DIR" -D "cn=admin,cn=config" -y /credentials/config-password <<LDIF
               dn: olcDatabase={1}mdb,cn=config
               changetype: modify
               add: olcAccess
@@ -108,49 +112,44 @@ spec:
               fi
 
               echo "Proving the federation bind account is read-only..."
-              ldapsearch -x -H "$DIR" -D "$READER" -w "$FEDERATION_BIND_PASSWORD" \
-                -b "ou=people,${BASE}" "(objectClass=inetOrgPerson)" dn >/dev/null
-              if ldapmodify -x -H "$DIR" -D "$READER" -w "$FEDERATION_BIND_PASSWORD" \
-                >/dev/null 2>&1 <<LDIF
+              entries=$(ldapsearch -LLL -x -H "$DIR" -D "$READER" -y /credentials/federation-bind-password \
+                -b "ou=people,${BASE}" "(objectClass=inetOrgPerson)" uid userPassword)
+              if printf '%s\n' "$entries" | grep -qi '^userPassword[:;]'; then
+                echo "the reader can see password attributes" >&2
+                exit 1
+              fi
+              for uid in alice bob carol; do
+                printf '%s\n' "$entries" | grep -Fxq "uid: $uid" || {
+                  echo "missing fixture user: $uid" >&2
+                  exit 1
+                }
+              done
+              rc=0
+              ldapmodify -x -H "$DIR" -D "$READER" -y /credentials/federation-bind-password \
+                >/dev/null 2>&1 <<LDIF || rc=$?
               dn: uid=alice,ou=people,${BASE}
               changetype: modify
               replace: description
               description: read-only probe
               LDIF
-              then
-                echo "the federation bind account can write to the directory," \
-                  "so this is not a read-only federation" >&2
+              if [ "$rc" -ne 50 ]; then
+                echo "expected LDAP insufficient access (50), got $rc" >&2
                 exit 1
               fi
 
               echo "Directory bootstrap finished."
-          env:
-            - name: LDAP_ADMIN_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: openldap-secret
-                  key: admin-password
-            # Used once, to grant the bind account read access.
-            - name: LDAP_CONFIG_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: openldap-secret
-                  key: config-password
-            - name: FEDERATION_BIND_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: openldap-secret
-                  key: federation-bind-password
-            - name: DEMO_USER_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: openldap-secret
-                  key: demo-user-password
           volumeMounts:
+            - name: credentials
+              mountPath: /credentials
+              readOnly: true
             - name: bootstrap-ldif
               mountPath: /bootstrap
               readOnly: true
       volumes:
+        - name: credentials
+          secret:
+            secretName: openldap-secret
+            defaultMode: 256
         - name: bootstrap-ldif
           configMap:
             name: openldap-bootstrap

@@ -4,8 +4,9 @@
 
 **Scenario:** a pod logs that it started successfully (e.g. `✓ Ready`) but Kubernetes
 keeps restarting it into `CrashLoopBackOff`. The container's last state is
-**Exit Code 0 / Reason: Completed** — it did not crash, the **kubelet killed it**
-because a startup/liveness/readiness probe failed. The usual culprit is a probe that
+**Exit Code 0 / Reason: Completed**. Check the Events before blaming a startup or
+liveness probe. A failed readiness probe removes the Pod from ready endpoints but
+does not restart the container. The usual culprit is a probe that
 checks the wrong path, port, or scheme, or one tuned too aggressively for the app's
 cold-start time.
 
@@ -25,11 +26,10 @@ kubectl -n <ns> describe pod <pod>
 You are in this playbook if you see **all** of:
 
 - `Last State: Terminated`, **`Exit Code: 0`**, `Reason: Completed`
-- Events: `Unhealthy: <Startup|Liveness|Readiness> probe failed` → `Killing: ... will be restarted`
+- Events for the same container: `Startup probe failed` or `Liveness probe failed`, then `Killing` with that probe as the cause
 - The container's own logs show it came up fine (`kubectl logs <pod>` → server "ready/listening")
 
-If the exit code is non-zero, or logs show a stack trace, this is an app/config crash, not a
-probe kill — triage it with [`../diagnostic-commands/`](../diagnostic-commands/) instead.
+A nonzero exit code can also follow a probe kill. Without a matching event, continue with [diagnostics](../diagnostic-commands/).
 
 ---
 
@@ -52,39 +52,27 @@ A `failureThreshold: 1` startup probe with a short delay kills the container on 
 
 ## Step 2 — reproduce the probe by hand (the decisive step)
 
-Probes run _inside_ the container. Reproduce the exact check during a `Running` window.
-If the pod is in a 5-minute backoff, force a fresh start first:
-
-```bash
-kubectl -n <ns> delete pod <pod>          # the controller recreates it immediately
-```
-
-Then, while it is `Running` (you have ~`initialDelaySeconds` before the kill):
-
-**`exec` probe** — run the command and read its exit code:
+Wait for the next running window. An `exec` probe runs inside the container. Run the exact command and read its exit code:
 
 ```bash
 kubectl -n <ns> exec <pod> -c <container> -- <the exact probe command>
 echo "exit=$?"     # non-zero = why the kubelet kills it
 ```
 
-**`httpGet` probe** — curl/fetch the path the probe uses, from inside the pod:
+**`httpGet` probe** — the kubelet normally connects to the Pod IP, not container loopback. Check `httpGet.host`, scheme, port, path, headers and timeout. From an approved diagnostic location, test the same address and route. For example, for HTTP on port 8080 with no host override:
 
 ```bash
-kubectl -n <ns> exec <pod> -c <container> -- \
-  node -e 'fetch("http://127.0.0.1:<port><path>").then(r=>{console.log(r.status);process.exit(0)}).catch(e=>{console.log("ERR",e.message);process.exit(0)})'
-# or, if the image has curl:
-kubectl -n <ns> exec <pod> -c <container> -- curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:<port><path>
+pod_ip=$(kubectl -n "$NS" get pod "$POD" -o jsonpath='{.status.podIP}')
+curl --max-time 2 -sS -o /dev/null -w '%{http_code}\n' "http://${pod_ip}:8080/health"
 ```
 
-A `404`/`000`/connection-refused here is your answer: the probe targets something the
-app doesn't serve.
+This example needs IPv4 Pod network access. A 404 means the server answered on that path. A connection failure can also mean the diagnostic host cannot reach the Pod.
 
 ---
 
 ## Step 3 — find what the app _does_ serve
 
-Probe the likely real endpoints to find the one that returns `2xx`:
+Use loopback only to discover candidate paths. A local `2xx` does not prove the kubelet can reach the listener. Repeat step 2 for the candidate path.
 
 ```bash
 for p in /health /healthz /ready / /<basePath>/health; do

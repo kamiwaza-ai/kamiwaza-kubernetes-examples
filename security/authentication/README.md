@@ -46,12 +46,14 @@ Built-in initialization seeds only `identity-bootstrap-admin` and `default-platf
 | SAML     | `enterprise-saml-sp` (key `signing-key`)                                                  | `enterprise-saml-metadata` (key `metadata.xml`)  |
 | LDAP     | `enterprise-ldap-bind` (key `password`)                                                   | none                                             |
 
+The policy also requires `kamiwaza-registry-credentials` (keys `username` and `password`) in the selected platform namespace. Supply the [registry](../../operator/registry/) and update the example registry endpoint for the intended installation.
+
 ## Install and run one variant
 
 1. Create all four watched namespaces before installing the dedicated operator. Use the quickstart chart inputs and matching transport pins for a source chart.
 
    ```bash
-   kubectl apply -f variants/built-in/namespace.yaml -f variants/oidc/namespace.yaml \
+   kubectl create -f variants/built-in/namespace.yaml -f variants/oidc/namespace.yaml \
      -f variants/saml/namespace.yaml -f variants/ldap/namespace.yaml
    helm upgrade --install kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
      "${chart_version_args[@]}" \
@@ -68,18 +70,26 @@ Built-in initialization seeds only `identity-bootstrap-admin` and `default-platf
    # Choose one of: built-in, oidc, saml, ldap.
    ```
 
-3. Apply the variant:
+3. Create only the platform. Stop if the name is already in use. Record the UID.
 
    ```bash
-   kubectl diff --server-side --field-manager=platform-operator-user -k variants/${VARIANT}
-   kubectl apply --server-side --field-manager=platform-operator-user -k variants/${VARIANT}
+   kubectl create -f "variants/${VARIANT}/platform.yaml" -o jsonpath='{.metadata.uid}{"\n"}'
    ```
 
-4. Wait for the platform, then read the check Job:
+4. For **built-in only**, wait for readiness before creating its Job:
 
    ```bash
-   kubectl -n kw-auth-${VARIANT} wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=30m
-   kubectl -n kw-auth-${VARIANT} logs job/auth-check
+   kubectl -n kw-auth-built-in wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=30m
+   kubectl create -f variants/built-in/auth-checks.yaml
+   kubectl -n kw-auth-built-in wait --for=condition=Complete job/auth-check --timeout=5m
+   kubectl -n kw-auth-built-in logs job/auth-check
+   ```
+
+   For **OIDC, SAML or LDAP only**, do not create a check Job. Wait for the current refusal instead:
+
+   ```bash
+   kubectl -n "kw-auth-${VARIANT}" wait kamiwazaplatform/kamiwaza --timeout=10m \
+     --for=jsonpath='{.status.capabilities[?(@.name=="identityAndAccess")].reason}'=ProviderIntentUntranslatable
    ```
 
 5. Read the selected profile from status:
@@ -111,8 +121,15 @@ Every case must fail closed. Policy acceptance alone is not a passing authentica
 ## Cleanup
 
 ```bash
-kubectl delete -k variants/${VARIANT}
-kubectl -n kw-auth-${VARIANT} get pvc
+# Verify the selected platform UID against the creation record before deletion.
+kubectl -n "kw-auth-${VARIANT}" get kamiwazaplatform/kamiwaza -o jsonpath='{.metadata.uid}{"\n"}'
+```
+
+Stop on a mismatch. For built-in only, remove your `job/auth-check` first. Keep the namespace, claims and Secrets. Do not delete the Kustomization.
+
+```bash
+kubectl -n "kw-auth-${VARIANT}" delete kamiwazaplatform/kamiwaza --wait=true --timeout=30m
+kubectl -n "kw-auth-${VARIANT}" get pvc,secret -o custom-columns='KIND:kind,NAME:metadata.name,UID:metadata.uid'
 ```
 
 `RetainData` preserves local identity and authorization state. External providers and trust stores remain administrator-owned. Remove the operator release only after every variant platform is deleted, so each finalizer completes.

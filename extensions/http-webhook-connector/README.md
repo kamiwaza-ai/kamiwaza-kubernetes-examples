@@ -14,9 +14,16 @@ Deploy a native `Extension` with a signed receiver path. The operator verifies t
 ## 1. Create the test inputs
 
 ```bash
-kubectl apply -f namespace.yaml
-kubectl -n kw-webhook create secret generic webhook-signing \
-  --from-literal=WEBHOOK_SECRET="$(openssl rand -hex 32)"
+set -euo pipefail
+kubectl create -f namespace.yaml
+(
+  umask 077
+  keyfile=$(mktemp)
+  trap 'rm -f "$keyfile"' EXIT
+  openssl rand -hex 32 | tr -d '\n' > "$keyfile"
+  kubectl -n kw-webhook create secret generic webhook-signing \
+    --from-file=WEBHOOK_SECRET="$keyfile"
+)
 kubectl -n kw-webhook annotate secret webhook-signing \
   extensions.kamiwaza.ai/bound-extension=webhook-connector \
   extensions.kamiwaza.ai/bound-package-digest=sha256:7c0dc9e0ee7fa8cedb06df3325f52830a4a963c76d8cbec3de7b40ae96f60b44
@@ -44,15 +51,43 @@ Check the `/hooks` route and backend in the Extension status. This is not an `HT
 ## 3. Verify delivery and recovery
 
 ```bash
-kubectl create -f webhook-check.yaml
-kubectl -n kw-webhook wait --for=condition=Complete job/webhook-check --timeout=5m
-kubectl -n kw-webhook logs job/webhook-check
+set -euo pipefail
+check_delivery() {
+  job=$(kubectl create --dry-run=client -f webhook-check.yaml -o json |
+    jq --arg phase "$1" --arg key "$2" \
+      '.spec.template.spec.containers[0].env += [{name:"CHECK_PHASE",value:$phase},{name:"EVENT_KEY",value:$key}]' |
+    kubectl create -f - -o name)
+  kubectl -n kw-webhook wait --for=condition=Complete "$job" --timeout=5m
+  kubectl -n kw-webhook logs "$job"
+}
+kubectl -n kw-webhook rollout status deployment/webhook-receiver --timeout=5m
+check_delivery normal "$(openssl rand -hex 16)"
 ```
 
 The Job must refuse an unsigned platform request, refuse a bad signature on an authorized request, and record one delivery after two valid submissions with the same idempotency key. No token or signature belongs in the logs.
 
-In the disposable installation, stop the receiver with `receiver-unavailable.yaml`. Re-run the Job with a new idempotency key. Select the connector Pod by `kamiwaza.ai/extension=webhook-connector,kamiwaza.ai/component=connector` and check `/hooks/healthz` inside that Pod. Require one queued entry. Reapply `receiver.yaml` and require exactly one delivery. Do not guess a generated Deployment name.
+Use a fresh key for the outage. First prove that it is absent. Run the submit phase only after the receiver stops. It does not query the offline receiver.
+
+```bash
+key=$(openssl rand -hex 16)
+check_delivery before "$key"
+kubectl -n kw-webhook scale deployment/webhook-receiver --replicas=0
+kubectl -n kw-webhook rollout status deployment/webhook-receiver --timeout=2m
+kubectl -n kw-webhook get pod -l app.kubernetes.io/name=webhook-receiver
+# Stop if any receiver Pod is still present.
+check_delivery submit "$key"
+```
+
+Select the connector Pod by `kamiwaza.ai/extension=webhook-connector,kamiwaza.ai/component=connector`. Check `/hooks/healthz` on port 8080 inside that Pod. Require one queued entry before and after an approved replacement of that test Pod. Confirm the Pod UID changed and the state claim UID did not. Restore the receiver even if a check fails.
+
+```bash
+kubectl -n kw-webhook scale deployment/webhook-receiver --replicas=1
+kubectl -n kw-webhook rollout status deployment/webhook-receiver --timeout=5m
+check_delivery after "$key"
+```
+
+Require one stored record and an empty connector queue. The receiver deduplicates by key. One stored record does not prove a single network attempt.
 
 ## Cleanup
 
-Delete the Job and its test credential. Delete the Extension and test receiver. Keep the namespace and PVCs if you need evidence or preserved data. Remove only this example's policy entries after no workload uses them. Deleting the namespace also deletes its PVCs and Secrets.
+The check Jobs expire after ten minutes. Remove their test credentials once no Job uses them. Delete the Extension and test receiver. Keep the namespace and PVCs if you need evidence or preserved data. Remove only this example's policy entries after no workload uses them. Deleting the namespace also deletes its PVCs and Secrets.

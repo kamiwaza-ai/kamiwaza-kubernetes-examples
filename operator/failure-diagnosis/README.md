@@ -26,15 +26,18 @@ Start with the resource that reports the fault. Look for `ErrImagePull` or `Unsc
 Set the inputs once:
 
 ```bash
-export NS=kamiwaza                      # namespace of the KamiwazaPlatform
+export NS=kamiwaza-examples             # disposable quickstart namespace
 export PLATFORM=kamiwaza                # metadata.name of the KamiwazaPlatform
 export PLATFORM_RELEASE=kamiwaza        # Helm release of the kamiwaza-platform chart
-export OPERATOR_NS=kamiwaza-system      # namespace of the operator release
+export OPERATOR_NS=kamiwaza-examples-system
 export OPERATOR_RELEASE=kamiwaza-platform-operator
-kubectl -n "${NS}" get kamiwazaplatform "${PLATFORM}"
+kubectl config current-context
+kubectl -n "${NS}" get kamiwazaplatform "${PLATFORM}" -o jsonpath='{.metadata.uid}{"\n"}'
+helm -n "${NS}" get metadata "${PLATFORM_RELEASE}"
+helm -n "${OPERATOR_NS}" get metadata "${OPERATOR_RELEASE}"
 ```
 
-Run each case from this directory. Repair and clean up each case before you start the next one. Use a disposable namespace with no concurrent writers. Record the UID printed at creation. If creation fails, stop: never repair or delete an existing object. Before any change or cleanup, compare the live UID (`kubectl -n "${NS}" get KIND/NAME -o jsonpath='{.metadata.uid}'`) with the recorded UID. Stop on a mismatch.
+Check the context, platform UID, both release names, namespaces and revisions against your disposable installation record. Stop on any difference. Run each case from this directory. Repair and clean up each case before you start the next one. Use a disposable namespace with no concurrent writers. Record the UID printed at creation. If creation fails, stop: never repair or delete an existing object. Before any change or cleanup, compare the live UID (`kubectl -n "${NS}" get KIND/NAME -o jsonpath='{.metadata.uid}'`) with the recorded UID. Stop on a mismatch.
 
 ## Observation order
 
