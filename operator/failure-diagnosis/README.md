@@ -1,6 +1,6 @@
 # Condition-driven failure diagnosis
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> See [failure diagnosis results](../../VERIFICATION.md#failure-diagnosis) for observed behavior and remaining limits.
 
 ## Purpose
 
@@ -10,7 +10,7 @@ Introduce one declarative fault at a time on an installed platform. Diagnose it 
 
 ## Grounded design
 
-Diagnosis starts with custom-resource status, not with logs. The operator copies the reason Kubernetes or the Gateway implementation published, so you see `ErrImagePull`, `Unschedulable`, or `NoMatchingListenerHostname` in operator status without a translation.
+Start with the resource that reports the fault. Look for `ErrImagePull` or `Unschedulable` on the model and `NoMatchingListenerHostname` on the administrator's `TLSRoute`. Platform readiness does not establish route acceptance.
 
 - `KamiwazaPlatform` (`platform.kamiwaza.ai/v1alpha1`) reports the `Ready`, `Progressing`, `Blocked`, `PrerequisitesReady`, and `UpgradePreflightReady` conditions, one `status.components[]` entry for each component with `state` and `reason`, and `status.capabilities[]`.
 - `ModelDeployment` (`serving.kamiwaza.io/v1alpha1`) reports a `Ready` condition and a derived `status.phase`: `Ready`, `Pending`, `Failed`, or `NoFit`. The `Ready` condition is the source of truth. The phase exists for Core, which waits on it (ADR-0064).
@@ -19,8 +19,8 @@ Diagnosis starts with custom-resource status, not with logs. The operator copies
 ## Prerequisites
 
 - A platform installed through Helm, as in the [operator quickstart](../quickstart/), with `KamiwazaPlatform` reporting `Ready=True`.
-- `kubectl` access to the platform namespace with create and delete on `modeldeployments.serving.kamiwaza.io` and `secrets`.
-- For the platform cases only: Helm access to the platform release and the operator release, and write access to the administrator Gateway. Run the platform cases only on a disposable installation or with explicit approval. They make the shared platform not Ready until you repair them.
+- Access to create, get, watch, patch and delete your model fixtures, inspect their Pods and read Events. Only the missing-Secret repair needs permission to create, get and delete its credential Secret.
+- For the platform cases: Helm access to the platform and operator releases. Use a disposable installation or obtain explicit approval before changing platform readiness. The route case needs a separate test Gateway and permission to manage its test `TLSRoute`.
 - No GPU, external identity provider, or provider account is necessary. The cases use deliberately absent resources.
 
 Set the inputs once:
@@ -31,11 +31,10 @@ export PLATFORM=kamiwaza                # metadata.name of the KamiwazaPlatform
 export PLATFORM_RELEASE=kamiwaza        # Helm release of the kamiwaza-platform chart
 export OPERATOR_NS=kamiwaza-system      # namespace of the operator release
 export OPERATOR_RELEASE=kamiwaza-platform-operator
-export GATEWAY=kamiwaza-gateway         # Gateway named by adminPolicy.routing.gatewayRef
 kubectl -n "${NS}" get kamiwazaplatform "${PLATFORM}"
 ```
 
-Run each case from this directory. Repair and clean up each case before you start the next one.
+Run each case from this directory. Repair and clean up each case before you start the next one. Use a disposable namespace with no concurrent writers. Record the UID printed at creation. If creation fails, stop: never repair or delete an existing object. Before any change or cleanup, compare the live UID (`kubectl -n "${NS}" get KIND/NAME -o jsonpath='{.metadata.uid}'`) with the recorded UID. Stop on a mismatch.
 
 ## Observation order
 
@@ -53,7 +52,9 @@ kubectl -n "${NS}" get modeldeployments.serving.kamiwaza.io \
   -o custom-columns='NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,REASON:.status.conditions[?(@.type=="Ready")].reason,PHASE:.status.phase,GEN:.metadata.generation,OBSERVED:.status.observedGeneration'
 
 # 3. Owned children and routes.
-kubectl -n "${NS}" get deployment,statefulset,job,pod,pvc,httproute
+kubectl -n "${NS}" get deployment,statefulset,job,pod,pvc
+# For the Gateway case only:
+kubectl -n "${NS}" get gateway,tlsroute
 
 # 4. Warning Events.
 kubectl -n "${NS}" events --types=Warning
@@ -86,43 +87,46 @@ Both commands use server dry run, so the case leaves nothing behind.
 ### missing-secret
 
 ```bash
-kubectl -n "${NS}" apply --server-side --field-manager=failure-diagnosis -f cases/missing-secret/failure.yaml
+kubectl -n "${NS}" create -f cases/missing-secret/failure.yaml -o jsonpath='{.metadata.uid}{"\n"}'
 kubectl -n "${NS}" wait modeldeployments.serving.kamiwaza.io/failure-missing-secret \
   --for=jsonpath='{.status.conditions[?(@.type=="Ready")].reason}'=ProviderCredentialPending --timeout=2m
 ```
 
-Repair: create the Secret from a file. The controller checks that the key exists. It does not read or validate the value, so use a placeholder file unless you also test the provider through Core.
+For an approved repair, create the Secret from a protected credential file outside the repository. Otherwise stop at `ProviderCredentialPending` and remove only the model. The controller checks the key, not whether the provider accepts its value.
 
 ```bash
 kubectl -n "${NS}" create secret generic failure-provider-credential \
-  --from-file=credential=./provider-credential.txt
+  --from-file=credential="${CREDENTIAL_FILE:?set the approved credential path}" -o jsonpath='{.metadata.uid}{"\n"}'
 kubectl -n "${NS}" wait modeldeployments.serving.kamiwaza.io/failure-missing-secret \
-  --for=jsonpath='{.status.phase}'=Ready --timeout=2m
+  --for=jsonpath='{.status.conditions[?(@.type=="Ready")].reason}'=HostedByProvider --timeout=2m
 ```
 
-After repair the reason is `HostedByProvider`. A hosted model has no in-cluster endpoint, so `status.endpoint` stays empty.
+Require current `Ready=True` with reason `HostedByProvider` and no in-cluster `status.endpoint`. After checking UIDs, delete `modeldeployment/failure-missing-secret`. Delete `secret/failure-provider-credential` only if you created it in this case.
 
 ### image-pull-failure
 
 ```bash
-kubectl -n "${NS}" apply --server-side --field-manager=failure-diagnosis -f cases/image-pull-failure/failure.yaml
+kubectl -n "${NS}" create -f cases/image-pull-failure/failure.yaml -o jsonpath='{.metadata.uid}{"\n"}'
 kubectl -n "${NS}" wait modeldeployments.serving.kamiwaza.io/failure-image-pull \
   --for=jsonpath='{.status.conditions[?(@.type=="Ready")].reason}'=ImagePullBackOff --timeout=5m
 kubectl -n "${NS}" describe pod -l serving.kamiwaza.ai/deployment-name=failure-image-pull | tail -20
 ```
 
-Repair with the reviewed digest. The operator projects its identity agent and transport proxy into the carried Pod template under its own field manager, and the container list there is atomic. Server-side apply therefore reports a conflict on `.spec.carriedPodTemplate.spec.containers`. Take the list back with `--force-conflicts`; the operator projects its containers again on its next pass:
+Repair only the `server` image on your test `ModelDeployment`. The operator can add containers to the same list. Do not force ownership of that list or edit the child Deployment. Check the current resource version and container name before you replace the failed digest:
 
 ```bash
-kubectl -n "${NS}" apply --server-side --force-conflicts --field-manager=failure-diagnosis -f cases/image-pull-failure/repair.yaml
+kubectl -n "${NS}" edit modeldeployment/failure-image-pull
+# Set only the server image to the value in cases/image-pull-failure/repair.yaml.
 kubectl -n "${NS}" wait modeldeployments.serving.kamiwaza.io/failure-image-pull \
-  --for=jsonpath='{.status.phase}'=Ready --timeout=5m
+  --for=condition=Ready --timeout=5m
 ```
+
+After checking its UID, delete only `modeldeployment/failure-image-pull`.
 
 ### unsatisfied-model-placement
 
 ```bash
-kubectl -n "${NS}" apply --server-side --field-manager=failure-diagnosis -f cases/unsatisfied-model-placement/failure.yaml
+kubectl -n "${NS}" create -f cases/unsatisfied-model-placement/failure.yaml -o jsonpath='{.metadata.uid}{"\n"}'
 kubectl -n "${NS}" wait modeldeployments.serving.kamiwaza.io/failure-placement \
   --for=jsonpath='{.status.phase}'=NoFit --timeout=5m
 kubectl -n "${NS}" get modeldeployments.serving.kamiwaza.io failure-placement -o jsonpath='{.status.noFit}{"\n"}'
@@ -132,27 +136,20 @@ kubectl -n "${NS}" get pod -l serving.kamiwaza.ai/deployment-name=failure-placem
 
 The `PodScheduled` message contains `Insufficient nvidia.com/gpu`. If a Pod is held back by another cause, such as a taint, the reason is still `Unschedulable` but the phase stays `Pending`.
 
-Repair by removing the device request. As above, take the container list back with `--force-conflicts`:
+Remove only `spec.gpuCount` and `spec.requiredVendor` from your test object. The fixture runs `sleep`, so readiness proves placement, not inference.
 
 ```bash
-kubectl -n "${NS}" apply --server-side --force-conflicts --field-manager=failure-diagnosis -f cases/unsatisfied-model-placement/repair.yaml
+kubectl -n "${NS}" patch modeldeployment/failure-placement --type=json \
+  -p='[{"op":"test","path":"/spec/gpuCount","value":99},{"op":"test","path":"/spec/requiredVendor","value":"nvidia"},{"op":"remove","path":"/spec/gpuCount"},{"op":"remove","path":"/spec/requiredVendor"}]'
 kubectl -n "${NS}" wait modeldeployments.serving.kamiwaza.io/failure-placement \
-  --for=jsonpath='{.status.phase}'=Ready --timeout=5m
+  --for=condition=Ready --timeout=5m
 ```
 
-### Model case cleanup
-
-```bash
-kubectl -n "${NS}" delete modeldeployments.serving.kamiwaza.io \
-  failure-missing-secret failure-image-pull failure-placement --ignore-not-found
-kubectl -n "${NS}" delete secret failure-provider-credential --ignore-not-found
-```
-
-The operator owns the Deployment, Service, ServiceAccount, and NetworkPolicy of each served fixture and removes them with the `ModelDeployment`.
+After checking its UID, delete only `modeldeployment/failure-placement`. For both served fixtures the operator removes the Deployment, Service, ServiceAccount and NetworkPolicy with the `ModelDeployment`.
 
 ## Platform cases
 
-These cases change the shared platform. Run them only on a disposable installation or with approval. Change the platform through its Helm release, which owns the `KamiwazaPlatform` (ADR-0066), and repair with `helm rollback`. Use the chart reference and version of the installed release:
+The storage and identity cases change the platform. Use a disposable installation or obtain approval. Change the platform through its Helm release, which owns the `KamiwazaPlatform` (ADR-0066), and repair with `helm rollback`. Use the installed chart references and versions:
 
 ```bash
 helm -n "${NS}" get metadata "${PLATFORM_RELEASE}"
@@ -163,11 +160,11 @@ export OPERATOR_CHART=oci://registry.example.com/kamiwaza-platform-operator
 export OPERATOR_CHART_VERSION=0.1.0
 ```
 
-| Case                         | Fault                                                      | Expected evidence                                                                                                                                                      | Classification                                                             |
-| ---------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `storage-class-not-allowed`  | `spec.storage.statefulClassName` outside admin policy      | Component `statefulStorage` has state `Blocked`, reason `StorageClassNotAllowed`, message `stateful StorageClass is outside immutable policy`. Platform `Ready=False`. | Terminal input. Only a changed class or a changed admin policy repairs it. |
-| `rejected-gateway-route`     | Gateway listener hostname differs from the platform domain | Each platform `HTTPRoute` reports parent condition `Accepted=False`, reason `NoMatchingListenerHostname`. The components that publish routes copy that reason.         | Terminal until the listener hostname or the platform domain changes.       |
-| `identity-dependency-outage` | Brokered OIDC profile with an unreachable issuer           | Today: component `identityAndAccess` has state `Blocked`, reason `ProviderIntentUntranslatable`. See the operator gap below.                                           | Blocked by an operator gap.                                                |
+| Case                         | Fault                                                 | Expected evidence                                                                                                                                                      | Classification                                                             |
+| ---------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `storage-class-not-allowed`  | `spec.storage.statefulClassName` outside admin policy | Component `statefulStorage` has state `Blocked`, reason `StorageClassNotAllowed`, message `stateful StorageClass is outside immutable policy`. Platform `Ready=False`. | Terminal input. Only a changed class or a changed admin policy repairs it. |
+| `rejected-gateway-route`     | Test route hostname differs from the listener         | Its `TLSRoute` parent reports `Accepted=False`, reason `NoMatchingListenerHostname`.                                                                                   | Correct the route hostname.                                                |
+| `identity-dependency-outage` | Brokered OIDC profile with an unreachable issuer      | Today: component `identityAndAccess` has state `Blocked`, reason `ProviderIntentUntranslatable`. See the operator gap below.                                           | Blocked by an operator gap.                                                |
 
 ### storage-class-not-allowed
 
@@ -187,36 +184,41 @@ kubectl -n "${NS}" wait kamiwazaplatform "${PLATFORM}" --for=condition=Ready --t
 
 ### rejected-gateway-route
 
-The administrator owns the Gateway, so this case patches it directly. Record the current hostname first. The `test` operation stops the patch if listener `0` is not the listener named `https`.
+Use a disposable, internal Gateway with no other routes. Do not edit a shared listener. Start from [the Gateway example](../../networking/gateway-api-external-access/gateway.yaml). Use the same namespace for the test Gateway, route and Envoy Service. Keep the `platform-tls` listener and a single parent reference.
+
+Create only the Gateway with your approved class, internal Service settings and real platform hostname. Confirm `Programmed=True` and no public exposure. Save just the `TLSRoute` as `route-test.yaml`. Name it `diagnosis-route`, point it at the test Gateway and set its only hostname to `mismatch.example.invalid`.
 
 ```bash
-export ORIGINAL_HOSTNAME="$(kubectl -n "${NS}" get gateway "${GATEWAY}" \
-  -o jsonpath='{.spec.listeners[?(@.name=="https")].hostname}')"
-kubectl -n "${NS}" patch gateway "${GATEWAY}" --type=json -p '[
-  {"op":"test","path":"/spec/listeners/0/name","value":"https"},
-  {"op":"replace","path":"/spec/listeners/0/hostname","value":"mismatch.example.invalid"}]'
-kubectl -n "${NS}" get httproute \
-  -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{range .status.parents[*]}{.conditions[?(@.type=="Accepted")].status}{"/"}{.conditions[?(@.type=="Accepted")].reason}{" "}{end}{"\n"}{end}'
+kubectl -n "${NS}" create -f route-test.yaml -o jsonpath='{.metadata.uid}{"\n"}'
+kubectl -n "${NS}" wait tlsroute/diagnosis-route --timeout=2m \
+  --for=jsonpath='{.status.parents[0].conditions[?(@.type=="Accepted")].reason}'=NoMatchingListenerHostname
+kubectl -n "${NS}" get tlsroute/diagnosis-route -o yaml
 ```
 
-Repair and verify:
+Require exactly one parent, the test Gateway and `platform-tls` section. Its `Accepted` condition must be `False` with reason `NoMatchingListenerHostname` and `observedGeneration` equal to `metadata.generation`. A timeout or stale condition is not a pass.
+
+Repair only the test route. Set `spec.hostnames[0]` to the listener hostname in the editor.
 
 ```bash
-kubectl -n "${NS}" patch gateway "${GATEWAY}" --type=json -p "[
-  {\"op\":\"test\",\"path\":\"/spec/listeners/0/name\",\"value\":\"https\"},
-  {\"op\":\"replace\",\"path\":\"/spec/listeners/0/hostname\",\"value\":\"${ORIGINAL_HOSTNAME}\"}]"
-kubectl -n "${NS}" wait kamiwazaplatform "${PLATFORM}" --for=condition=Ready --timeout=15m
+kubectl -n "${NS}" edit tlsroute/diagnosis-route
+kubectl -n "${NS}" wait tlsroute/diagnosis-route --timeout=2m \
+  --for=jsonpath='{.status.parents[0].conditions[?(@.type=="Accepted")].status}'=True
+kubectl -n "${NS}" wait tlsroute/diagnosis-route --timeout=2m \
+  --for=jsonpath='{.status.parents[0].conditions[?(@.type=="ResolvedRefs")].status}'=True
+kubectl -n "${NS}" get tlsroute/diagnosis-route -o yaml
 ```
+
+Require the same parent and a new generation. Both conditions must refer to that generation. Delete only the test route and Gateway you created, even if a check fails. Use the [Gateway traffic check](../../networking/gateway-api-external-access/) separately for end-to-end access.
 
 ### identity-dependency-outage
 
 This case selects a brokered OIDC profile whose issuer host does not resolve. It needs a new admin policy revision in the operator release and a profile selection in the platform release. The overlay declares `adminPolicy.transport`, so the operator release must also set `rbac.transportManager.enabled=true`; the chart refuses to render otherwise.
 
-**Operator gap.** The admin policy schema accepts `BrokeredOIDC` methods, but the identity component has no runtime configurator for them. Any enabled method other than `BuiltInKeycloak` makes `identityAndAccess` report `Blocked` with reason `ProviderIntentUntranslatable` and the message `authentication method type "BrokeredOIDC" has no installed runtime configurator`. That happens before any contact with the issuer. The outage evidence, reason `EgressEnforcementUnavailable` with retry class `Transient`, cannot be observed until the operator configures brokered OIDC.
+**Operator gap.** The admin policy schema accepts `BrokeredOIDC` methods, but the identity component has no runtime configurator for them. Any enabled method other than `BuiltInKeycloak` makes `identityAndAccess` report `Blocked` with reason `ProviderIntentUntranslatable` and the message `authentication method type "BrokeredOIDC" has no installed runtime configurator`. That happens before any contact with the issuer. This is not an issuer outage test on this build. Once a configurator exists, verify that restoring the issuer clears the dependency failure without changing the platform spec. Do not infer a retry class from a missing field.
 
 ```bash
 kubectl -n "${NS}" create secret generic enterprise-oidc-client \
-  --from-file=client-secret=./oidc-client-secret.txt
+  --from-file=client-secret="${OIDC_FILE:?set the approved client secret path}" -o jsonpath='{.metadata.uid}{"\n"}'
 export POLICY_REVISION="$(kubectl -n "${NS}" get kamiwazaplatform "${PLATFORM}" -o jsonpath='{.status.adminPolicyRevision}')"
 helm -n "${OPERATOR_NS}" upgrade "${OPERATOR_RELEASE}" "${OPERATOR_CHART}" --version "${OPERATOR_CHART_VERSION}" \
   --reuse-values -f cases/identity-dependency-outage/operator-values.yaml \
@@ -235,8 +237,9 @@ helm -n "${NS}" rollback "${PLATFORM_RELEASE}"
 helm -n "${OPERATOR_NS}" rollback "${OPERATOR_RELEASE}"
 kubectl -n "${OPERATOR_NS}" rollout status deployment/"${OPERATOR_RELEASE}"
 kubectl -n "${NS}" wait kamiwazaplatform "${PLATFORM}" --for=condition=Ready --timeout=15m
-kubectl -n "${NS}" delete secret enterprise-oidc-client
 ```
+
+After checking its UID, delete `secret/enterprise-oidc-client` only if you created it for this test.
 
 ## Repair rules
 

@@ -2,7 +2,7 @@
 
 Declare one hosted `ModelDeployment` on a disposable platform. The model and its credential Secret belong in the namespace of the `KamiwazaPlatform` that serves it. Extra watch scope alone does not provide that authority.
 
-**Verification:** The provider variants render. A prior lab observed `ProviderCredentialPending` and `HostedByProvider`. No real provider call was made. See [status](../../VERIFICATION.md).
+**Verification:** All five variants reported `ProviderCredentialPending` with no serving workload when the Secret was absent. An earlier lab observed `HostedByProvider` for OpenRouter with a test value. Neither [check](../../VERIFICATION.md#hosted-providers) called a provider.
 
 ## Choose one variant
 

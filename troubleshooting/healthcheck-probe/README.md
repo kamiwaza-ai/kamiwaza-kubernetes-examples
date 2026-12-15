@@ -220,4 +220,4 @@ remediation; the durable fix is in the extension image.
 
 - [`../diagnostic-commands/`](../diagnostic-commands/) — the general triage this branches off.
 - [`../../operations/apply-overrides-reinstall/`](../../operations/apply-overrides-reinstall/) — apply config changes (overrides) and roll workloads safely.
-- [`../../security/tls-trust/extensions/`](../../security/tls-trust/extensions/) — extension trust/egress patterns.
+- [Custom CA trust](../../security/tls-trust/) and [extension egress policy](../../security/egress/).

@@ -44,4 +44,4 @@ Check `status.components` on the platform and the current consumer conditions. C
 
 Use [external edge TLS](../external-edge/) for public listener certificates and client mTLS. The two trust directions have separate authorities.
 
-The [historical Helmfile guide](legacy-helmfile.md) and its linked offline patches are not operator procedures. Do not apply those host, ingress, or application mutations to an operator-managed platform.
+For an extension, declare the destination in [egress policy](../egress/). Do not patch application images, mutate running Pods, or disable certificate verification to work around a missing authority.

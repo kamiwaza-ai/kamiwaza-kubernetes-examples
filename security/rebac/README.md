@@ -2,7 +2,7 @@
 
 Check that Kamiwaza uses relationship-based authorization with SpiceDB. The platform operator owns deployment and backend configuration. Core owns resource grants and authorization decisions.
 
-**Verification:** Core and SpiceDB readiness and ReBAC configuration were checked on a lab platform. Authenticated allow/deny decisions were not tested in this example. See [status](../../VERIFICATION.md).
+**Verification:** Five [workroom checks](../../VERIFICATION.md) verified access before a grant, after a grant and after revocation. They did not test cross-tenant chat or the producer's full authorization workflow.
 
 ## Check the installed posture
 

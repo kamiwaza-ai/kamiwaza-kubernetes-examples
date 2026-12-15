@@ -2,7 +2,7 @@
 
 Use the operator-owned `kamiwaza-envoy` Service for platform HTTPS. Its `https` port (`443`) is the internal entry point. Its `ingress` port (`9443`) serves approved external front doors. Backend Services are not public entry points.
 
-**Verification:** In a lab, the edge served the frontend and OIDC discovery with verified TLS. Public DNS, a public listener, and sign-in need separate checks. See [status](../../VERIFICATION.md).
+**Verification:** The [loopback check](../../VERIFICATION.md) verified TLS, the frontend, OIDC discovery, API sign-in and protected requests. It did not test browser sign-in, public DNS or an external listener.
 
 ## Verify the edge locally
 

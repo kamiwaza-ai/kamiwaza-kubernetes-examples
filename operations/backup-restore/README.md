@@ -2,7 +2,7 @@
 
 The operator does not take backups or restore database rows. A `RetainData` reinstall reuses volumes. It does not replay a backup and does not prove recovery from volume loss.
 
-**Verification:** The source databases and etcd endpoint were reachable on the lab platform. A complete backup, restore, and application recovery were not verified. See [verification status](../../VERIFICATION.md).
+**Verification:** A lab restored both databases to an isolated PostgreSQL server. The [native check](../../VERIFICATION.md) read both logical archives without restoring them. Neither test established application recovery or snapshot recovery.
 
 ## 1. Capture logical backups
 

@@ -2,7 +2,7 @@
 
 Deploy a native `Extension` with a signed receiver path. The operator verifies the bundle digest and publishes `/hooks` through the platform Envoy edge. Envoy requires platform authorization before the connector validates the webhook signature. A caller that can send only a signature cannot call this protected route.
 
-**Not verified end to end:** The bundle and policy were checked offline. The authorized request, signature refusal, and recovery need a disposable installation. See [status](../../VERIFICATION.md).
+**Verification:** The protected route rejected missing authorization and invalid signatures. A queued event survived connector replacement while the receiver was down. The [live check](../../VERIFICATION.md) used a loopback client instead of the check Job.
 
 ## Prerequisites
 
