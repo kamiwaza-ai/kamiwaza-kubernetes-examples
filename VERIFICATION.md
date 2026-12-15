@@ -23,7 +23,7 @@ Of 63 previous entries, 12 were retired, not passed:
 
 ## Offline receipt revisions
 
-The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD when the command ran. For measurements on an edited tree it is the **base**, not necessarily the tested source. In particular, inventory hash `67d2be3331dd61fb` and workstation hash `73b69d1b0e605b76` ran over edits based on `8ba0afe`. Their tested files are in `4b3fa985983f7021d80249ac7f9a442635a5c6fe`. Check out that revision, use the covered files and commands from its ledger, and compare its mutation reports. Timestamps refer to the original offline runs, not a release or a live test.
+The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD when the command ran. For measurements on an edited tree it is the **base**, not necessarily the tested source. In particular, inventory hash `67d2be3331dd61fb` and workstation hash `73b69d1b0e605b76` ran over edits based on `8ba0afe`. The companion `receipt-inputs-4b3fa98.tar` contains the file tree from `4b3fa985983f7021d80249ac7f9a442635a5c6fe` with only private YAML image locations replaced. No file in either covered set required substitution. Extract it separately and run the two commands from its `verify/ledger.tsv` at its root. Its `verify/mutation/` reports describe the original runs. No repository history is required. Timestamps refer to the original offline runs, not a release or a live test.
 
 ## Platform and lifecycle
 
@@ -65,7 +65,7 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 
 ### [Independent extensions](operator/extensions/)
 
-**Runtime (native):** A web extension reached Ready and served health 200. The protected route returned 401 without credentials and 200 with them. `DigestMismatch` cleared after restoring the package.
+**Offline:** The public bundle hashes to `a683f8178baf…` and its ConfigMap and Extension pins match. Every mirror substitution changes the bytes and requires repinning. **Runtime (native):** An earlier web extension (bundle `cbdaa2abe6cc…`) reached Ready and served health 200. The protected route returned 401 without credentials and 200 with them. `DigestMismatch` cleared after restoring the package.
 
 **Still requires:** Test the intended application image and policy at the target site.
 

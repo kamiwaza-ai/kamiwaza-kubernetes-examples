@@ -19,21 +19,21 @@ Start with [verification results for 47 scenarios](VERIFICATION.md). “Native�
 
 ### Prepare release images
 
-`registry.example.invalid/` is deliberately not a pull source. For scenarios using this prefix, use a private working copy. Set `RELEASE_MIRROR` to the approved registry and repository prefix **without** a trailing slash. The mirror must preserve the relative paths and immutable digests. Compare each enabled capability, repository and SHA-256 against the signed inventory for your release. Verify access and signature policy before installing anything. Stop if a referenced digest is unavailable or differs. For another release, regenerate the pins through the [reviewed image inventory](operator/reviewed-image-inventory/) and review policy allowlists separately. Do not substitute a tag.
+`registry.example.invalid/` is deliberately not a pull source. For scenarios using this prefix, use a private working copy. Set `RELEASE_MIRROR` to the approved registry and repository prefix **without** a trailing slash. The mirror must preserve the relative paths and immutable digests. Compare each enabled capability, repository and SHA-256 against the signed inventory for your release. Verify access and signature policy before installing anything. Stop if a required digest is unavailable or differs. The only deliberate exception is the all-zero digest in `operator/failure-diagnosis/cases/image-pull-failure/failure.yaml`: verify the approved repository, confirm that digest is absent, and verify the signed repair image is pullable. For another release, regenerate the pins through the [reviewed image inventory](operator/reviewed-image-inventory/) and review policy allowlists separately. Do not substitute a tag.
 
-From the root of the approved committed revision, in Bash with GNU sed:
+Start with the approved history-free `examples.tar` snapshot. Set `EXAMPLES_ARCHIVE` to its absolute path after verifying its checksum. In Bash with GNU sed:
 
 ```bash
 set -euo pipefail
 umask 077
 [[ ${RELEASE_MIRROR:?} =~ ^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)*$ ]]
 private_examples=$(mktemp -d)
-git archive HEAD | tar -x -C "$private_examples"
+tar -xf "${EXAMPLES_ARCHIVE:?}" -C "$private_examples"
 cd "$private_examples"
-find . -type f -name '*.yaml' -exec sed -i "s|registry.example.invalid/|$RELEASE_MIRROR/|g" {} +
+find . -type f -name '*.yaml' -exec sed -i "s|registry\.example\.invalid/|$RELEASE_MIRROR/|g" {} +
 ```
 
-Run the selected scenario from this private directory. When a guide uses `git rev-parse --show-toplevel`, substitute `$private_examples`. Never commit or publish the rendered files. The digest-pinned images and allowlists are examples, not a statement of public registry availability.
+For [independent extensions](operator/extensions/#change-the-bundle), recompute and verify both package pins after substitution. Run the selected scenario from this private directory. When a guide uses `git rev-parse --show-toplevel`, substitute `$private_examples`. Never commit or publish the rendered files. The digest-pinned images and allowlists are examples, not a statement of public registry availability.
 
 Assumed for most scenarios unless stated otherwise:
 
@@ -46,14 +46,9 @@ Assumed for most scenarios unless stated otherwise:
 
 Choose the environment **before installing or upgrading a release**. Check the scenario prerequisites. Use the [operator quickstart](operator/quickstart/) only in the selected environment. Never apply an overlay for a dedicated manager to a shared release. The [identity outage case](operator/failure-diagnosis/#identity-dependency-outage) requires a dedicated manager and a disposable platform.
 
-**Clone this repository:**
+**Use an approved source snapshot.** Distribute only the reviewed file tree without Git history, refs, tags or local evidence directories. Do not publish the working branch or its ancestors. Earlier revisions included private image locations. Verify the signed release inventory separately from the source archive.
 
-```bash
-git clone <YOUR_GIT_REMOTE>/kamiwaza-kubernetes-examples.git
-cd kamiwaza-kubernetes-examples
-```
-
-Use your organization’s fork when changes require separate review. This repository does not include a separate reuse license. Confirm permission with the rights holder before redistribution. A platform license file is not a license for these examples.
+For separate review, initialize a new private repository from the approved snapshot. This repository does not include a separate reuse license. Confirm permission with the rights holder before redistribution. A platform license file is not a license for these examples.
 
 ---
 

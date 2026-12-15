@@ -35,16 +35,25 @@ Run a two-component extension. The `api` component depends on the `worker` compo
 
    ```bash
    set -euo pipefail
-   kubectl create -f namespace.yaml
+   set -euo pipefail
+   umask 077
+   check_dir=$(mktemp -d)
+   printf 'Private receipts: %s\n' "$check_dir"
+   test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
+   ns_uid=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s create -f namespace.yaml -o jsonpath='{.metadata.uid}')
+   printf '%s\n' "$EXPECTED_CONTEXT" kw-persistent-extension "${ns_uid:?}" >"$check_dir/application.target"
+   check_target() {
+     test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace kw-persistent-extension -o jsonpath='{.metadata.uid}')" = "$ns_uid"
+   }
    (
      umask 077
      keyfile=$(mktemp)
      trap 'rm -f "$keyfile"' EXIT
      openssl rand -hex 32 | tr -d '\n' > "$keyfile"
-     kubectl -n kw-persistent-extension create secret generic workflow-signing \
+     kubectl --context "$EXPECTED_CONTEXT" -n kw-persistent-extension create secret generic workflow-signing \
        --from-file=WORKFLOW_SIGNING_KEY="$keyfile"
    )
-   kubectl -n kw-persistent-extension annotate secret workflow-signing \
+   kubectl --context "$EXPECTED_CONTEXT" -n kw-persistent-extension annotate secret workflow-signing \
      extensions.kamiwaza.ai/bound-extension=persistent-workflow \
      extensions.kamiwaza.ai/bound-package-digest=sha256:2e5795d05fb8a45aa3181ba08292e0244bf1694f77274386e54a42014dfaeb47
    ```
@@ -70,19 +79,21 @@ Run a two-component extension. The `api` component depends on the `worker` compo
    helm -n kamiwaza-examples-system history kamiwaza-platform-operator --max 1
    ```
 
-4. Apply the scenario.
+4. Create the application once in this dedicated namespace. Never adopt an existing installation. Keep the creation record, including partial results. Stop on conflicts or missing UIDs.
 
    ```bash
-   rc=0
-   kubectl diff --server-side --field-manager=extension-owner -k . || rc=$?
-   if ((rc > 1)); then echo 'Preview failed' >&2; exit "$rc"; fi
+   check_target
+   kubectl --context "$EXPECTED_CONTEXT" --request-timeout=30s create --dry-run=server -f extension.yaml -o name
    ```
 
-   Review differences (exit 1) or confirm no change (exit 0). Stop on errors. Apply separately after approval.
+   Review the objects before creation. Keep the namespace exclusive through cleanup.
 
    ```bash
-   kubectl apply --server-side --field-manager=extension-owner -k .
-   kubectl -n kw-persistent-extension wait --for=condition=Ready extension/persistent-workflow --timeout=15m
+   check_target
+   kubectl --context "$EXPECTED_CONTEXT" --request-timeout=30s create --field-manager=extension-owner -f extension.yaml \
+     -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' >"$check_dir/created"
+   tac "$check_dir/created" >"$check_dir/application"
+   kubectl --context "$EXPECTED_CONTEXT" -n kw-persistent-extension wait --for=condition=Ready extension/persistent-workflow --timeout=15m
    ```
 
 5. Create the check resources only after the Extension is Ready. On failure, keep the file and compare each successful UID before removing that resource. Do not run whole-file cleanup after partial creation. For a repeat, verify ownership against the creation record and remove only the previous run’s resources in `workflow-check.yaml` first. Require a different Job UID.
@@ -90,22 +101,24 @@ Run a two-component extension. The `api` component depends on the `worker` compo
    ```bash
    set -euo pipefail
    umask 077
-   receipt=$(mktemp)
+   check_target
+   receipt=$(mktemp "$check_dir/check.XXXXXXXX")
+   cp "$check_dir/application.target" "$receipt.target"
    printf 'Creation receipts: %s\n' "$receipt"
-   kubectl create -f workflow-check.yaml -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' >"$receipt"
+   kubectl --context "$EXPECTED_CONTEXT" create -f workflow-check.yaml -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' >"$receipt"
    cat "$receipt"
    job_uid=$(awk '$1=="Job" && $2=="workflow-check" {print $3}' "$receipt")
    test -n "$job_uid"
-   kubectl -n kw-persistent-extension wait --for=condition=Complete job/workflow-check --timeout=5m
+   kubectl --context "$EXPECTED_CONTEXT" -n kw-persistent-extension wait --for=condition=Complete job/workflow-check --timeout=5m
    test "${job_uid:?}" = "$(kubectl -n kw-persistent-extension get job/workflow-check -o jsonpath='{.metadata.uid}')"
    ```
 
 ## Verification
 
 ```bash
-kubectl -n kw-persistent-extension logs job/workflow-check
-kubectl -n kw-persistent-extension get deploy,svc,pvc,networkpolicy
-kubectl diff --server-side --field-manager=extension-owner -k .
+kubectl --context "$EXPECTED_CONTEXT" -n kw-persistent-extension logs job/workflow-check
+kubectl --context "$EXPECTED_CONTEXT" -n kw-persistent-extension get deploy,svc,pvc,networkpolicy
+kubectl --context "$EXPECTED_CONTEXT" diff --server-side --field-manager=extension-owner -k .
 ```
 
 Expected:
@@ -131,10 +144,9 @@ Check `helm history` against both recorded revisions. Roll back only with admini
 
 ```bash
 set -euo pipefail
-bash ../remove-check.sh kw-persistent-extension "${receipt:?Set the original receipt file}"
-kubectl -n kw-persistent-extension delete extension/persistent-workflow --wait=true
-kubectl -n kw-persistent-extension delete configmap/extension-bundle-2e5795d05fb8
-
+export EXPECTED_CONTEXT
+bash ../remove-check.sh kw-persistent-extension "${receipt:?Set the original check receipt}"
+bash ../remove-check.sh kw-persistent-extension "${check_dir:?Set the original directory}/application"
 ```
 
-The state PVC has no Extension owner reference, so deleting the Extension keeps it. `kubectl delete -k .` also deletes the namespace, which removes the PVC and the Secret. To keep the data, delete only the Extension, the ConfigMap, and the check objects. Remove retained PVCs only through an approved application-data procedure.
+The state PVC has no Extension owner reference, so deleting the Extension keeps it. Deleting the entire Kustomization also deletes the namespace, which removes the PVC and the Secret. To keep the data, delete only the Extension, the ConfigMap, and the check objects. Remove retained PVCs only through an approved application-data procedure.

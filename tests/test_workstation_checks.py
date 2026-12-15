@@ -398,17 +398,21 @@ timeout() { echo attempted >&2; return 124; }
         with tempfile.TemporaryDirectory() as tmp:
             receipt = Path(tmp) / 'receipt'
             receipt.write_text('Job tool-check original\n')
-            for current in ('original', 'replacement', ''):
+            Path(str(receipt) + '.target').write_text('approved\nkw-tool-sandbox\nlab\n')
+            for current in ('original', 'replacement', '', 'wrong-context', 'wrong-namespace'):
                 result = run(ROOT / 'extensions/remove-check.sh', '''
 kubectl() {
   case "$*" in
-    *'get jobs tool-check'*) echo "$CURRENT";;
-    '--request-timeout=30s delete --raw /apis/batch/v1/namespaces/kw-tool-sandbox/jobs/tool-check -f -')
+    '--context approved --request-timeout=15s get namespace kw-tool-sandbox '*)
+      if [[ $CURRENT == wrong-namespace ]]; then echo other; else echo lab; fi;;
+    '--context approved --request-timeout=15s -n kw-tool-sandbox get jobs tool-check'*) echo "$CURRENT";;
+    '--context approved --request-timeout=30s delete --raw /apis/batch/v1/namespaces/kw-tool-sandbox/jobs/tool-check -f -')
       jq -er '.preconditions.uid' >&2;;
     *) return 1;;
   esac
-}''', 'kw-tool-sandbox', str(receipt), CURRENT=current)
-                self.assertEqual(result.returncode == 0, current != 'replacement')
+}''', 'kw-tool-sandbox', str(receipt), CURRENT=current,
+                    EXPECTED_CONTEXT='other' if current == 'wrong-context' else 'approved')
+                self.assertEqual(result.returncode == 0, current in ('original', ''))
                 self.assertEqual('original' in result.stderr, current == 'original')
 
     def test_ambiguous_platform_selection_stops_before_diagnostics(self):

@@ -18,7 +18,7 @@ Helm is the complete install interface (ADR-0066). `helm uninstall` of the platf
 | `RetainAll`  | Orphans every platform child for inspection or later transfer.                                                                               |
 | `DeleteAll`  | Also deletes retained PVCs and Secrets labeled with the exact platform UID. Needs administrator policy, an RBAC overlay, and a confirmation. |
 
-`KamiwazaPlatform`, `Extension`, and `KamiwazaExtension` are independent roots. `ModelDeployment` is serving intent that Core writes. Platform deletion does not delete any of them.
+Uninstall removes the selected `KamiwazaPlatform` root. The independent `Extension`, `KamiwazaExtension` and `ModelDeployment` roots survive every platform deletion policy. The policy controls the fate of platform children, PVCs and generated Secrets.
 
 A reinstall with the same `spec.clusterID` binds retained data to the new platform. The operator relabels retained PVCs and Secrets that carry the same `platform.kamiwaza.ai/cluster-id` with the new platform UID. It reuses each existing generated Secret by name and never rewrites its data.
 

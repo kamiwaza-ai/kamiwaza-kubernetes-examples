@@ -164,7 +164,8 @@ Use Bash 5. Give the standby the original creation receipt as `collector_receipt
 ```bash
 set -euo pipefail
 mapfile -t saved <"${RECOVERY:?}"
-EXPECTED_CONTEXT=${saved[0]:?}
+saved_context=${saved[0]:?}
+test "$saved_context" = "${EXPECTED_CONTEXT:?Set the approved context in each shell}"
 COLLECTOR_UID=${saved[1]:?}
 COLLECTOR_REPLICAS=${saved[2]:?}
 ORIGINAL_POD_UID=${saved[3]:?}

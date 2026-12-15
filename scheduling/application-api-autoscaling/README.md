@@ -113,11 +113,14 @@ yq 'select(.kind=="HorizontalPodAutoscaler") | .spec.minReplicas=env(floor)' aut
   kubectl --context "${EXPECTED_CONTEXT:?}" create -f - -o jsonpath='{.metadata.uid}' >"$scale_record/hpa"
 yq 'select(.kind=="Job")' autoscaling.yaml |
   kubectl --context "${EXPECTED_CONTEXT:?}" create -f - -o jsonpath='{.metadata.uid}' >"$scale_record/job"
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get hpa/application-api \
-  platformscaletarget/kamiwaza-application-api -w
+scale_snapshot() {
+  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kamiwaza-examples get \
+    hpa/application-api platformscaletarget/kamiwaza-application-api deployment/core-api kamiwazaplatform/kamiwaza
+}
+scale_snapshot
 ```
 
-If creation fails, stop. Remove only successfully recorded identities using Cleanup. Never adopt a pre-existing name. In a second terminal, set `scale_record` to the printed path. Verify both UIDs before interpreting results:
+Repeat `scale_snapshot` in the original shell during load and for up to 18 minutes after traffic stops. Record target and Ready replicas separately. The 300-second window is not a deadline. On timeout or lost connectivity, mark the result incomplete. Resume Cleanup from the original preview shell and its private records once connectivity returns. Never recreate the HPA to resume observation. If creation fails, stop. Remove only successfully recorded identities using Cleanup. Never adopt a pre-existing name. In a second terminal, set `scale_record` to the printed path. Verify both UIDs before interpreting results:
 
 ```bash
 set -euo pipefail

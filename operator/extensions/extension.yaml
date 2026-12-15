@@ -7,5 +7,5 @@ spec:
   type: app
   domain: kamiwaza-examples.example.com
   package:
-    digest: sha256:cbdaa2abe6cc826e774a5f17d9e064f0857631109098ba691462ab442277004f
+    digest: sha256:a683f8178baf110377c6bd6936bb4df1d873dfd1a4a85a1bc2b41f50c6ceba53
   state: running

@@ -39,10 +39,14 @@ for name in admin-password config-password federation-bind-password demo-user-pa
   printf %s "$value" > "security/ldap/local-secrets/${name}"
   unset value
 done
-ldap_uid=$(kubectl create -f security/ldap/namespace.yaml -o jsonpath='{.metadata.uid}')
-printf 'Lab namespace UID: %s\n' "$ldap_uid"
-kubectl create -k security/ldap -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}'
-kubectl -n ldap wait --for=condition=complete job/ldap-bootstrap-import --timeout=300s
+test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
+LDAP_NS_UID=$(kubectl --context "${EXPECTED_CONTEXT:?}" create -f security/ldap/namespace.yaml -o jsonpath='{.metadata.uid}')
+printf 'Lab namespace UID: %s\n' "$LDAP_NS_UID"
+lab_record=$(mktemp)
+printf 'Original lab record: %s\n' "$lab_record"
+kubectl --context "${EXPECTED_CONTEXT:?}" create -k security/ldap -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' >"$lab_record"
+LDAP_DEPLOYMENT_UID=$(awk '$1=="Deployment" && $2=="openldap" {print $3;n++} END {exit n!=1}' "$lab_record")
+kubectl --context "${EXPECTED_CONTEXT:?}" -n ldap wait --for=condition=complete job/ldap-bootstrap-import --timeout=300s
 ```
 
 Record the UIDs for cleanup. Stop on a creation error. Use hex without a trailing newline because the clients read password files verbatim. Check a real bind under [Verify](#verify) before proceeding. Two immediate reconnects failed after a Pod replacement in the native test, even though the readiness probe passed.
@@ -70,12 +74,15 @@ The operator accepts this profile, but does not apply it yet. See [Operator gap]
 
 ## Verify
 
+In the creation shell, first run [Verify the directory Pod](docs/OPERATOR_GUIDE.md#verify-the-directory-pod) with the original context, `LDAP_NS_UID` and `LDAP_DEPLOYMENT_UID`. Do not run the user-add section for a standalone bind.
+
 ```bash
-kubectl -n ldap get pods
-kubectl -n ldap get job ldap-bootstrap-import
+kubectl --context "${EXPECTED_CONTEXT:?}" -n ldap get pods
+kubectl --context "${EXPECTED_CONTEXT:?}" -n ldap get job ldap-bootstrap-import
 
 # At the prompt, enter the generated federation-bind-password.
-kubectl -n ldap exec -it deploy/openldap -- ldapsearch -x -LLL -W -A \
+test "$(lab_pod)" = "$original"
+"${lab[@]}" exec -it "$pod" -c openldap -- ldapsearch -x -LLL -W -A \
   -H ldap://127.0.0.1:389 -D "cn=federation-reader,ou=services,dc=kamiwaza,dc=local" \
   -b "ou=people,dc=kamiwaza,dc=local" "(objectClass=inetOrgPerson)" uid userPassword
 ```
@@ -100,16 +107,16 @@ If you configured federation, first follow the [federation guide](keycloak-feder
 Compare the live namespace and object UIDs with your creation records. Stop if the namespace changed, if you cannot confirm ownership or if another workload uses the directory. The completed Job may already have expired.
 
 ```bash
-test "$(kubectl get namespace ldap -o jsonpath='{.metadata.uid}')" = "${ldap_uid:?missing creation UID}" || exit 1
-kubectl -n ldap get deployment,job,service,configmap,secret,pvc -l kamiwaza.ai/example=ldap-keycloak-federation \
+test "$(kubectl --context "${EXPECTED_CONTEXT:?}" get namespace ldap -o jsonpath='{.metadata.uid}')" = "${LDAP_NS_UID:?missing creation UID}" || exit 1
+kubectl --context "${EXPECTED_CONTEXT:?}" -n ldap get deployment,job,service,configmap,secret,pvc -l kamiwaza.ai/example=ldap-keycloak-federation \
   -o custom-columns='KIND:kind,NAME:metadata.name,UID:metadata.uid'
 ```
 
 Only after the comparison, remove the lab workload. Keep both claims, bootstrap data and credentials for recovery.
 
 ```bash
-kubectl -n ldap delete job/ldap-bootstrap-import --ignore-not-found
-kubectl -n ldap delete deployment/openldap service/openldap
+kubectl --context "${EXPECTED_CONTEXT:?}" -n ldap delete job/ldap-bootstrap-import --ignore-not-found
+kubectl --context "${EXPECTED_CONTEXT:?}" -n ldap delete deployment/openldap service/openldap
 ```
 
 Deleting `openldap-data` or `openldap-config` can destroy the directory. Retire storage, credentials and the dedicated namespace separately only after the owner approves data loss and confirms no unrelated resources remain. Never use `kubectl delete -k` as routine teardown.

@@ -2,7 +2,7 @@
 
 > [Image, placement and route repairs passed. The identity case requires a dedicated manager.](../../VERIFICATION.md#failure-diagnosis)
 
-Before using these manifests, [prepare release images](../../README.md#prepare-release-images) in a private copy. Stop if any image or allowed prefix still uses `registry.example.invalid/`.
+Before using these manifests, [prepare release images](../../README.md#prepare-release-images) in a private copy. For image-pull failure only, confirm the all-zero fault digest is missing in the approved repository and the signed repair image is available. Stop if any image or allowed prefix still uses `registry.example.invalid/`.
 
 ## Purpose
 

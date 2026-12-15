@@ -159,9 +159,9 @@ No mapper assigns a group, role, or tenant the directory does not state. A user 
 
 ## 9. Adding users (`ldap-samples/user-template.ldif`)
 
-1. Copy **`user-template.ldif`** and replace the placeholders.
-2. Omit the **`demo-engineering`** block unless that group already exists.
-3. Use the approved lab only. Set `EXPECTED_CONTEXT`, `LDAP_NS_UID` and `LDAP_DEPLOYMENT_UID` from the original creation record. Keep the lab exclusive. Stop if the Pod changes. Run from the directory containing your private `MY.ldif`:
+### Verify the directory Pod
+
+Use this block for both a standalone bind and a user addition. Set `EXPECTED_CONTEXT`, `LDAP_NS_UID` and `LDAP_DEPLOYMENT_UID` from the original lab record. Keep the lab exclusive. Stop if the Pod changes.
 
 ```bash
 set -euo pipefail
@@ -182,16 +182,56 @@ lab_pod() {
 }
 original=$(lab_pod)
 read -r pod uid <<<"$original"
-remote="/tmp/${uid:?}.ldif"
-"${lab[@]}" cp -c openldap MY.ldif "$pod:$remote"
+test -n "${uid:?}"
+```
+
+### Create one user
+
+Copy `ldap-samples/user-template.ldif` to `MY.ldif`, replace its placeholders and omit the `demo-engineering` block unless that group exists. Review every change. Set `NEW_LDAP_UID` to the approved new login before starting. This procedure accepts the template's plain, unfolded fields only. The first entry must add this exact DN. The remaining entries can only add this user to the template groups. On partial failure, inspect the existing entry and group memberships before deciding how to recover. Never reset an existing user's password as a retry.
+
+```bash
+[[ ${NEW_LDAP_UID:?} =~ ^[a-z][a-z0-9_-]{0,30}$ ]]
+dn="uid=$NEW_LDAP_UID,ou=people,dc=kamiwaza,dc=local"
+ldif=$(<MY.ldif)
+awk -v dn="$dn" -v login="$NEW_LDAP_UID" '
+  /^#/ || /^$/ {next}
+  /^dn:/ {n++; line=0}
+  {line++}
+  n==0 || n>3 || /^ / || /[<>\r]/ {exit 1}
+  n==1 {
+    if (line==1 && $0!="dn: " dn) exit 1
+    if (line==2 && $0!="changetype: add") exit 1
+    if ($1=="uid:") {if ($2!=login || NF!=2) exit 1; seen++}
+    next
+  }
+  {group=(n==2 ? "user" : "demo-engineering")
+   expected[1]="dn: cn=" group ",ou=groups,dc=kamiwaza,dc=local"
+   expected[2]="changetype: modify"; expected[3]="add: member"; expected[4]="member: " dn
+   expected[5]="-"; expected[6]="add: memberUid"; expected[7]="memberUid: " login
+   if ($0!=expected[line]) exit 1}
+  END {if (seen!=1 || n<2 || line!=7) exit 1}' <<<"$ldif"
+remote="/tmp/${uid:?}.${RANDOM}.${RANDOM}.ldif"
+clean_ldif() {
+  test "$(lab_pod)" = "$original" || return 1
+  "${lab[@]}" exec "$pod" -c openldap -- rm -f "$remote"
+}
+(
+  test "$(lab_pod)" = "$original"
+  trap clean_ldif EXIT
+  "${lab[@]}" exec -i "$pod" -c openldap -- sh -c 'umask 077; set -C; cat >"$1"' sh "$remote" <<<"$ldif"
+  test "$(lab_pod)" = "$original"
+  "${lab[@]}" exec -it "$pod" -c openldap -- ldapmodify -x -W -H ldap://127.0.0.1:389 \
+    -D "cn=admin,dc=kamiwaza,dc=local" -f "$remote"
+  clean_ldif
+  trap - EXIT
+)
 test "$(lab_pod)" = "$original"
-"${lab[@]}" exec -it "$pod" -c openldap -- ldapmodify -x -W -H ldap://127.0.0.1:389 \
-  -D "cn=admin,dc=kamiwaza,dc=local" -f "$remote"
-test "$(lab_pod)" = "$original"
-"${lab[@]}" exec "$pod" -c openldap -- rm -f "$remote"
+"${lab[@]}" exec -it "$pod" -c openldap -- ldapsearch -x -LLL -W -H ldap://127.0.0.1:389 \
+  -D "cn=admin,dc=kamiwaza,dc=local" -s base -b "$dn" "(uid=$NEW_LDAP_UID)" dn |
+  tr -d '\r' | grep -Fx "dn: $dn"
 test "$(lab_pod)" = "$original"
 "${lab[@]}" exec -it "$pod" -c openldap -- ldappasswd -x -W -H ldap://127.0.0.1:389 \
-  -D "cn=admin,dc=kamiwaza,dc=local" -S "uid=${NEW_LDAP_UID:?},ou=people,dc=kamiwaza,dc=local"
+  -D "cn=admin,dc=kamiwaza,dc=local" -S "$dn"
 ```
 
 Enter the manager password at the `-W` prompt. `ldappasswd -S` also prompts for the new password. Do not put passwords in command arguments or the LDIF.

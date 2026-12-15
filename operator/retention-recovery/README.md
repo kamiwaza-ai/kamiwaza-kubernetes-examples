@@ -12,7 +12,7 @@ Exercise the `RetainAll` and guarded `DeleteAll` deletion policies on the quicks
 
 ## Grounded design
 
-The operator separates three things: Kubernetes garbage collection, retained data, and explicitly authorized destructive cleanup. `KamiwazaPlatform`, `Extension`, and `KamiwazaExtension` are independent roots. `ModelDeployment` is serving intent that Core writes. No deletion policy deletes any of them.
+The operator separates three things: Kubernetes garbage collection, retained data, and explicitly authorized destructive cleanup. Uninstall removes the selected `KamiwazaPlatform` root. The independent `Extension`, `KamiwazaExtension` and `ModelDeployment` roots survive every platform deletion policy. The policy controls the fate of platform children, PVCs and generated Secrets.
 
 | Policy       | Children                          | PVCs and Secrets labeled with the platform UID |
 | ------------ | --------------------------------- | ---------------------------------------------- |

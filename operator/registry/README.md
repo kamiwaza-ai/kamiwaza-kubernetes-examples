@@ -106,29 +106,80 @@ test "$(wc -l <"$registry_receipts/created")" = 5
 
 ## Verify
 
-In one terminal:
+In the original Bash shell on a trusted workstation, bind a fresh loopback port directly to the verified Pod. Do not use an existing proxy, forward or client session. Compare the Service and bound claim with the original receipt. The same checks apply after replacement.
 
 ```bash
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples rollout status deployment/registry --timeout=5m
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get service registry
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get pvc registry-data
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples port-forward service/registry 5000:5000
+set -euo pipefail
+shopt -s inherit_errexit
+registry_uid() {
+  awk -v k="$1" -v name="$2" '$1==k && $2==name && NF==3 {print $3;n++} END {exit n!=1}' "${registry_receipts:?}/created"
+}
+registry_pod() {
+  local rs pod deployment service claim
+  registry_target
+  deployment=$(registry_uid Deployment registry)
+  service=$(registry_uid Service registry)
+  claim=$(registry_uid PersistentVolumeClaim registry-data)
+  local k=(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kamiwaza-examples)
+  test "$("${k[@]}" get deployment registry -o jsonpath='{.metadata.uid}')" = "$deployment"
+  "${k[@]}" get service registry -o json | jq -e --arg uid "$service" '
+    .metadata.uid==$uid and .spec.selector["app.kubernetes.io/name"]=="registry" and
+    any(.spec.ports[]; .port==5000 and .targetPort=="registry")' >/dev/null
+  "${k[@]}" get pvc registry-data -o json | jq -e --arg uid "$claim" '
+    .metadata.uid==$uid and .status.phase=="Bound"' >/dev/null
+  pod=$("${k[@]}" get pods -l app.kubernetes.io/name=registry -o json | jq -ec '
+    select(.items|length==1) | .items[0] | select(.metadata.deletionTimestamp==null and
+    any(.status.conditions[]; .type=="Ready" and .status=="True") and
+    any(.spec.volumes[]; .persistentVolumeClaim.claimName=="registry-data") and
+    any(.spec.containers[]; .name=="registry" and any(.ports[]; .name=="registry" and .containerPort==5000)))')
+  rs=$(jq -ec '.metadata.ownerReferences[] | select(.controller and .kind=="ReplicaSet")' <<<"$pod")
+  "${k[@]}" get replicaset "$(jq -er .name <<<"$rs")" -o json |
+    jq -e --argjson rs "$rs" --arg uid "$deployment" '
+      .metadata.uid==$rs.uid and any(.metadata.ownerReferences[]; .controller and .kind=="Deployment" and .uid==$uid)' >/dev/null
+  jq -er '[.metadata.name,.metadata.uid]|@tsv' <<<"$pod"
+}
+stop_registry() {
+  kill "$forward" 2>/dev/null || :
+  wait "$forward" || :
+  trap - EXIT
+  unset REGISTRY_ADDRESS
+}
+verify_forward() {
+  local current code
+  current=$(registry_pod)
+  test "$current" = "$backend"
+  kill -0 "$forward"
+  code=$(curl -q --noproxy '*' --connect-timeout 5 --max-time 15 -sS -o /dev/null -w '%{http_code}' "http://$REGISTRY_ADDRESS/v2/")
+  test "$code" = 401
+  kill -0 "$forward"
+}
+start_registry() {
+  backend=$(registry_pod)
+  read -r REGISTRY_POD REGISTRY_POD_UID <<<"$backend"
+  log=$(mktemp "$registry_receipts/forward.XXXXXXXX")
+  kubectl --context "$EXPECTED_CONTEXT" -n kamiwaza-examples port-forward --address 127.0.0.1 "pod/$REGISTRY_POD" :5000 >"$log" 2>&1 &
+  forward=$!
+  trap stop_registry EXIT
+  for n in {1..50}; do
+    kill -0 "$forward"
+    port=$(sed -nE 's/^Forwarding from 127\.0\.0\.1:([0-9]+) -> 5000$/\1/p' "$log")
+    if [[ $port =~ ^[0-9]+$ ]]; then break; fi
+    sleep 0.2
+  done
+  [[ $port =~ ^[0-9]+$ ]]
+  REGISTRY_ADDRESS=127.0.0.1:$port
+  verify_forward
+}
+start_registry
 ```
 
-From another terminal, the unauthenticated probe should return HTTP `401`:
-
-```bash
-curl --connect-timeout 5 --max-time 15 --silent --output /dev/null --write-out '%{http_code}\n' \
-  http://127.0.0.1:5000/v2/
-```
-
-A 401 proves reachability and refusal, not a successful login. Use an approved OCI client with a dedicated credential store and the loopback forward only. Do not put the password on the command line.
+Run `verify_forward` immediately before each operation in this shell. Use the exact `"$REGISTRY_ADDRESS"` with an approved local OCI client, a dedicated credential store and a password prompt. Never pass the password in an argument. Stop on failure. A 401 proves refusal, not a successful login.
 
 ### Persistence on a disposable registry
 
 1. Confirm this is the dedicated test Deployment and there is exactly one ready registry Pod. Record the Deployment, Pod and `registry-data` claim UIDs. Confirm the Pod's ReplicaSet belongs to the recorded Deployment and the Pod mounts that claim.
 2. Push a small disposable artifact to a unique repository and tag. Save the raw manifest and blob locally. Record their SHA-256 digests and compare them with the client's published manifest digest and layer descriptor. Pull by digest and compare the bytes before disrupting anything.
-3. Stop the forward. Recheck the Pod UID and owner. Submit only a UID-guarded eviction for the named test Pod. Stop on denial. Do not delete the Deployment or claim.
+3. Run `stop_registry`. Recheck the Pod UID and owner. Submit only a UID-guarded eviction for the named test Pod. Stop on denial. Do not delete the Deployment or claim.
 
 ```bash
 set -euo pipefail
@@ -140,6 +191,8 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n "$ns" get pods -l app.kubernetes.io
 After comparing with the recorded identities:
 
 ```bash
+current=$(registry_pod)
+test "$current" = "$backend"
 jq -n --arg name "${REGISTRY_POD:?Set the test Pod name}" --arg uid "${REGISTRY_POD_UID:?Set the recorded Pod UID}" \
   '{apiVersion:"policy/v1",kind:"Eviction",metadata:{name:$name,namespace:"kamiwaza-examples"},deleteOptions:{preconditions:{uid:$uid}}}' |
   kubectl --context "${EXPECTED_CONTEXT:?}" create --raw "/api/v1/namespaces/kamiwaza-examples/pods/$REGISTRY_POD/eviction" -f -
@@ -147,7 +200,7 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n "$ns" wait --for=delete "pod/$REGIS
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "$ns" rollout status deployment/registry --timeout=5m
 ```
 
-Repeat the inventory. Require a different Ready Pod UID and unchanged Deployment and bound claim UIDs. Restart the forward and repeat the authenticated fetch by digest into an empty client cache. Compare the raw manifest and blob to the originals with `sha256sum` and `cmp`. Fail on any mismatch. This verifies persistence, not a trusted node pull or model integration.
+Repeat the inventory. Require a different Ready Pod UID and unchanged Deployment and bound claim UIDs. Run `start_registry` again. Require the new `REGISTRY_POD_UID` and run `verify_forward` before using the new `"$REGISTRY_ADDRESS"`. Repeat the authenticated fetch by digest into an empty client cache. Compare the raw manifest and blob to the originals with `sha256sum` and `cmp`. Fail on any mismatch. Run `stop_registry` when done. This verifies persistence, not a trusted node pull or model integration.
 
 ## Connect the admin policy
 

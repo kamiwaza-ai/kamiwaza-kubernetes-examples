@@ -12,9 +12,31 @@ kw-persistent-extension) check=workflow-check ;;
   ;;
 esac
 [[ -s $receipt ]] || exit 1
+mapfile -t target <"${receipt}.target"
+[[ ${target[0]:?} == "${EXPECTED_CONTEXT:?}" && ${target[1]:?} == "$namespace" ]] || exit 1
+client=(kubectl --context "$EXPECTED_CONTEXT")
+current_ns=$("${client[@]}" --request-timeout=15s get namespace "$namespace" -o jsonpath='{.metadata.uid}')
+[[ $current_ns == "${target[2]:?}" ]] || exit 1
 while read -r kind name uid extra; do
   [[ -n $uid && -z $extra ]] || exit 1
   case "$kind" in
+  Extension | ConfigMap | SandboxPool)
+    case "$namespace/$kind/$name" in
+    kw-tool-sandbox/Extension/isolated-tool | kw-persistent-extension/Extension/persistent-workflow)
+      group=apis/extensions.kamiwaza.io/v1alpha1
+      resource=extensions
+      ;;
+    kw-tool-sandbox/SandboxPool/kamiwaza-sandbox)
+      group=apis/extensions.kamiwaza.io/v1alpha1
+      resource=sandboxpools
+      ;;
+    kw-tool-sandbox/ConfigMap/extension-bundle-1dd9ad90738c | kw-persistent-extension/ConfigMap/extension-bundle-2e5795d05fb8)
+      group=api/v1
+      resource=configmaps
+      ;;
+    *) exit 1 ;;
+    esac
+    ;;
   Job)
     group=apis/batch/v1
     resource=jobs
@@ -38,17 +60,24 @@ while read -r kind name uid extra; do
   esac
   if [[ $kind == NetworkPolicy ]]; then
     [[ $name == "${check}-to-api" || $name == "${check}-to-controller" ]] || exit 1
-  else
+  elif [[ $kind != Extension && $kind != SandboxPool && $kind != ConfigMap ]]; then
     [[ $name == "$check" ]] || exit 1
   fi
   trap 'echo "Pending cleanup: $kind/$name. Keep the receipt and reconcile before retrying." >&2' ERR
-  current=$(kubectl --request-timeout=15s -n "$namespace" get "$resource" "$name" --ignore-not-found -o jsonpath='{.metadata.uid}')
+  current=$("${client[@]}" --request-timeout=15s -n "$namespace" get "$resource" "$name" --ignore-not-found -o jsonpath='{.metadata.uid}')
   [[ -n $current ]] || continue
   if [[ $current != "$uid" ]]; then
     echo "$kind/$name changed identity; stop cleanup" >&2
     exit 1
   fi
+  if [[ $kind == ConfigMap || $kind == SandboxPool ]]; then
+    "${client[@]}" --request-timeout=15s -n "$namespace" get extensions.extensions.kamiwaza.io -o json |
+      jq -e '.items | arrays | length==0' >/dev/null
+  fi
   jq -n --arg uid "$uid" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
-    kubectl --request-timeout=30s delete --raw "/$group/namespaces/$namespace/$resource/$name" -f - >/dev/null
+    "${client[@]}" --request-timeout=30s delete --raw "/$group/namespaces/$namespace/$resource/$name" -f - >/dev/null
+  if [[ $kind == Extension ]]; then
+    "${client[@]}" -n "$namespace" wait --for=delete "$resource/$name" --timeout=5m
+  fi
   trap - ERR
 done <"$receipt"

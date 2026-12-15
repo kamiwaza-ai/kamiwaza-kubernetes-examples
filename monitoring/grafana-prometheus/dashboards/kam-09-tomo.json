@@ -3275,7 +3275,7 @@
         "spec": {
           "id": 26,
           "title": "Queued jobs",
-          "description": "Jobs waiting in the background worker queue. Unknown while Tomo's background worker is not scraped.",
+          "description": "Jobs waiting in the background worker queue. Unknown if the worker scrape fails or the depth gauge is missing.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -3292,7 +3292,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "((max(worker_queue_depth{namespace=\"$namespace\", extension=\"$extension\"}) or vector(0)) and on () (max(up{job=\"tomo\", namespace=\"$namespace\", extension=\"$extension\", component=\"background-worker\"}) == 1)) or on () vector(-2)",
+                        "expr": "(max(worker_queue_depth{namespace=\"$namespace\", extension=\"$extension\"}) and on () (max(up{job=\"tomo\", namespace=\"$namespace\", extension=\"$extension\", component=\"background-worker\"}) == 1)) or on () vector(-2)",
                         "legendFormat": "",
                         "instant": true,
                         "range": false

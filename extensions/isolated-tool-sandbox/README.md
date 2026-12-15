@@ -54,7 +54,16 @@ The controller requests deletion after 15 seconds. On restart and every 15 secon
 2. Create the namespace. The chart writes the sandbox Role and ServiceAccount into it.
 
    ```bash
-   kubectl create -f namespace.yaml
+   set -euo pipefail
+   umask 077
+   check_dir=$(mktemp -d)
+   printf 'Private receipts: %s\n' "$check_dir"
+   test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
+   ns_uid=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s create -f namespace.yaml -o jsonpath='{.metadata.uid}')
+   printf '%s\n' "$EXPECTED_CONTEXT" kw-tool-sandbox "${ns_uid:?}" >"$check_dir/application.target"
+   check_target() {
+     test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace kw-tool-sandbox -o jsonpath='{.metadata.uid}')" = "$ns_uid"
+   }
    ```
 
 3. Merge the fragment into the operator release. Use the dedicated test installation only. It changes the sandbox provider for every extension.
@@ -77,20 +86,22 @@ The controller requests deletion after 15 seconds. On restart and every 15 secon
    helm -n kamiwaza-examples-system history kamiwaza-platform-operator --max 1
    ```
 
-4. Apply the scenario.
+4. Create the application once in this dedicated namespace. Never adopt an existing installation. Keep the creation record, including partial results. Stop on conflicts or missing UIDs.
 
    ```bash
-   rc=0
-   kubectl diff --server-side --field-manager=extension-owner -k . || rc=$?
-   if ((rc > 1)); then echo 'Preview failed' >&2; exit "$rc"; fi
+   check_target
+   kubectl --context "$EXPECTED_CONTEXT" --request-timeout=30s create --dry-run=server -f extension.yaml -o name
    ```
 
-   Review differences (exit 1) or confirm no change (exit 0). Stop on errors. Apply separately after approval.
+   Review the objects before creation. Keep the namespace exclusive through cleanup.
 
    ```bash
-   kubectl apply --server-side --field-manager=extension-owner -k .
-   kubectl -n kw-tool-sandbox wait --for=condition=Available sandboxpool/kamiwaza-sandbox --timeout=5m
-   kubectl -n kw-tool-sandbox wait --for=condition=Ready extension/isolated-tool --timeout=10m
+   check_target
+   kubectl --context "$EXPECTED_CONTEXT" --request-timeout=30s create --field-manager=extension-owner -f extension.yaml \
+     -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' >"$check_dir/created"
+   tac "$check_dir/created" >"$check_dir/application"
+   kubectl --context "$EXPECTED_CONTEXT" -n kw-tool-sandbox wait --for=condition=Available sandboxpool/kamiwaza-sandbox --timeout=5m
+   kubectl --context "$EXPECTED_CONTEXT" -n kw-tool-sandbox wait --for=condition=Ready extension/isolated-tool --timeout=10m
    ```
 
 5. Create the check resources. On failure, keep the file and compare each successful UID before removing that resource. Do not run whole-file cleanup after partial creation. Before repeating, remove only the previous check resources after matching their creation receipts.
@@ -98,22 +109,24 @@ The controller requests deletion after 15 seconds. On restart and every 15 secon
    ```bash
    set -euo pipefail
    umask 077
-   receipt=$(mktemp)
+   check_target
+   receipt=$(mktemp "$check_dir/check.XXXXXXXX")
+   cp "$check_dir/application.target" "$receipt.target"
    printf 'Creation receipts: %s\n' "$receipt"
-   kubectl create -f tool-check.yaml -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' >"$receipt"
+   kubectl --context "$EXPECTED_CONTEXT" create -f tool-check.yaml -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' >"$receipt"
    cat "$receipt"
    job_uid=$(awk '$1=="Job" && $2=="tool-check" {print $3}' "$receipt")
    test -n "$job_uid"
-   kubectl -n kw-tool-sandbox wait --for=condition=Complete job/tool-check --timeout=5m
+   kubectl --context "$EXPECTED_CONTEXT" -n kw-tool-sandbox wait --for=condition=Complete job/tool-check --timeout=5m
    test "${job_uid:?}" = "$(kubectl -n kw-tool-sandbox get job/tool-check -o jsonpath='{.metadata.uid}')"
    ```
 
 ## Verification
 
 ```bash
-kubectl -n kw-tool-sandbox get sandboxpool kamiwaza-sandbox -o jsonpath='{.status.conditions}'
-kubectl -n kw-tool-sandbox logs job/tool-check
-kubectl -n kw-tool-sandbox get pods -l kamiwaza.io/sandbox=true
+kubectl --context "$EXPECTED_CONTEXT" -n kw-tool-sandbox get sandboxpool kamiwaza-sandbox -o jsonpath='{.status.conditions}'
+kubectl --context "$EXPECTED_CONTEXT" -n kw-tool-sandbox logs job/tool-check
+kubectl --context "$EXPECTED_CONTEXT" -n kw-tool-sandbox get pods -l kamiwaza.io/sandbox=true
 ```
 
 Expected:
@@ -127,7 +140,7 @@ The check calls the tool and reads the worker Pod. It verifies the labels, the `
 Verify the Extension container runs with the mapped numeric UID. Require at least one live matching container.
 
 ```bash
-kubectl -n kw-tool-sandbox get pods -l kamiwaza.ai/extension=isolated-tool -o json |
+kubectl --context "$EXPECTED_CONTEXT" -n kw-tool-sandbox get pods -l kamiwaza.ai/extension=isolated-tool -o json |
   jq -e --arg image "docker.io/library/python@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1" '
     [.items[] | select(.metadata.deletionTimestamp == null) | .spec as $pod | $pod.containers[] |
       select(.image == $image) | (.securityContext.runAsUser // $pod.securityContext.runAsUser)] |
@@ -154,10 +167,9 @@ Check `helm history` against both recorded revisions. Roll back only with admini
 
 ```bash
 set -euo pipefail
-bash ../remove-check.sh kw-tool-sandbox "${receipt:?Set the original receipt file}"
-kubectl -n kw-tool-sandbox delete extension isolated-tool
-kubectl -n kw-tool-sandbox delete sandboxpool/kamiwaza-sandbox configmap/extension-bundle-1dd9ad90738c --wait=true --timeout=5m
-
+export EXPECTED_CONTEXT
+bash ../remove-check.sh kw-tool-sandbox "${receipt:?Set the original check receipt}"
+bash ../remove-check.sh kw-tool-sandbox "${check_dir:?Set the original directory}/application"
 ```
 
 The rollback removes the chart-owned sandbox Role and ServiceAccount. Keep the namespace. Delete only a pool created for this isolated test, never a shared pool.
