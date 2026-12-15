@@ -18,24 +18,40 @@ Deleting a Deployment is a test action, not an operating procedure. Normal confi
 
 ## 1. Capture the stable baseline
 
+Set `EXPECTED_CONTEXT`, `APPROVED_NS_UID` and `APPROVED_PLATFORM_UID` from the installation record.
+
 ```bash
 set -euo pipefail
 NS=kamiwaza-examples
 proof=$(mktemp -d)
-kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
+TARGET_DEPLOYMENT=frontend
+selected_deployment() {
+  local ns platform
+  ns=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s get namespace "$NS" -o jsonpath='{.metadata.uid}') || return 1
+  test "$ns" = "${APPROVED_NS_UID:?}" || return 1
+  platform=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NS" get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}') || return 1
+  test "$platform" = "${APPROVED_PLATFORM_UID:?}" || return 1
+  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NS" get deployment "$TARGET_DEPLOYMENT" -o json |
+    jq -er --arg owner "$platform" --arg context "$EXPECTED_CONTEXT" --arg ns "$ns" '
+      select(.metadata.deletionTimestamp==null and any(.metadata.ownerReferences[];
+        .controller and .kind=="KamiwazaPlatform" and .uid==$owner)) |
+      [$context,$ns,$owner,.metadata.name,.metadata.uid]|@tsv'
+}
+selected_deployment >"$proof/selected"
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get kamiwazaplatform kamiwaza \
   -o custom-columns=GENERATION:.metadata.generation,OBSERVED:.status.observedGeneration,CURRENT:.status.currentVersion,READY:'.status.conditions[?(@.type=="Ready")].status'
-kubectl -n "${NS}" get deployments \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get deployments \
   -l app.kubernetes.io/managed-by=kamiwaza-platform-operator,platform.kamiwaza.ai/controller-domain=platform \
   -L app.kubernetes.io/component
-kubectl -n "${NS}" get jobs \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get jobs \
   -l app.kubernetes.io/managed-by=kamiwaza-platform-operator \
   -o custom-columns=NAME:.metadata.name,UID:.metadata.uid,COMPLETIONS:.status.succeeded \
   > "$proof"/drift-jobs-before.txt
-kubectl -n "${NS}" get secrets \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get secrets \
   -l platform.kamiwaza.ai/cluster-id \
   -o custom-columns=NAME:.metadata.name,UID:.metadata.uid,VERSION:.metadata.resourceVersion \
   > "$proof"/drift-secrets-before.txt
-kubectl get kamiwazaextensions.extensions.kamiwaza.io,extensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io \
+kubectl --context "${EXPECTED_CONTEXT:?}" get kamiwazaextensions.extensions.kamiwaza.io,extensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io \
   -n "${NS}" -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid,GENERATION:.metadata.generation \
   > "$proof"/drift-roots-before.txt
 ```
@@ -44,13 +60,13 @@ The Secret command prints names and metadata only.
 
 ## 2. Delete one replaceable Deployment
 
-Choose a stateless Deployment from the list. `frontend` is a good choice: it holds no data and serves only the web interface.
+Review the frontend UID in `$proof/selected`. Use only that stateless workload. Stop on any identity change.
 
 ```bash
-TARGET_DEPLOYMENT=frontend
-OLD_UID="$(kubectl -n "${NS}" get deployment "${TARGET_DEPLOYMENT}" -o jsonpath='{.metadata.uid}')"
+selected_deployment | cmp "$proof/selected" -
+OLD_UID=$(cut -f5 "$proof/selected")
 jq -n --arg uid "${OLD_UID:?}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
-  kubectl delete --raw "/apis/apps/v1/namespaces/$NS/deployments/$TARGET_DEPLOYMENT" -f - >/dev/null
+  kubectl --context "${EXPECTED_CONTEXT:?}" delete --raw "/apis/apps/v1/namespaces/$NS/deployments/$TARGET_DEPLOYMENT" -f - >/dev/null
 ```
 
 ## 3. Observe recovery
@@ -58,10 +74,10 @@ jq -n --arg uid "${OLD_UID:?}" '{apiVersion:"v1",kind:"DeleteOptions",preconditi
 The operator watches its owned Deployments. It recreates the missing object in the next reconcile.
 
 ```bash
-kubectl -n "${NS}" wait --for=create "deployment/${TARGET_DEPLOYMENT}" --timeout=5m
-kubectl -n "${NS}" rollout status "deployment/${TARGET_DEPLOYMENT}" --timeout=10m
-kubectl -n "${NS}" wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=10m
-NEW_UID="$(kubectl -n "${NS}" get deployment "${TARGET_DEPLOYMENT}" -o jsonpath='{.metadata.uid}')"
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait --for=create "deployment/${TARGET_DEPLOYMENT}" --timeout=5m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" rollout status "deployment/${TARGET_DEPLOYMENT}" --timeout=10m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=10m
+NEW_UID="$(kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get deployment "${TARGET_DEPLOYMENT}" -o jsonpath='{.metadata.uid}')"
 test "${OLD_UID}" != "${NEW_UID}"
 ```
 
@@ -72,13 +88,13 @@ After rollout, verify a real request to the recovered workload through Envoy.
 Run the baseline commands again into `*-after.txt` files, then compare:
 
 ```bash
-kubectl -n "${NS}" get jobs -l app.kubernetes.io/managed-by=kamiwaza-platform-operator \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get jobs -l app.kubernetes.io/managed-by=kamiwaza-platform-operator \
   -o custom-columns=NAME:.metadata.name,UID:.metadata.uid,COMPLETIONS:.status.succeeded \
   > "$proof"/drift-jobs-after.txt
-kubectl -n "${NS}" get secrets -l platform.kamiwaza.ai/cluster-id \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get secrets -l platform.kamiwaza.ai/cluster-id \
   -o custom-columns=NAME:.metadata.name,UID:.metadata.uid,VERSION:.metadata.resourceVersion \
   > "$proof"/drift-secrets-after.txt
-kubectl get kamiwazaextensions.extensions.kamiwaza.io,extensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io \
+kubectl --context "${EXPECTED_CONTEXT:?}" get kamiwazaextensions.extensions.kamiwaza.io,extensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io \
   -n "${NS}" -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid,GENERATION:.metadata.generation \
   > "$proof"/drift-roots-after.txt
 diff "$proof"/drift-jobs-before.txt "$proof"/drift-jobs-after.txt
@@ -98,9 +114,9 @@ Pass criteria:
 Restart the manager. Reconciliation must derive the next action from Kubernetes state, not from memory in the process.
 
 ```bash
-kubectl -n kamiwaza-examples-system rollout restart deployment/kamiwaza-platform-operator
-kubectl -n kamiwaza-examples-system rollout status deployment/kamiwaza-platform-operator --timeout=5m
-kubectl -n "${NS}" wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=10m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system rollout restart deployment/kamiwaza-platform-operator
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system rollout status deployment/kamiwaza-platform-operator --timeout=5m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=10m
 ```
 
 Repeat step 4. The diffs must stay empty.

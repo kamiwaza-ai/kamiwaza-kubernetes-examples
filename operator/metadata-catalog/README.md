@@ -16,6 +16,8 @@ The only provider in this release is DataHub (`adminPolicy.metadataCatalog.provi
 
 ## Prerequisites
 
+Use the exact approved HTTPS catalog path. Both Jobs reject redirects and use the supplied trust bundle. Reads require HTTP 200. Creation requires HTTP 200 or 201 and a valid URN.
+
 - StorageClass `example-rwo` and existing platform credential Secrets named in `base/platform.yaml`.
 - Existing `catalog-client` bearer-token Secret for the check Jobs.
 - A verified DNS and TLS path to the operator-owned edge for the catalog platform domain. Use the [Gateway passthrough example](../../networking/gateway-api-external-access/) if it matches your infrastructure.

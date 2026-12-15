@@ -192,7 +192,7 @@ if ! kubectl --request-timeout=15s -n "$NAMESPACE" get service kamiwaza-envoy >/
 elif ! ENDPOINTS=$(kubectl --request-timeout=15s -n "$NAMESPACE" get endpointslices.discovery.k8s.io \
   -l kubernetes.io/service-name=kamiwaza-envoy \
   -o jsonpath='{range .items[*].endpoints[?(@.conditions.ready==true)]}{.addresses[0]}{"\n"}{end}'); then
-  warn "cannot read EndpointSlices for kamiwaza-envoy"
+  fail "cannot read EndpointSlices for kamiwaza-envoy"
 elif [ -z "$ENDPOINTS" ]; then
   fail "kamiwaza-envoy has no ready endpoints"
 else

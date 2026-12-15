@@ -28,7 +28,15 @@ spec:
               import json, os, ssl, uuid, urllib.request
 
               root = os.environ["CATALOG_URL"]
+              class NoRedirect(urllib.request.HTTPRedirectHandler):
+                  def redirect_request(self, *args, **kwargs):
+                      return None
+
+
               context = ssl.create_default_context(cafile="/trust/ca.crt")
+              opener = urllib.request.build_opener(NoRedirect, urllib.request.HTTPSHandler(context=context))
+              if not os.environ["CATALOG_URL"].startswith("https://"):
+                  raise SystemExit("expected an approved HTTPS catalog URL")
               headers = {"Authorization": "Bearer " + os.environ["TOKEN"]}
 
 
@@ -42,7 +50,11 @@ spec:
                       headers={**headers, **({"Content-Type": "application/json"} if data else {})},
                       method=method,
                   )
-                  return urllib.request.urlopen(request, context=context, timeout=15)
+                  response = opener.open(request, timeout=15)
+                  if response.status not in ((200, 201) if method == "POST" else (200,)):
+                      response.close()
+                      raise SystemExit("unexpected catalog API status")
+                  return response
 
 
               def listing(path):
@@ -135,7 +147,15 @@ spec:
             - |
               import json, os, ssl, time, urllib.error, urllib.parse, urllib.request
 
+              class NoRedirect(urllib.request.HTTPRedirectHandler):
+                  def redirect_request(self, *args, **kwargs):
+                      return None
+
+
               context = ssl.create_default_context(cafile="/trust/ca.crt")
+              opener = urllib.request.build_opener(NoRedirect, urllib.request.HTTPSHandler(context=context))
+              if not os.environ["CATALOG_URL"].startswith("https://"):
+                  raise SystemExit("expected an approved HTTPS catalog URL")
               expected = json.loads(os.environ["RECEIPT"])
 
 
@@ -143,7 +163,9 @@ spec:
                   urn = urllib.parse.quote(expected[kind], safe="")
                   url = os.environ["CATALOG_URL"] + "/" + kind + "s/by-urn?urn=" + urn
                   request = urllib.request.Request(url, headers={"Authorization": "Bearer " + os.environ["TOKEN"]})
-                  with urllib.request.urlopen(request, context=context, timeout=15) as response:
+                  with opener.open(request, timeout=15) as response:
+                      if response.status != 200:
+                          raise SystemExit("unexpected catalog read status")
                       return json.load(response)
 
 

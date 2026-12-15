@@ -14,6 +14,8 @@ esac
 [[ -s $receipt ]] || exit 1
 mapfile -t target <"${receipt}.target"
 [[ ${target[0]:?} == "${EXPECTED_CONTEXT:?}" && ${target[1]:?} == "$namespace" ]] || exit 1
+digest=${target[3]:?Missing original package digest}
+[[ $digest =~ ^sha256:[a-f0-9]{64}$ ]] || exit 1
 client=(kubectl --context "$EXPECTED_CONTEXT")
 current_ns=$("${client[@]}" --request-timeout=15s get namespace "$namespace" -o jsonpath='{.metadata.uid}')
 [[ $current_ns == "${target[2]:?}" ]] || exit 1
@@ -30,7 +32,7 @@ while read -r kind name uid extra; do
       group=apis/extensions.kamiwaza.io/v1alpha1
       resource=sandboxpools
       ;;
-    kw-tool-sandbox/ConfigMap/extension-bundle-1dd9ad90738c | kw-persistent-extension/ConfigMap/extension-bundle-2e5795d05fb8)
+    "$namespace/ConfigMap/extension-bundle-${digest:7:12}")
       group=api/v1
       resource=configmaps
       ;;

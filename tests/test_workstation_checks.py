@@ -32,6 +32,7 @@ class WorkstationChecks(unittest.TestCase):
     def test_monitoring_withdrawal_requires_original_objects(self):
         for context, namespace, live in [('other', 'source', 'original'), ('approved', 'other', 'original'),
                                          ('approved', 'source', 'replacement'), ('approved', 'source', 'late'),
+                                         ('approved', 'source', 'unrecorded'), ('approved', 'source', 'denied'),
                                          ('approved', 'source', 'original')]:
             with tempfile.TemporaryDirectory() as tmp:
                 commands = r"""
@@ -45,6 +46,8 @@ kubectl() {
     *'get extensions.'*) echo sample;;
     *'get pods'*) echo '{"items":[{"metadata":{"labels":{"kamiwaza.io/extension":"sample","kamiwaza.io/component":"api-backend"}}}]}';;
     *'create -f -'*) if grep -q '^kind: PodMonitor' ;then echo second;else echo original;fi;;
+    *'get secret tomo-datasource-'*|*'get Service sample-reporting-db'*|*'get NetworkPolicy sample-allow-grafana-db'*) return 0;;
+    *'get PodMonitor'*'-o name') if [[ $LIVE == denied ]]; then return 1; fi; echo unrecorded;;
     *'get NetworkPolicy'*) if [[ $LIVE == late ]]; then echo original 3; else echo "$LIVE" 3; fi;;
     *'get PodMonitor'*) if [[ $LIVE == late ]]; then echo other 4; else echo second 4; fi;;
     *'delete --raw'*) jq -er '.preconditions | [.uid,.resourceVersion] | join(":")' >>"$TOMO_STATE/removed";;
@@ -56,6 +59,8 @@ kubectl() {
                 environment = dict(TOMO_STATE=tmp, EXPECTED_CONTEXT='approved', TOMO_INGRESS_REVIEWED='fixture')
                 connected = run(TOMO, commands, *args, ACTIVE='approved', SOURCE='source', **environment)
                 self.assertEqual(connected.returncode, 0, connected.stderr)
+                if live in ('unrecorded', 'denied'):
+                    next(Path(tmp).glob('*/monitor')).unlink()
                 result = run(TOMO, commands, *args, '--remove', ACTIVE=context, SOURCE=namespace, LIVE=live, **environment)
                 permitted = (context, namespace, live) == ('approved', 'source', 'original')
                 self.assertEqual(result.returncode == 0, permitted, result.stderr)
@@ -106,6 +111,7 @@ kubectl() {
   case "$*" in
     'config current-context') echo approved;;
     *'get namespace '*) echo ns;;
+    *'get secret tomo-datasource-'*) return 0;;
     *'get NetworkPolicy sample-allow-prometheus'*) echo a 1;;
     *'get PodMonitor'*) echo b 2;;
     *'get NetworkPolicy sample-allow-grafana-db'*) echo c 3;;
@@ -398,7 +404,7 @@ timeout() { echo attempted >&2; return 124; }
         with tempfile.TemporaryDirectory() as tmp:
             receipt = Path(tmp) / 'receipt'
             receipt.write_text('Job tool-check original\n')
-            Path(str(receipt) + '.target').write_text('approved\nkw-tool-sandbox\nlab\n')
+            Path(str(receipt) + '.target').write_text('approved\nkw-tool-sandbox\nlab\nsha256:' + 'a' * 64 + '\n')
             for current in ('original', 'replacement', '', 'wrong-context', 'wrong-namespace'):
                 result = run(ROOT / 'extensions/remove-check.sh', '''
 kubectl() {
@@ -438,6 +444,26 @@ kubectl() {
         for check in ('kamiwaza-platform-operator ready 0/2', 'cannot list Pods', 'cannot list ModelDeployments'):
             self.assertIn('[FAIL] ' + check, result.stdout)
         self.assertNotIn('[OK] no ModelDeployments', result.stdout)
+
+    def test_edge_requires_an_observed_ready_endpoint(self):
+        for state, message in [('ready', 'has ready endpoints'), ('absent', 'has no ready endpoints'),
+                               ('denied', 'cannot read EndpointSlices')]:
+            result = run(DIAG, r"""
+timeout() { return 0; }
+kubectl() {
+  case "$*" in
+    *'get deployment '*) echo 1/1;;
+    *'get kamiwazaplatform '*) echo '{"metadata":{"generation":1},"status":{"observedGeneration":1,"conditions":[{"type":"Ready","status":"True","observedGeneration":1}],"components":[{"name":"applicationAPI","state":"Ready"},{"name":"durableData","state":"Ready"},{"name":"identityAndAccess","state":"Ready"}]}}';;
+    *'get pods '*restartCount*) echo 'app 0';;
+    *'get pods '*) echo 'app Running True';;
+    *'get modeldeployments.'*) echo '{"items":[]}';;
+    *'get endpointslices.'*)
+      case "$EDGE" in denied) return 1;; ready) echo 192.0.2.1;; esac;;
+  esac
+}
+""", KAMIWAZA_PLATFORM='lab', EDGE=state)
+            self.assertIn(message, result.stdout)
+            self.assertEqual(result.returncode == 0, state == 'ready', result.stdout)
 
     def test_diagnostics_reject_stale_or_incomplete_platform_evidence(self):
         for observed, complete, catalog in ((7, True, False), (8, False, False), (8, True, False), (8, True, True)):

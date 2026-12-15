@@ -113,14 +113,35 @@ The Kamiwaza Platform Operator (`kamiwaza-platform-operator`, in `kamiwaza-syste
 
 ```bash
 set -euo pipefail
+k=(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=20s -n "${EXT_NS:?}")
+test "$("${k[@]}" get namespace "$EXT_NS" -o jsonpath='{.metadata.uid}')" = "${EXT_NS_UID:?}"
 digest=$(sha256sum bundle.yaml | cut -d' ' -f1)
 map=extension-bundle-${digest:0:12}
-kubectl -n "${EXT_NS:?Set the Extension namespace}" create configmap "$map" --from-file=bundle.yaml
-actual=$(kubectl -n "$EXT_NS" get configmap "$map" -o json | jq -ej '.data["bundle.yaml"]' | sha256sum | cut -d' ' -f1)
+map_uid=$("${k[@]}" create configmap "$map" --from-file=bundle.yaml -o jsonpath='{.metadata.uid}')
+printf 'New ConfigMap UID: %s\n' "${map_uid:?}"
+actual=$("${k[@]}" get configmap "$map" -o json | jq -ej '.data["bundle.yaml"]' | sha256sum | cut -d' ' -f1)
 test "$actual" = "$digest"
 ```
 
-3. Update `spec.package.digest` in the source Extension manifest. Preview the change as in the linked guide. Apply only after approval. Keep the previous bundle until the new generation is Ready.
+3. Update `spec.package.digest` in the source manifest. Use `EXT_UID`, `OLD_DIGEST` and `EXT_NAME` from the approved original installation. Keep the previous bundle for rollback. Preview a conditional patch on the existing Extension, not the fresh-create operation:
+
+```bash
+change=$(jq -cn --arg uid "${EXT_UID:?}" --arg old "${OLD_DIGEST:?}" --arg new "sha256:$digest" '
+  [{op:"test",path:"/metadata/uid",value:$uid},{op:"test",path:"/spec/package/digest",value:$old},
+   {op:"replace",path:"/spec/package/digest",value:$new}]')
+patch_extension=(patch extensions.extensions.kamiwaza.io "${EXT_NAME:?}" --type=json -p "$change")
+"${k[@]}" "${patch_extension[@]}" --dry-run=server -o yaml
+```
+
+After approval, submit the same patch. On conflict, stop. Check the returned generation and the new package before declaring recovery:
+
+```bash
+generation=$("${k[@]}" "${patch_extension[@]}" -o jsonpath='{.metadata.generation}')
+kubectl --context "$EXPECTED_CONTEXT" -n "$EXT_NS" wait --for=condition=Ready "extension/$EXT_NAME" --timeout=10m
+"${k[@]}" get extension "$EXT_NAME" -o json | jq -e --arg uid "$EXT_UID" --arg digest "sha256:$digest" --argjson g "$generation" '
+  .metadata.uid==$uid and .metadata.generation==$g and .spec.package.digest==$digest and
+  any(.status.conditions[]; .type=="Ready" and .status=="True" and .observedGeneration==$g)'
+```
 
 The operator verifies the digest before it renders. An artifact that does not hash to the declared digest is refused.
 
@@ -166,22 +187,20 @@ Edit the manifest in source and re-apply (`kubectl apply -f`), or
 
 ## Verify the fix
 
+Set `WORKLOAD_NS`, `DEPLOYMENT` and `SELECTOR` from the approved workload. For an extension, also supply the installed `EXT_KIND` (`extension` or `kamiwazaextension`), `EXT_NS` and `EXT_NAME`. Use a bounded check. On timeout retain both workload and owner status and stop:
+
 ```bash
-# 1. The rendered Deployment carries the corrected probe:
-kubectl -n <ns> get deploy <deployment> \
+set -euo pipefail
+client=(kubectl --context "${EXPECTED_CONTEXT:?}" -n "${WORKLOAD_NS:?}")
+"${client[@]}" --request-timeout=15s get deploy "${DEPLOYMENT:?}" \
   -o jsonpath='{range .spec.template.spec.containers[*]}{.name}{": "}{.startupProbe}{"\n"}{end}'
-
-# 2. A new Pod becomes Ready and stays at 0 restarts:
-kubectl -n <ns> get pods -l <selector> -w     # Ctrl-C when Ready 1/1
-
-# 3a. Native Extension: the Ready condition is True.
-kubectl -n <ext-ns> get extensions.extensions.kamiwaza.io <name> \
-  -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}{"\t"}{.status.conditions[?(@.type=="Ready")].reason}{"\n"}'
-
-# 3b. Legacy KamiwazaExtension: the phase is Running and every service is ready.
-kubectl -n <ext-ns> get kamiwazaextensions.extensions.kamiwaza.io <cr> \
-  -o jsonpath='phase={.status.phase} {range .status.services[*]}{.name}=ready:{.ready} {end}{"\n"}'
-# expect: phase=Running ... <svc>=ready:true
+rc=0
+"${client[@]}" wait --for=condition=Ready pods -l "${SELECTOR:?}" --timeout=5m || rc=$?
+"${client[@]}" --request-timeout=15s get pods -l "$SELECTOR" -o wide || rc=1
+if [[ -n ${EXT_KIND:-} ]]; then
+  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "${EXT_NS:?}" get "$EXT_KIND" "${EXT_NAME:?}" -o jsonpath='{.status}' || rc=1
+fi
+test "$rc" = 0
 ```
 
 **Pass:** the new Pod is `1/1 Running` with `restartCount: 0`, and the old ReplicaSet scales to 0. A native `Extension` reports `Ready=True`. A legacy `KamiwazaExtension` reports `phase: Running` and `ready: true` for every service.

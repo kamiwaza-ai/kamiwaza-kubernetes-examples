@@ -169,16 +169,43 @@ TOMO_INGRESS_REVIEWED=kamiwaza monitoring/grafana-prometheus/tomo/connect-tomo.s
 
 ## Already have Prometheus + Grafana?
 
-Apply only what you need:
+Do not apply the entire scrape or dashboard Kustomization to an existing stack. Before any write, compare your operator selectors, source and destination namespaces, labels, ServiceAccount, policy owners and current connectivity with the proposed changes. Review `scrape-networkpolicies.yaml` first. Change both selectors to match the approved Prometheus Pods and namespace. Use the existing owner's deployment process for managed objects. An unexplained collision or extra access stops this path.
+
+Render privately with Mike Farah yq v4. Select one fully qualified, approved new object at a time. Adapt the private copy before preview. Do not include unrelated policies. Use manual Grafana import for selected dashboards after checking their names and ownership.
 
 ```bash
-# Scrape configuration (requires Prometheus Operator CRDs)
-kubectl --context "${EXPECTED_CONTEXT:?}" apply -k monitoring/grafana-prometheus/servicemonitors/
+set -euo pipefail
+umask 077
+selection=$(mktemp -d)
+export KIND="${KIND:?}" NAME="${NAME:?}" DESTINATION="${DESTINATION:?}"
+kubectl kustomize monitoring/grafana-prometheus/servicemonitors/ |
+  yq -o=json 'select(.kind==strenv(KIND) and .metadata.name==strenv(NAME) and .metadata.namespace==strenv(DESTINATION))' |
+  jq -se 'select(length==1) | .[0]' >"$selection/new.json"
+```
 
-# Dashboards via Grafana sidecar
-kubectl --context "${EXPECTED_CONTEXT:?}" apply -k monitoring/grafana-prometheus/dashboards/
+Review the edited selectors and destination with the namespace owner. Confirm the destination namespace UID against the installation record. Review only this object's diff:
 
-# Or import dashboards manually: Grafana > Dashboards > Import > upload each .json
+```bash
+k=(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "$DESTINATION")
+preview_target() {
+  test "$("${k[@]}" get namespace "$DESTINATION" -o jsonpath='{.metadata.uid}')" = "${DESTINATION_UID:?}"
+  jq -e '.kind==env.KIND and .metadata.name==env.NAME and .metadata.namespace==env.DESTINATION' "$selection/new.json" >/dev/null
+  existing=$("${k[@]}" get -f "$selection/new.json" --ignore-not-found -o name)
+  test -z "$existing"
+}
+preview_target
+sha256sum "$selection/new.json"
+rc=0
+"${k[@]}" diff --server-side -f "$selection/new.json" || rc=$?
+test "$rc" = 1
+```
+
+Only after approval, create the reviewed object. Save its original UID for retirement. Never replace an existing policy.
+
+```bash
+preview_target
+test "$(sha256sum "$selection/new.json" | cut -d' ' -f1)" = "${APPROVED_SHA:?}"
+"${k[@]}" create -f "$selection/new.json" -o jsonpath='{.metadata.uid}' >"$selection/uid"
 ```
 
 Three settings from `kube-prometheus-stack-values.yaml` must also exist in your installation, or the matching panels stay empty:
@@ -191,12 +218,7 @@ Three settings from `kube-prometheus-stack-values.yaml` must also exist in your 
 
 ## Upgrading from the Helm-deployed platform
 
-The earlier version of this stack targeted the Helm-deployed platform. Remove its Keycloak and Ray ServiceMonitors and its Keycloak NetworkPolicy. The operator-managed identity provider serves no metrics endpoint, and no operator-managed Service carries the old Ray metrics port:
-
-```bash
-kubectl --context "${EXPECTED_CONTEXT:?}" -n monitoring delete servicemonitor keycloak core-raycluster --ignore-not-found
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza delete networkpolicy keycloak-allow-prometheus-scrape --ignore-not-found
-```
+The earlier stack targeted a different platform. The `keycloak` and `core-raycluster` ServiceMonitors and the `keycloak-allow-prometheus-scrape` policy may still serve another installation. The operator-managed identity provider serves no metrics endpoint and no operator-managed Service carries the old Ray metrics port. Confirm no consumers remain. Retire legacy objects only through their original owner's release procedure with the recorded context, namespace UID and UID-preconditioned deletion of each verified object. Without these records, stop for administrator reconciliation.
 
 ## Verification
 

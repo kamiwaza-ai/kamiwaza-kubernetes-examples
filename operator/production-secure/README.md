@@ -35,61 +35,77 @@ On a dedicated test cluster, create `namespace.yaml` before installing the manag
 Add the pull Secrets in their target namespaces. Run the command with the quickstart chart inputs:
 
 ```bash
-kubectl apply -f namespace.yaml
-helm upgrade --install kamiwaza-platform-operator \
+set -euo pipefail
+umask 077
+test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
+secure_record=$(mktemp -d)
+printf 'Creation receipts: %s\n' "$secure_record"
+kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s create -f namespace.yaml -o jsonpath='{.metadata.uid}' >"$secure_record/namespace"
+printf '%s\n' "$EXPECTED_CONTEXT" >"$secure_record/context"
+helm --kube-context "$EXPECTED_CONTEXT" install kamiwaza-platform-operator \
   "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
   "${chart_version_args[@]}" \
   --namespace kamiwaza-examples-system \
   --values operator-values.yaml \
   --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
-  --rollback-on-failure \
+  --wait \
   --timeout=10m
-kubectl -n kamiwaza-examples-system rollout status deployment/kamiwaza-platform-operator --timeout=5m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system rollout status deployment/kamiwaza-platform-operator --timeout=5m
 ```
 
 The values set `rbac.transportManager.enabled: true`. The chart refuses `adminPolicy.transport` without it.
 
 ## Apply and observe
 
+Use the installation commands only for fresh creation. For an existing platform skip installation, creation, the check Job and cleanup. Use only the read-only observations under Verification with the approved `EXPECTED_CONTEXT`. Never claim a fresh check result for that path.
+
 ```bash
-set -euo pipefail
-rc=0
-kubectl diff --server-side --field-manager=platform-operator-user -k . || rc=$?
-if ((rc > 1)); then echo 'Preview failed' >&2; exit "$rc"; fi
+secure_target() {
+  test "$(<"${secure_record:?}/context")" = "${EXPECTED_CONTEXT:?}"
+  ns_uid=$(<"$secure_record/namespace")
+  test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace kw-production-secure -o jsonpath='{.metadata.uid}')" = "${ns_uid:?}"
+}
+secure_target
+kubectl --context "$EXPECTED_CONTEXT" --request-timeout=30s create --dry-run=server -f platform.yaml -o name
 ```
 
-Review exit 1 as changes and 0 as no changes. Stop on any other result. Apply only after approval.
+Review the platform manifest. Stop on conflicts. After approval:
 
 ```bash
-set -euo pipefail
-kubectl apply --server-side --field-manager=platform-operator-user -k .
-kubectl -n kw-production-secure wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=45m
+secure_target
+kubectl --context "$EXPECTED_CONTEXT" --request-timeout=30s create --field-manager=platform-operator-user \
+  -f platform.yaml -o jsonpath='{.metadata.uid}' >"$secure_record/platform"
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-production-secure wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=45m
 # Prepare only the reviewed namespaced check permissions on this dedicated installation.
-checks=$(kubectl create --dry-run=client -f policy-check.yaml -o json |
+checks=$(kubectl --context "${EXPECTED_CONTEXT:?}" create --dry-run=client -f policy-check.yaml -o json |
   jq -s '[.[] | if .kind == "List" then .items[] else . end]')
 jq '{apiVersion:"v1",kind:"List",items:map(select(.kind != "Job"))}' <<<"$checks" |
-  kubectl apply --server-side --field-manager=policy-check-admin -f -
-job=$(jq '.[] | select(.kind == "Job")' <<<"$checks" | kubectl create -f - -o json)
+  kubectl --context "${EXPECTED_CONTEXT:?}" create --field-manager=policy-check-admin -f -
+job=$(jq '.[] | select(.kind == "Job")' <<<"$checks" | kubectl --context "${EXPECTED_CONTEXT:?}" create -f - -o json)
 name=$(jq -er .metadata.name <<<"$job")
 uid=$(jq -er .metadata.uid <<<"$job")
-kubectl -n kw-production-secure wait --for=condition=complete "job/$name" --timeout=30m
-result=$(kubectl -n kw-production-secure logs "job/$name")
-test "$uid" = "$(kubectl -n kw-production-secure get job "$name" -o jsonpath='{.metadata.uid}')"
-kubectl -n kw-production-secure get kamiwazaplatform kamiwaza -o json |
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-production-secure wait --for=condition=complete "job/$name" --timeout=30m
+result=$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-production-secure logs "job/$name")
+test "$uid" = "$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-production-secure get job "$name" -o jsonpath='{.metadata.uid}')"
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-production-secure get kamiwazaplatform kamiwaza -o json |
   jq -e --argjson checked "$result" '.metadata.uid == $checked.platformUID and .metadata.generation == $checked.observedGeneration'
-kubectl -n kw-production-secure get kamiwazaplatform kamiwaza \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-production-secure get kamiwazaplatform kamiwaza \
   -o jsonpath='{range .status.components[*]}{.name}{"\t"}{.state}{"\t"}{.reason}{"\n"}{end}'
 ```
 
 ## Verification
+
+```bash
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-production-secure get kamiwazaplatform kamiwaza -o yaml
+```
 
 - `Ready=True` at the current generation. The check Job prints only the platform UID, condition reason and generation. It never reads Secrets.
 - Every component reports `Ready` or `DisabledByPlan`. `metadataCatalog` and `observability` report `DisabledByPlan`.
 - The transport signer runs in the operator namespace, and the trust bundle exists:
 
 ```bash
-kubectl -n kamiwaza-examples-system get deployment -l app.kubernetes.io/name=transport-signer
-kubectl -n kw-production-secure get configmap kamiwaza-trust-bundle --show-labels
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system get deployment -l app.kubernetes.io/name=transport-signer
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-production-secure get configmap kamiwaza-trust-bundle --show-labels
 ```
 
 ## Failure behavior
@@ -101,8 +117,13 @@ blocked. Do not patch status or remove finalizers to bypass the condition.
 
 ```bash
 # The generated check Job expires automatically. Keep approved RBAC until all checks finish.
-kubectl -n kw-production-secure delete kamiwazaplatform/kamiwaza
-kubectl -n kw-production-secure get pvc,secret
+set -euo pipefail
+secure_target
+platform_uid=$(<"$secure_record/platform")
+jq -n --arg uid "${platform_uid:?}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
+  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=30s delete --raw \
+    /apis/platform.kamiwaza.ai/v1alpha1/namespaces/kw-production-secure/kamiwazaplatforms/kamiwaza -f - >/dev/null
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-production-secure get pvc,secret
 ```
 
 `RetainData` preserves data and identity material. External Gateway, certificate, registry, and secret-management systems stay untouched.

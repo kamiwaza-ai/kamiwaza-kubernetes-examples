@@ -25,23 +25,36 @@ Run a two-component extension. The `api` component depends on the `worker` compo
 
 ## Steps
 
-1. Record the current operator release revision. You use it to revert.
+1. Use an exclusive manager change window. Set `EXPECTED_CONTEXT`, `MANAGER_NS_UID` and `MANAGER_REVISION` from the approved installation record. Set `BUNDLE_DIGEST` to the independently reviewed full `sha256:` digest. Use Mike Farah yq v4. Keep the original receipt directory until cleanup.
 
    ```bash
-   helm -n kamiwaza-examples-system history kamiwaza-platform-operator --max 1
+   set -euo pipefail
+   manager=(helm --kube-context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system)
+   manager_check() {
+     test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace kamiwaza-examples-system -o jsonpath='{.metadata.uid}')" = "${MANAGER_NS_UID:?}"
+     "${manager[@]}" history kamiwaza-platform-operator --max 1 -o json |
+       jq -e --arg rev "${1:?}" 'length==1 and (.[0].revision|tostring)==$rev and .[0].status=="deployed"' >/dev/null
+   }
+   manager_check "${MANAGER_REVISION:?}"
+   check_package() {
+     [[ ${BUNDLE_DIGEST:?} =~ ^sha256:[0-9a-f]{64}$ ]]
+     test "$(yq 'select(.kind=="Extension").spec.package.digest' extension.yaml)" = "$BUNDLE_DIGEST"
+     test "$(yq 'select(.kind=="ConfigMap").metadata.name' extension.yaml)" = "extension-bundle-${BUNDLE_DIGEST:7:12}"
+     test "sha256:$(yq -o=json 'select(.kind=="ConfigMap")' extension.yaml | jq -ej '.data["bundle.yaml"]' | sha256sum | cut -d' ' -f1)" = "$BUNDLE_DIGEST"
+   }
+   check_package
    ```
 
 2. Create the namespace and the bound Secret. The operator release writes a Role into the namespace, so the namespace must exist first.
 
    ```bash
    set -euo pipefail
-   set -euo pipefail
    umask 077
    check_dir=$(mktemp -d)
    printf 'Private receipts: %s\n' "$check_dir"
    test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
    ns_uid=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s create -f namespace.yaml -o jsonpath='{.metadata.uid}')
-   printf '%s\n' "$EXPECTED_CONTEXT" kw-persistent-extension "${ns_uid:?}" >"$check_dir/application.target"
+   printf '%s\n' "$EXPECTED_CONTEXT" kw-persistent-extension "${ns_uid:?}" "$BUNDLE_DIGEST" >"$check_dir/application.target"
    check_target() {
      test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace kw-persistent-extension -o jsonpath='{.metadata.uid}')" = "$ns_uid"
    }
@@ -55,7 +68,7 @@ Run a two-component extension. The `api` component depends on the `worker` compo
    )
    kubectl --context "$EXPECTED_CONTEXT" -n kw-persistent-extension annotate secret workflow-signing \
      extensions.kamiwaza.ai/bound-extension=persistent-workflow \
-     extensions.kamiwaza.ai/bound-package-digest=sha256:2e5795d05fb8a45aa3181ba08292e0244bf1694f77274386e54a42014dfaeb47
+     extensions.kamiwaza.ai/bound-package-digest="$BUNDLE_DIGEST"
    ```
 
 3. Merge the fragment into the operator release. This step changes the shared install.
@@ -74,9 +87,12 @@ Run a two-component extension. The `api` component depends on the `worker` compo
    The fragment also sets `adminPolicy.images.runAsUserByImage` for the python digest to UID `65532`. The python image runs as root. The operator renders `runAsNonRoot: true`, so without this entry the Pods fail with `CreateContainerConfigError: container has runAsNonRoot and image will run as root`. Helm merges maps, so this entry keeps the other entries of the map.
 
    ```bash
-   helm upgrade kamiwaza-platform-operator "${OPERATOR_CHART:?Set the installed chart path}" -n kamiwaza-examples-system \
+   check_target
+   check_package
+   manager_check "$MANAGER_REVISION"
+   helm --kube-context "$EXPECTED_CONTEXT" upgrade kamiwaza-platform-operator "${OPERATOR_CHART:?Set the installed chart path}" -n kamiwaza-examples-system \
      --reuse-values -f "${SITE_VALUES:?Set the reviewed site file}" --timeout=10m
-   helm -n kamiwaza-examples-system history kamiwaza-platform-operator --max 1
+   "${manager[@]}" history kamiwaza-platform-operator --max 1
    ```
 
 4. Create the application once in this dedicated namespace. Never adopt an existing installation. Keep the creation record, including partial results. Stop on conflicts or missing UIDs.
@@ -90,9 +106,13 @@ Run a two-component extension. The `api` component depends on the `worker` compo
 
    ```bash
    check_target
+   check_package
+   test "$(sed -n '4p' "$check_dir/application.target")" = "$BUNDLE_DIGEST"
+   rc=0
    kubectl --context "$EXPECTED_CONTEXT" --request-timeout=30s create --field-manager=extension-owner -f extension.yaml \
-     -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' >"$check_dir/created"
+     -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' >"$check_dir/created" || rc=$?
    tac "$check_dir/created" >"$check_dir/application"
+   if ((rc)); then exit "$rc"; fi
    kubectl --context "$EXPECTED_CONTEXT" -n kw-persistent-extension wait --for=condition=Ready extension/persistent-workflow --timeout=15m
    ```
 
@@ -140,7 +160,9 @@ Use a disposable cluster for these checks.
 
 ## Cleanup
 
-Check `helm history` against both recorded revisions. Roll back only with administrator approval while this run's revision is still the latest deployed revision with no later revision. Otherwise review the current policy and remove only unused test entries. Never overwrite a later change. Remove the test resources below before narrowing the watch scope. Check the original Extension and bundle identities first. An expired Job needs no removal. A changed identity stops cleanup. Never proceed after a failed receipt check.
+If application creation failed before the check stage, set `check_dir` to the original private directory. Export the approved `EXPECTED_CONTEXT` and run only `bash ../remove-check.sh kw-persistent-extension "$check_dir/application"` for the recorded successes. If the record is empty or the outcome is unknown, reconcile with the administrator before retrying. Do not infer ownership from live names.
+
+Check `helm --kube-context "$EXPECTED_CONTEXT" history` against both recorded revisions. Use `manager_check "$APPROVED_UPGRADE_REVISION"` again before rollback. Run `"${manager[@]}" rollback kamiwaza-platform-operator "$MANAGER_REVISION" --wait --timeout=10m` only with administrator approval while this run's revision is still the latest deployed revision with no later revision. Otherwise review the current policy and remove only unused test entries. Never overwrite a later change. Remove the test resources below before narrowing the watch scope. Check the original Extension and bundle identities first. An expired Job needs no removal. A changed identity stops cleanup. Never proceed after a failed receipt check.
 
 ```bash
 set -euo pipefail

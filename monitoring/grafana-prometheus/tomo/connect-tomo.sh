@@ -179,11 +179,27 @@ save_object() {
   )
 }
 
+check_peer() {
+  local file=$receipt_dir/$1 kind=$2 ns=$3 name=$4 current
+  if [[ -e $file ]]; then
+    [[ $kind == secret || $(<"$file") == "$kind $ns $name "* ]] || return 1
+    return 0
+  fi
+  if ! current=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$ns" get "$kind" "$name" --ignore-not-found -o name) || [[ -n $current ]]; then
+    echo "Cannot confirm absence of unrecorded $ns/$kind/$name; reconcile before withdrawal" >&2
+    return 1
+  fi
+}
+
 disconnect() {
   local ext="$1" key="$2" file kind ns name uid current path secret version
   local live i paths=() guards=()
   select_receipt "$key" "$ext"
-  [[ -s $receipt_dir/scrape-policy ]] || return 1
+  check_peer scrape-policy NetworkPolicy "$NAMESPACE" "$ext-allow-prometheus" || return 1
+  check_peer monitor PodMonitor "$MONITORING_NAMESPACE" "tomo-$key" || return 1
+  check_peer database-policy NetworkPolicy "$NAMESPACE" "$ext-allow-grafana-db" || return 1
+  check_peer database-service Service "$NAMESPACE" "$ext-reporting-db" || return 1
+  check_peer secret secret "$MONITORING_NAMESPACE" "tomo-datasource-$key" || return 1
   for file in "$receipt_dir"/{database-service,database-policy,monitor,scrape-policy}; do
     [[ -e $file ]] || continue
     [[ $(wc -l <"$file") == 1 ]] || return 1

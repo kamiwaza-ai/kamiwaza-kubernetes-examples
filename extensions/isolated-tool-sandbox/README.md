@@ -45,10 +45,24 @@ The controller requests deletion after 15 seconds. On restart and every 15 secon
 
 ## Steps
 
-1. Record the current operator release revision. You use it to revert.
+1. Use an exclusive manager change window. Set `EXPECTED_CONTEXT`, `MANAGER_NS_UID` and `MANAGER_REVISION` from the approved installation record. Set `BUNDLE_DIGEST` to the independently reviewed full `sha256:` digest. Use Mike Farah yq v4. Keep the original receipt directory until cleanup.
 
    ```bash
-   helm -n kamiwaza-examples-system history kamiwaza-platform-operator --max 1
+   set -euo pipefail
+   manager=(helm --kube-context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system)
+   manager_check() {
+     test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace kamiwaza-examples-system -o jsonpath='{.metadata.uid}')" = "${MANAGER_NS_UID:?}"
+     "${manager[@]}" history kamiwaza-platform-operator --max 1 -o json |
+       jq -e --arg rev "${1:?}" 'length==1 and (.[0].revision|tostring)==$rev and .[0].status=="deployed"' >/dev/null
+   }
+   manager_check "${MANAGER_REVISION:?}"
+   check_package() {
+     [[ ${BUNDLE_DIGEST:?} =~ ^sha256:[0-9a-f]{64}$ ]]
+     test "$(yq 'select(.kind=="Extension").spec.package.digest' extension.yaml)" = "$BUNDLE_DIGEST"
+     test "$(yq 'select(.kind=="ConfigMap").metadata.name' extension.yaml)" = "extension-bundle-${BUNDLE_DIGEST:7:12}"
+     test "sha256:$(yq -o=json 'select(.kind=="ConfigMap")' extension.yaml | jq -ej '.data["bundle.yaml"]' | sha256sum | cut -d' ' -f1)" = "$BUNDLE_DIGEST"
+   }
+   check_package
    ```
 
 2. Create the namespace. The chart writes the sandbox Role and ServiceAccount into it.
@@ -60,7 +74,7 @@ The controller requests deletion after 15 seconds. On restart and every 15 secon
    printf 'Private receipts: %s\n' "$check_dir"
    test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
    ns_uid=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s create -f namespace.yaml -o jsonpath='{.metadata.uid}')
-   printf '%s\n' "$EXPECTED_CONTEXT" kw-tool-sandbox "${ns_uid:?}" >"$check_dir/application.target"
+   printf '%s\n' "$EXPECTED_CONTEXT" kw-tool-sandbox "${ns_uid:?}" "$BUNDLE_DIGEST" >"$check_dir/application.target"
    check_target() {
      test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace kw-tool-sandbox -o jsonpath='{.metadata.uid}')" = "$ns_uid"
    }
@@ -81,9 +95,12 @@ The controller requests deletion after 15 seconds. On restart and every 15 secon
    Keep `kamiwaza-examples` and every other existing entry. Use the installed administrator policy as your starting point. Merge only the required changes into a private site file outside the checkout. Preserve issuance, trust and unrelated policy. The sample `PlatformIssued` mode is for a new policy only. Review the rendered difference and record the deployed revision after upgrading.
 
    ```bash
-   helm upgrade kamiwaza-platform-operator "${OPERATOR_CHART:?Set the installed chart path}" -n kamiwaza-examples-system \
+   check_target
+   check_package
+   manager_check "$MANAGER_REVISION"
+   helm --kube-context "$EXPECTED_CONTEXT" upgrade kamiwaza-platform-operator "${OPERATOR_CHART:?Set the installed chart path}" -n kamiwaza-examples-system \
      --reuse-values -f "${SITE_VALUES:?Set the reviewed site file}" --timeout=10m
-   helm -n kamiwaza-examples-system history kamiwaza-platform-operator --max 1
+   "${manager[@]}" history kamiwaza-platform-operator --max 1
    ```
 
 4. Create the application once in this dedicated namespace. Never adopt an existing installation. Keep the creation record, including partial results. Stop on conflicts or missing UIDs.
@@ -97,9 +114,13 @@ The controller requests deletion after 15 seconds. On restart and every 15 secon
 
    ```bash
    check_target
+   check_package
+   test "$(sed -n '4p' "$check_dir/application.target")" = "$BUNDLE_DIGEST"
+   rc=0
    kubectl --context "$EXPECTED_CONTEXT" --request-timeout=30s create --field-manager=extension-owner -f extension.yaml \
-     -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' >"$check_dir/created"
+     -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' >"$check_dir/created" || rc=$?
    tac "$check_dir/created" >"$check_dir/application"
+   if ((rc)); then exit "$rc"; fi
    kubectl --context "$EXPECTED_CONTEXT" -n kw-tool-sandbox wait --for=condition=Available sandboxpool/kamiwaza-sandbox --timeout=5m
    kubectl --context "$EXPECTED_CONTEXT" -n kw-tool-sandbox wait --for=condition=Ready extension/isolated-tool --timeout=10m
    ```
@@ -163,7 +184,9 @@ Use a disposable cluster. In a separate run, restart the controller after the wo
 
 ## Cleanup
 
-Check `helm history` against both recorded revisions. Roll back only with administrator approval while this run's revision is still the latest deployed revision with no later revision. Otherwise review the current policy and remove only unused test entries. Never overwrite a later change. Remove the test resources below before narrowing the watch scope. Check the original Extension and bundle identities first. An expired Job needs no removal. A changed identity stops cleanup. Never proceed after a failed receipt check.
+If application creation failed before the check stage, set `check_dir` to the original private directory. Export the approved `EXPECTED_CONTEXT` and run only `bash ../remove-check.sh kw-tool-sandbox "$check_dir/application"` for the recorded successes. If the record is empty or the outcome is unknown, reconcile with the administrator before retrying. Do not infer ownership from live names.
+
+Check `helm --kube-context "$EXPECTED_CONTEXT" history` against both recorded revisions. Use `manager_check "$APPROVED_UPGRADE_REVISION"` again before rollback. Run `"${manager[@]}" rollback kamiwaza-platform-operator "$MANAGER_REVISION" --wait --timeout=10m` only with administrator approval while this run's revision is still the latest deployed revision with no later revision. Otherwise review the current policy and remove only unused test entries. Never overwrite a later change. Remove the test resources below before narrowing the watch scope. Check the original Extension and bundle identities first. An expired Job needs no removal. A changed identity stops cleanup. Never proceed after a failed receipt check.
 
 ```bash
 set -euo pipefail

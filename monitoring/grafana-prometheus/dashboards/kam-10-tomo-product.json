@@ -3732,7 +3732,7 @@
         "spec": {
           "id": 28,
           "title": "Errors",
-          "description": "Member requests Tomo failed on the server in the period, from its metrics. A message Tomo refuses before it starts, for example when no chat model is available, leaves no row in its database and appears only here",
+          "description": "Member requests Tomo failed on the server in the period, from its metrics. Missing request telemetry is unavailable, not zero. A message Tomo refuses before it starts, for example when no chat model is available, leaves no row in its database and appears only here",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -3751,7 +3751,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "round(sum(increase(kaizen_member_request_total{namespace=\"$namespace\", extension=\"$extension\", outcome=\"server_error\"}[$__range]))) or vector(0)",
+                        "expr": "round(sum(increase(kaizen_member_request_total{namespace=\"$namespace\", extension=\"$extension\", outcome=\"server_error\"}[$__range]))) or (0 * sum(increase(kaizen_member_request_total{namespace=\"$namespace\", extension=\"$extension\"}[$__range])))",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -3790,7 +3790,7 @@
                     "mode": "thresholds"
                   },
                   "decimals": 0,
-                  "noValue": "None yet",
+                  "noValue": "Unavailable",
                   "thresholds": {
                     "mode": "absolute",
                     "steps": [
