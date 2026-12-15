@@ -1,5 +1,7 @@
 # Enterprise authentication variants
 
+> [Built-in API sign-in passed. Browser sign-in and enterprise integrations remain untested.](../../VERIFICATION.md#authentication)
+
 ## Purpose
 
 Run four independent authentication profiles: built-in Keycloak, brokered OIDC, SAML, and LDAP through Keycloak. CAC/PIV certificate login is out of the operator's initial scope (operator ADR-0073), so this scenario has no CAC variant. Administrator policy in the operator chart values owns trust and provider configuration. Each `KamiwazaPlatform` selects one approved profile by name in `spec.components.identityAndAccess.profileRef`, and nothing else.
@@ -105,7 +107,7 @@ Before you accept `Ready=True`, check that `observedGeneration` on the platform 
 
 ## Positive and negative checks
 
-`auth-checks.yaml` tests discovery and denial. Run it only on a Ready built-in
+`auth-checks.yaml` requires the selected HTTPS realm issuer, its exact Keycloak JWKS endpoint, an RS256 signing key (at least 2048 bits, exponent 65537), and HTTP 401 for malformed authorization. It does not verify a signed token or browser login. Run it only on a Ready built-in
 platform. For the other variants, verify `ProviderIntentUntranslatable`
 instead. Do not claim an upstream protocol test passed from this refusal.
 
@@ -133,8 +135,3 @@ kubectl -n "kw-auth-${VARIANT}" get pvc,secret -o custom-columns='KIND:kind,NAME
 ```
 
 `RetainData` preserves local identity and authorization state. External providers and trust stores remain administrator-owned. Remove the operator release only after every variant platform is deleted, so each finalizer completes.
-
-## Verification boundary
-
-See [scenario status](../../VERIFICATION.md#authentication) for the observed cases. Neither
-the chart render nor a discovery response proves signed-in access.

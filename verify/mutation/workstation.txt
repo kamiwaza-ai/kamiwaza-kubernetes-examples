@@ -1,11 +1,11 @@
 $ python3 -m unittest discover -s tests -p test_workstation_checks.py
 mutate workstation
-files monitoring/grafana-prometheus/tomo/connect-tomo.sh, troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh, extensions/remove-check.sh
-planted 5 edits from the list you wrote.
-killed    5. The check failed on a planted defect.
+files monitoring/grafana-prometheus/tomo/connect-tomo.sh, troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh, extensions/remove-check.sh, security/ldap/keycloak-federation/keycloak-declarative-common.sh
+planted 7 edits from the list you wrote.
+killed    7. The check failed on a planted defect.
 survived  0. The check passed with the defect in place.
 invalid   0. The edit left code that does not parse, so it was not run.
-score     5 of 5 caught of the defects that ran, 100%.
+score     7 of 7 caught of the defects that ran, 100%.
 
 What this cannot show. A survivor is a defect the check did not notice, or an edit that changes nothing a person could see (an equivalent defect). Only a reader can tell which.
 A count is about the defects planted and says nothing about the ones that were not.
@@ -13,8 +13,10 @@ Edits are single and come from a fixed list, so a defect that needs two is not m
 The automatic edits read JavaScript and TypeScript. --edits takes a list of edits for any other language.
 
 every defect
-  killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:387  edit: ignore failed discovery. exit 1
-  killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:180  edit: share PodMonitor between namespaces. exit 1
-  killed    troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh:174  edit: hide denied read. exit 1
+  killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:406  edit: ignore failed discovery. exit 1
+  killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:185  edit: share PodMonitor between namespaces. exit 1
+  killed    troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh:176  edit: hide denied read. exit 1
   killed    extensions/remove-check.sh:46  edit: delete replacement instead of original. exit 1
   killed    troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh:23  edit: allow ambiguous installations. exit 1
+  killed    security/ldap/keycloak-federation/keycloak-declarative-common.sh:307  edit: allow unexpected client roles. exit 1
+  killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:78  edit: ignore catalog installations. exit 1

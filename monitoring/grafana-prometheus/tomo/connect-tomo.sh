@@ -72,10 +72,15 @@ while [ $# -gt 0 ]; do
 done
 
 installed() {
-  # The Extension carries the product name as a label; its object name, which
-  # every pod label uses, is unique to the install.
-  kubectl -n "$NAMESPACE" get extensions.extensions.kamiwaza.io -l extensions.kamiwaza.io/name=kaizen \
-    -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}'
+  local resources kind
+  resources=$(kubectl --request-timeout=15s api-resources --api-group=extensions.kamiwaza.io -o name) || return 1
+  grep -Eq '^(kamiwaza)?extensions\.extensions\.kamiwaza\.io$' <<<"$resources" || return 1
+  for kind in extensions kamiwazaextensions; do
+    grep -Fxq "$kind.extensions.kamiwaza.io" <<<"$resources" || continue
+    kubectl --request-timeout=15s -n "$NAMESPACE" get "$kind.extensions.kamiwaza.io" -l extensions.kamiwaza.io/name=kaizen \
+      -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' |
+      awk -v kind="$kind" 'NF {print $1,kind}' || return 1
+  done
 }
 
 connection_key() {
@@ -83,21 +88,21 @@ connection_key() {
 }
 
 running_db_pod() {
-  kubectl -n "$NAMESPACE" get pods -l "kamiwaza.ai/extension=$1,kamiwaza.ai/component=postgres" \
+  kubectl --request-timeout=15s -n "$NAMESPACE" get pods -l "$install_label=$1,$component_label=postgres" \
     --field-selector=status.phase=Running \
     -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | sed -n 1p
 }
 
 psql_superuser() {
   # SQL arrives on stdin so a password never appears in a process argument.
-  kubectl -n "$NAMESPACE" exec -i "$1" -- sh -c \
+  timeout -k 5s 45s kubectl --request-timeout=15s -n "$NAMESPACE" exec -i "$1" -- sh -c \
     'exec psql -X -q -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 }
 
 disconnect() {
   local ext="$1" key="$2" selector secret
   selector="app.kubernetes.io/name=tomo-connection,$SOURCE_LABEL=$NAMESPACE,$INSTALL_LABEL=$ext"
-  secret=$(kubectl -n "$MONITORING_NAMESPACE" get secret -l "$selector" -o name)
+  secret=$(kubectl --request-timeout=15s -n "$MONITORING_NAMESPACE" get secret -l "$selector" -o name)
   if [[ -n $secret ]]; then
     [[ $secret == "secret/tomo-datasource-$key" ]] || {
       echo 'Unexpected datasource selection' >&2
@@ -105,8 +110,8 @@ disconnect() {
     }
     # Keep the deletion instruction until an administrator verifies Grafana.
     local version
-    version=$(kubectl -n "$MONITORING_NAMESPACE" get secret -l "$selector" -o jsonpath='{.items[0].metadata.resourceVersion}')
-    kubectl -n "$MONITORING_NAMESPACE" replace -f - >/dev/null <<YAML
+    version=$(kubectl --request-timeout=15s -n "$MONITORING_NAMESPACE" get secret -l "$selector" -o jsonpath='{.items[0].metadata.resourceVersion}')
+    kubectl --request-timeout=15s -n "$MONITORING_NAMESPACE" replace -f - >/dev/null <<YAML
 apiVersion: v1
 kind: Secret
 metadata:
@@ -125,8 +130,8 @@ stringData:
         orgId: 1
 YAML
   fi
-  kubectl -n "$MONITORING_NAMESPACE" delete podmonitors -l "$selector" --ignore-not-found
-  kubectl -n "$NAMESPACE" delete networkpolicies,services -l "$selector" --ignore-not-found
+  kubectl --request-timeout=15s -n "$MONITORING_NAMESPACE" delete podmonitors -l "$selector" --ignore-not-found
+  kubectl --request-timeout=15s -n "$NAMESPACE" delete networkpolicies,services -l "$selector" --ignore-not-found
   echo "$NAMESPACE/$ext: monitoring withdrawn. DBA must review reader access and schema retention."
 }
 
@@ -140,7 +145,7 @@ labels() {
 
 connect_scrape() {
   local ext="$1" key="$2"
-  kubectl apply -f - >/dev/null <<YAML
+  kubectl --request-timeout=15s apply -f - >/dev/null <<YAML
 # Admit the Prometheus pods, and nothing else, to Tomo's metrics ports. Port
 # 8000 also serves Tomo's member API, which still authenticates every request.
 apiVersion: networking.k8s.io/v1
@@ -153,9 +158,9 @@ $(labels "$ext")
 spec:
   podSelector:
     matchLabels:
-      kamiwaza.ai/extension: $ext
+      $install_label: $ext
     matchExpressions:
-      - key: kamiwaza.ai/component
+      - key: $component_label
         operator: In
         values: [api-backend, background-worker, document-worker]
   policyTypes: [Ingress]
@@ -186,22 +191,33 @@ spec:
     matchNames: [$NAMESPACE]
   selector:
     matchLabels:
-      kamiwaza.ai/extension: $ext
+      $install_label: $ext
     matchExpressions:
-      - key: kamiwaza.ai/component
+      - key: $component_label
         operator: In
         values: [api-backend, background-worker, document-worker]
   podMetricsEndpoints:
-    - port: http
+    - portNumber: 8000
       path: /metrics
       interval: 30s
       scrapeTimeout: 10s
       relabelings:
         - targetLabel: job
           replacement: tomo
-        - sourceLabels: [__meta_kubernetes_pod_label_kamiwaza_ai_component]
+        - sourceLabels: [__meta_kubernetes_pod_label_$component_meta]
           targetLabel: component
-        - sourceLabels: [__meta_kubernetes_pod_label_kamiwaza_ai_extension]
+        - sourceLabels: [__meta_kubernetes_pod_label_$install_meta]
+          targetLabel: extension
+    - portNumber: 9100
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 10s
+      relabelings:
+        - targetLabel: job
+          replacement: tomo
+        - sourceLabels: [__meta_kubernetes_pod_label_$component_meta]
+          targetLabel: component
+        - sourceLabels: [__meta_kubernetes_pod_label_$install_meta]
           targetLabel: extension
 YAML
 }
@@ -256,15 +272,18 @@ connect_database() {
 SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename IN
   ('llm_audit_event', 'conversation_input', 'capability_invocation_receipt', 'audit_event');
 SQL
-  ) || tables=unreachable
+  ) || {
+    echo "$ext: database schema lookup failed" >&2
+    return 1
+  }
   if [ "$tables" != 4 ]; then
     echo "$ext: scraped; tables not created yet, run again once its API is ready"
     return 1
   fi
-  database=$(kubectl -n "$NAMESPACE" exec "$db" -- printenv POSTGRES_DB) || return 1
+  database=$(timeout -k 5s 45s kubectl --request-timeout=15s -n "$NAMESPACE" exec "$db" -- printenv POSTGRES_DB) || return 1
   [[ $database =~ ^[A-Za-z0-9_-]+$ ]] || return 1
   provision_reader "$ext" "$key" "$db" "$database" || return 1
-  kubectl apply -f - >/dev/null <<YAML || return 1
+  kubectl --request-timeout=15s apply -f - >/dev/null <<YAML || return 1
 # Admit the Grafana pods, and nothing else, to this install's database.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -276,8 +295,8 @@ $(labels "$ext")
 spec:
   podSelector:
     matchLabels:
-      kamiwaza.ai/extension: $ext
-      kamiwaza.ai/component: postgres
+      $install_label: $ext
+      $component_label: postgres
   policyTypes: [Ingress]
   ingress:
     - from:
@@ -302,8 +321,8 @@ metadata:
 $(labels "$ext")
 spec:
   selector:
-    kamiwaza.ai/extension: $ext
-    kamiwaza.ai/component: postgres
+    $install_label: $ext
+    $component_label: postgres
   ports:
     - name: postgres
       port: 5432
@@ -316,11 +335,11 @@ YAML
 provision_reader() {
   local ext="$1" key="$2" db="$3" database="$4" receipt uid password version
   local secret="tomo-datasource-$key" file="tomo-datasource-$key.yaml"
-  receipt=$(kubectl -n "$MONITORING_NAMESPACE" get secret "$secret" --ignore-not-found -o json) || return 1
+  receipt=$(kubectl --request-timeout=15s -n "$MONITORING_NAMESPACE" get secret "$secret" --ignore-not-found -o json) || return 1
   if [[ -z $receipt ]]; then
     password=$(openssl rand -hex 32) || return 1
     receipt=$(
-      kubectl -n "$MONITORING_NAMESPACE" create -f - -o json <<YAML
+      kubectl --request-timeout=15s -n "$MONITORING_NAMESPACE" create -f - -o json <<YAML
 apiVersion: v1
 kind: Secret
 metadata:
@@ -364,7 +383,7 @@ YAML
     capture("\n      password: (?<pw>[0-9a-f]{64})\n?$").pw' <<<"$receipt") || return 1
   [[ $password =~ ^[a-f0-9]{64}$ ]] || return 1
   grant_reader "$db" "$password" "tomo:$key:$uid" || return 1
-  kubectl -n "$MONITORING_NAMESPACE" label secret "$secret" grafana_datasource=1 --overwrite --resource-version="$version" >/dev/null || return 1
+  kubectl --request-timeout=15s -n "$MONITORING_NAMESPACE" label secret "$secret" grafana_datasource=1 --overwrite --resource-version="$version" >/dev/null || return 1
 }
 
 for namespace in "$NAMESPACE" "$MONITORING_NAMESPACE"; do
@@ -389,11 +408,15 @@ names=$(installed) || {
   exit 1
 }
 if [[ -n $ONLY ]]; then
-  grep -Fxq -- "$ONLY" <<<"$names" || {
+  names=$(awk -v name="$ONLY" '$1 == name' <<<"$names")
+  [[ -n $names ]] || {
     echo 'Tomo installation not found' >&2
     exit 1
   }
-  names=$ONLY
+fi
+if [[ -n $(cut -d' ' -f1 <<<"$names" | sort | uniq -d) ]]; then
+  echo 'Ambiguous Tomo installation across Extension kinds' >&2
+  exit 1
 fi
 if [[ -z $names ]]; then
   echo "No Tomo install in namespace $NAMESPACE. Existing connections unchanged."
@@ -401,7 +424,18 @@ if [[ -z $names ]]; then
 fi
 mapfile -t installs <<<"$names"
 pending=0
-for ext in "${installs[@]}"; do
+for install in "${installs[@]}"; do
+  read -r ext kind <<<"$install"
+  [[ ${#ext} -le 63 && $ext =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || exit 2
+  if [[ $kind == kamiwazaextensions ]]; then
+    install_label=extensions.kamiwaza.io/deployment-id
+    component_label=extensions.kamiwaza.io/service
+  else
+    install_label=kamiwaza.io/extension
+    component_label=kamiwaza.io/component
+  fi
+  install_meta=${install_label//[.\/-]/_}
+  component_meta=${component_label//[.\/-]/_}
   # Scrape first: it needs nothing from the database, so a starting or failed
   # install still reports what its running processes can.
   key=$(connection_key "$ext")
@@ -411,7 +445,10 @@ for ext in "${installs[@]}"; do
     continue
   }
   if [[ $DATABASE == true ]]; then
-    connect_database "$ext" "$key" || pending=$((pending + 1))
+    connect_database "$ext" "$key" || {
+      echo "$ext: database connection stage failed; inspect the setup before retrying" >&2
+      pending=$((pending + 1))
+    }
   fi
 done
 [ "$pending" -eq 0 ] || exit 3

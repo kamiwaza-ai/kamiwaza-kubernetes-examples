@@ -1,5 +1,7 @@
 # Certificate ownership and rotation
 
+> [Eight lab Certificates reached Ready. Renewal and consumer transition remain untested.](../../VERIFICATION.md#certificate-lifecycle)
+
 ## Purpose
 
 Validate the three transport authorities without moving ownership between them: platform-issued, external-controller-issued, and administrator-supplied. Exercise renewal and key replacement through annotation requests on the `KamiwazaPlatform`.
@@ -169,9 +171,3 @@ kubectl -n "${NS}" get pvc
 
 - The operator computes the rotation projection (phase, consumer counts, blocking consumers) but does not publish it in `KamiwazaPlatform` status. Read the `trust` component reason and message, and the ledger ConfigMap.
 - The operator builds the `AdministratorSupplied` Secret contract but does not publish it in status. The `trust` component message names a missing Secret.
-
-## Verification boundary
-
-Offline tests and a prior cert-manager lab do not prove every issuance mode.
-See [scenario status](../../VERIFICATION.md#certificate-lifecycle). Qualify the handshake, renewal,
-and consumer transition separately for each mode.

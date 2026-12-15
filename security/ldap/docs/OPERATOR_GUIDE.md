@@ -80,10 +80,13 @@ The Job sets reader and demo-user passwords, not the directory manager or config
 
 ```bash
 kubectl -n ldap wait --for=condition=complete job/ldap-bootstrap-import --timeout=300s
+kubectl -n ldap get job ldap-bootstrap-import -o json |
+  jq -e --arg uid "${BOOTSTRAP_UID:?Set the Job UID from the creation receipt}" '
+    .metadata.uid == $uid and any(.status.conditions[]; .type == "Complete" and .status == "True")' || exit 1
 kubectl -n ldap logs job/ldap-bootstrap-import
 ```
 
-To repeat bootstrap, verify the [lab identities](../README.md#cleanup) first. Delete only your completed Job if it still exists, then run `kubectl create -f jobs/ldap-bootstrap-job.yaml` from `security/ldap`. Record the new Job UID.
+The Job receipt is separate local evidence, not proof of a remote directory. To repeat bootstrap, verify the [lab identities](../README.md#cleanup) first. Delete only your completed Job if it still exists, then run `kubectl create -f jobs/ldap-bootstrap-job.yaml` from `security/ldap`. Record the new Job UID.
 
 Optional richer content lives in `ldap-samples/bootstrap.ldif` (`title`, `manager`, …). Apply it before the Job, or on a fresh directory, because `ldapadd -c` skips DNs that already exist. Set any password it needs afterwards with `ldappasswd`, which prompts.
 
@@ -101,7 +104,7 @@ The operator does not route the Keycloak admin API (`/admin`) through the Gatewa
 kubectl -n kamiwaza port-forward svc/keycloak 8443:443
 ```
 
-Have the administrator provision empty top-level `user` and `admin` fixture groups without subgroups or realm roles in a disposable realm. Use curl 7.84 or later. During an exclusive change window, create a new provider and save its removal receipt outside the checkout. Keep this directory until you complete the [teardown procedure](../keycloak-federation/).
+Have the administrator provision empty top-level `user` and `admin` fixture groups without subgroups, client roles or realm roles in a disposable realm. Use curl 7.84 or later. During an exclusive change window, create a new provider and save its removal receipt outside the checkout. Keep this directory until you complete the [teardown procedure](../keycloak-federation/).
 
 ```bash
 export FEDERATION_STATE="$(mktemp -d)/federation"

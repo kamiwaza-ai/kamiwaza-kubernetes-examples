@@ -300,9 +300,13 @@ check_fixture_groups() {
       return 1
     }
     path="$(kc_admin_api)/realms/$(realm_name)/groups/$gid"
-    for endpoint in 'members?max=1' 'children?max=1' role-mappings/realm; do
-      if ! kc_curl -fsS "$path/$endpoint" -H @<(printf 'Authorization: Bearer %s\n' "$token") | jq -e '. == []' >/dev/null; then
-        echo "Require empty group without children or realm roles: $name" >&2
+    for endpoint in 'members?max=1' 'children?max=1' role-mappings; do
+      if ! kc_curl -fsS "$path/$endpoint" -H @<(printf 'Authorization: Bearer %s\n' "$token") | jq -e --arg check "$endpoint" '
+        if $check == "role-mappings" then
+          type == "object" and (.realmMappings == null or .realmMappings == []) and
+          (.clientMappings == null or .clientMappings == {})
+        else . == [] end' >/dev/null; then
+        echo "Require empty group without children, client roles or realm roles: $name" >&2
         return 1
       fi
     done

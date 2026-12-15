@@ -139,21 +139,6 @@ else
   fail=1
 fi
 
-echo ""
-if command -v kubectl >/dev/null 2>&1; then
-  if kubectl get job -n ldap ldap-bootstrap-import >/dev/null 2>&1; then
-    echo "== Kubernetes Job ldap-bootstrap-import"
-    succeeded="$(kubectl get job -n ldap ldap-bootstrap-import -o jsonpath='{.status.succeeded}' 2>/dev/null || true)"
-    if [[ ${succeeded:-0} == "1" ]]; then
-      # The Job proves the federation bind account is read-only before it
-      # succeeds, so a completed Job is that proof.
-      echo "OK: job succeeded (completionTime=$(kubectl get job -n ldap ldap-bootstrap-import -o jsonpath='{.status.completionTime}'))"
-    else
-      echo "WARN: job .status.succeeded=${succeeded:-unset} (expected 1 when the last run finished cleanly)" >&2
-    fi
-  fi
-fi
-
 if [[ $fail -ne 0 ]]; then
   echo "" >&2
   echo "Validation finished with failures." >&2

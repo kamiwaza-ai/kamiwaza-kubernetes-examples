@@ -112,14 +112,25 @@ spec:
               pod = get()
               labels = pod["metadata"]["labels"]
               spec = pod["spec"]
-              container = spec["containers"][0]
               assert labels.get("kamiwaza.io/sandbox") == "true"
               assert labels.get("kamiwaza.io/parent-extension") == "isolated-tool"
               assert spec["serviceAccountName"] == "sandbox-runner"
               assert spec.get("automountServiceAccountToken") is False
               assert 0 < spec.get("activeDeadlineSeconds", 0) <= 120
               assert not any(spec.get(key, False) for key in ("hostNetwork", "hostPID", "hostIPC"))
-              assert container.get("securityContext", {}).get("privileged", False) is False
+              containers = spec["containers"] + spec.get("initContainers", []) + spec.get("ephemeralContainers", [])
+              assert containers
+              for container in containers:
+                  security = {**spec.get("securityContext", {}), **container.get("securityContext", {})}
+                  assert security.get("runAsNonRoot") is True and security.get("runAsUser", 0) > 0
+                  assert security.get("seccompProfile", {}).get("type") == "RuntimeDefault"
+                  assert security.get("privileged", False) is False
+                  assert security.get("allowPrivilegeEscalation") is False
+                  assert security.get("readOnlyRootFilesystem") is True
+                  caps = security.get("capabilities", {})
+                  assert "ALL" in caps.get("drop", []) and not caps.get("add")
+              for volume in spec.get("volumes", []):
+                  assert not any("serviceAccountToken" in source for source in volume.get("projected", {}).get("sources", []))
               for _ in range(60):
                   try:
                       get()

@@ -83,7 +83,7 @@ curl --fail --silent --show-error --max-time 60 \
   http://127.0.0.1:18080/v1/chat/completions \
   -H 'Content-Type: application/json' \
   -d '{"model":"smollm2-135m-instruct","messages":[{"role":"user","content":"Reply with ready"}],"max_tokens":32}' |
-  jq -er '.choices[0].message.content | select(type == "string" and length > 0)'
+  jq -er '.choices[0].message.content | select(type == "string" and test("\\S"))'
 ```
 
 This checks the model Service directly. It does not test Core routing or

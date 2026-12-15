@@ -57,19 +57,21 @@ indent() { sed 's/^/    /'; }
 # ---------------------------------------------------------------
 section "Operator"
 # ---------------------------------------------------------------
-if kubectl --request-timeout=15s -n "$OPERATOR_NAMESPACE" get deployment kamiwaza-platform-operator >/dev/null 2>&1; then
-  READY=$(kubectl --request-timeout=15s -n "$OPERATOR_NAMESPACE" get deployment kamiwaza-platform-operator \
-    -o jsonpath='{.status.readyReplicas}/{.spec.replicas}')
+if READY=$(kubectl --request-timeout=15s -n "$OPERATOR_NAMESPACE" get deployment kamiwaza-platform-operator \
+  -o jsonpath='{.status.readyReplicas}/{.spec.replicas}'); then
   if [[ ${READY%/*} =~ ^[1-9][0-9]*$ && ${READY%/*} == "${READY#*/}" ]]; then
     pass "kamiwaza-platform-operator ready $READY"
   else
     fail "kamiwaza-platform-operator ready $READY"
   fi
-  ERRS=$(kubectl --request-timeout=15s -n "$OPERATOR_NAMESPACE" logs deployment/kamiwaza-platform-operator -c manager --tail=200 2>/dev/null |
-    grep -c '"level":"error"' || true)
-  [ "$ERRS" -eq 0 ] || warn "$ERRS error line(s) in the last 200 manager log lines"
+  if ERRS=$(kubectl --request-timeout=15s -n "$OPERATOR_NAMESPACE" logs deployment/kamiwaza-platform-operator -c manager --tail=200 2>/dev/null |
+    awk '/"level":"error"/ {n++} END {print n+0}'); then
+    [ "$ERRS" -eq 0 ] || warn "$ERRS error line(s) in the last 200 manager log lines"
+  else
+    fail "cannot read manager logs in $OPERATOR_NAMESPACE"
+  fi
 else
-  fail "deployment kamiwaza-platform-operator not found in $OPERATOR_NAMESPACE"
+  fail "cannot read deployment kamiwaza-platform-operator in $OPERATOR_NAMESPACE"
 fi
 
 # ---------------------------------------------------------------
@@ -202,7 +204,7 @@ fi
 section "Warning Events (last 20)"
 # ---------------------------------------------------------------
 kubectl --request-timeout=15s -n "$NAMESPACE" get events --field-selector type=Warning --sort-by=.lastTimestamp 2>/dev/null |
-  tail -20 | indent
+  tail -20 | indent || fail "cannot read Warning Events in $NAMESPACE"
 
 # ---------------------------------------------------------------
 section "Summary"

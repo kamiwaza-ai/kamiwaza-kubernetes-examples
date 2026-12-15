@@ -2,17 +2,17 @@
 # command: python3 -m unittest discover -s tests -p test_example_jobs.py
 # defect: operator/production-secure/policy-check.yaml:92 edit: wrong image field
 # exit: 1
-# digest: c3102ab02ea7c27e
+# digest: 7002df1a6cc8ab32
 FAIL  job-contracts. a planted defect made the check fail at operator/production-secure/policy-check.yaml:92: edit: wrong image field (exit 1)
-...E
+....E.
 ======================================================================
 ERROR: test_secure_platform_and_unpinned_image (test_example_jobs.JobTest.test_secure_platform_and_unpinned_image)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "<project>/tests/test_example_jobs.py", line 43, in test_secure_platform_and_unpinned_image
+  File "<project>/tests/test_example_jobs.py", line 85, in test_secure_platform_and_unpinned_image
     output, _ = run_check(job, [response(platform)])
                 ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "<project>/tests/test_example_jobs.py", line 33, in run_check
+  File "<project>/tests/test_example_jobs.py", line 34, in run_check
     exec(script, {})
     ~~~~^^^^^^^^^^^^
   File "<string>", line 30, in <module>
@@ -20,6 +20,6 @@ Traceback (most recent call last):
 KeyError: 'reference'
 
 ----------------------------------------------------------------------
-Ran 4 tests in 0.088s
+Ran 6 tests in 0.137s
 
 FAILED (errors=1)

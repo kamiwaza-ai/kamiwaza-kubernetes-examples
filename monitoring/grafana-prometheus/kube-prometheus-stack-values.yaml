@@ -19,6 +19,18 @@ defaultRules:
     kubeSchedulerAlerting: false
     kubeSchedulerRecording: false
 
+additionalPrometheusRulesMap:
+  tomo-pods:
+    groups:
+      - name: tomo-pods
+        rules:
+          - record: kamiwaza_extension_pod_labels
+            expr: >-
+              label_replace(label_replace(kube_pod_labels{label_kamiwaza_io_extension!=""},
+              "extension", "$1", "label_kamiwaza_io_extension", "(.+)"), "component", "$1", "label_kamiwaza_io_component", "(.+)")
+              or label_replace(label_replace(kube_pod_labels{label_extensions_kamiwaza_io_deployment_id!=""},
+              "extension", "$1", "label_extensions_kamiwaza_io_deployment_id", "(.+)"), "component", "$1", "label_extensions_kamiwaza_io_service", "(.+)")
+
 prometheus:
   prometheusSpec:
     retention: 14d
@@ -81,7 +93,7 @@ kube-state-metrics:
   # the served model, and the extension and extension component each pod
   # belongs to. The operator sets all four on the pods it renders.
   metricLabelsAllowlist:
-    - pods=[app.kubernetes.io/name,serving.kamiwaza.ai/deployment-name,kamiwaza.ai/extension,kamiwaza.ai/component]
+    - pods=[app.kubernetes.io/name,serving.kamiwaza.ai/deployment-name,kamiwaza.io/extension,kamiwaza.io/component,extensions.kamiwaza.io/deployment-id,extensions.kamiwaza.io/service]
   rbac:
     extraRules:
       - apiGroups: [platform.kamiwaza.ai]
@@ -91,7 +103,7 @@ kube-state-metrics:
         resources: [modeldeployments]
         verbs: [list, watch]
       - apiGroups: [extensions.kamiwaza.io]
-        resources: [extensions, sandboxpools]
+        resources: [extensions, kamiwazaextensions, sandboxpools]
         verbs: [list, watch]
   customResourceState:
     enabled: true
@@ -209,6 +221,35 @@ kube-state-metrics:
                       extension_type: [spec, type]
                       product: [metadata, labels, extensions.kamiwaza.io/name]
                       version: [metadata, labels, extensions.kamiwaza.io/version]
+          - groupVersionKind:
+              group: extensions.kamiwaza.io
+              version: v1alpha1
+              kind: KamiwazaExtension
+            metricNamePrefix: kamiwaza_extension
+            labelsFromPath:
+              namespace: [metadata, namespace]
+              name: [metadata, name]
+            metrics:
+              - name: condition
+                help: Extension condition status (1 = True) by type and reason.
+                each:
+                  type: Gauge
+                  gauge:
+                    path: [status, conditions]
+                    labelsFromPath:
+                      type: [type]
+                      reason: [reason]
+                    valueFrom: [status]
+              - name: info
+                help: Requested extension state and type, and the product and version it installs.
+                each:
+                  type: Info
+                  info:
+                    labelsFromPath:
+                      state: [status, phase]
+                      extension_type: [spec, type]
+                      product: [spec, extensionRef, name]
+                      version: [spec, extensionRef, version]
           - groupVersionKind:
               group: extensions.kamiwaza.io
               version: v1alpha1

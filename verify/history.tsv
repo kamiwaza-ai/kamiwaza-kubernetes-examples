@@ -86,3 +86,13 @@ ts	id	event	commit	hash	note	result
 2026-12-15T18:05:45Z	inventory	run	94ee70d	2d67406c3a4f35df	exit 0, 0.1 s	holds
 2026-12-15T18:05:45Z	inventory	sync	94ee70d	2d67406c3a4f35df	Reject indented link handoffs; preview complete installed release changes	holds
 2026-12-15T18:05:47Z	inventory	mutate	94ee70d	2d67406c3a4f35df	killed 16, survived 0, invalid 0. 16 planted. Report in verify/mutation/inventory.txt	killed 16 of 16
+2026-12-15T18:20:52Z	job-contracts	amend	cb1500b	0d34d8bdaa09952a	was {"property":"Require secure policy agreement, fresh workflow results, new telemetry and a successful continuity sample for every marker.","covers":"tests/test_example_jobs.py,operator/production-secure/policy-check.yaml,extensions/persistent-multiservice/workflow-check.yaml,monitoring/platform-observability/telemetry-check.yaml,scheduling/multi-zone/service-continuity-check.yaml","command":"python3 -m unittest discover -s tests -p test_example_jobs.py","level":"sampled"} evidence: Worker isolation and selected built-in realm checked alongside prior Job contracts	unchecked
+2026-12-15T18:20:52Z	job-contracts	run	cb1500b	0d34d8bdaa09952a	exit 0, 0.2 s	holds
+2026-12-15T18:20:53Z	job-contracts	sync	cb1500b	0d34d8bdaa09952a	Require effective isolation on each worker container and exact discovery, key and denial evidence	holds
+2026-12-15T18:20:55Z	job-contracts	mutate	cb1500b	0d34d8bdaa09952a	killed 7, survived 0, invalid 0. 7 planted. Report in verify/mutation/job-contracts.txt	killed 7 of 7
+2026-12-15T18:20:55Z	workstation	run	cb1500b	fd0f5ac60ff9b680	exit 0, 0.5 s	holds
+2026-12-15T18:20:55Z	workstation	sync	cb1500b	fd0f5ac60ff9b680	Reject catalog ambiguity, bound remote reads, and require unchanged release identity and empty client mappings	holds
+2026-12-15T18:21:00Z	workstation	mutate	cb1500b	fd0f5ac60ff9b680	killed 7, survived 0, invalid 0. 7 planted. Report in verify/mutation/workstation.txt	killed 7 of 7
+2026-12-15T18:21:00Z	inventory	run	cb1500b	ebd6b011861b9457	exit 0, 0.1 s	holds
+2026-12-15T18:21:00Z	inventory	sync	cb1500b	ebd6b011861b9457	Require an opening evidence handoff before procedure text	holds
+2026-12-15T18:21:02Z	inventory	mutate	cb1500b	ebd6b011861b9457	killed 19, survived 0, invalid 0. 19 planted. Report in verify/mutation/inventory.txt	killed 19 of 19

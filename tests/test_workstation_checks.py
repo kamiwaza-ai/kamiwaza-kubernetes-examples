@@ -1,5 +1,6 @@
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -23,10 +24,37 @@ def run(script, commands, *args, **env):
 
 
 class WorkstationChecks(unittest.TestCase):
+    def test_deletion_requires_original_uid_and_revision(self):
+        guide = (ROOT / 'operator/deletion/README.md').read_text()
+        baseline, uninstall = re.findall(r'```bash\n(.*?)```', guide, re.S)[:2]
+        guard = baseline.split('kubectl -n "${NS}" get pvc,secret')[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / 'delete.sh'
+            script.write_text(guard + uninstall)
+            for uid, revision in [('original', '2'), ('replacement', '2'), ('original', '3')]:
+                result = run(script, """
+helm() {
+  case "$*" in
+    *status*) echo '{"version":'"$REV"',"info":{"status":"deployed"}}';;
+    *uninstall*) echo uninstalled;;
+  esac
+}
+kubectl() {
+  case "$*" in
+    *'get kamiwazaplatform kamiwaza -o json')
+      echo '{"metadata":{"uid":"'"$UID_NOW"'"},"spec":{"clusterID":"id","deletionPolicy":"RetainData"}}';;
+  esac
+}
+""", TMPDIR=tmp, OLD_UID='original', EXPECTED_CLUSTER_ID='id', EXPECTED_REVISION='2', UID_NOW=uid, REV=revision)
+                approved = uid == 'original' and revision == '2'
+                self.assertEqual(result.returncode == 0, approved, result.stderr)
+                self.assertEqual('uninstalled' in result.stdout, approved)
+
     def test_discovery_failure_never_prunes(self):
         result = run(TOMO, '''
 kubectl() {
   case "$*" in
+    *'api-resources'*) echo extensions.extensions.kamiwaza.io;;
     *'get extensions.'*) return 1;;
     *' get '*) echo installed;;
     *) echo "unexpected mutation: $*" >&2; return 1;;
@@ -37,25 +65,60 @@ kubectl() {
 
     def test_same_extension_in_two_namespaces(self):
         names = set()
-        for namespace in ('one', 'two'):
+        for namespace, kind, label in [('one', 'extensions', 'kamiwaza.io/extension'),
+                                       ('two', 'kamiwazaextensions', 'extensions.kamiwaza.io/deployment-id')]:
             with tempfile.TemporaryDirectory() as tmp:
                 capture = Path(tmp) / 'scrape.yaml'
                 result = run(TOMO, '''
 kubectl() {
   case "$*" in
-    *'get extensions.'*) echo shared;;
+    *'api-resources'*) echo "$KIND.extensions.kamiwaza.io";;
+    *"get $KIND."*) echo shared;;
     *'get pods'*) echo 'unexpected database discovery' >&2; return 1;;
-    'apply -f -') cat > "$CAPTURE";;
+    *'apply -f -') cat > "$CAPTURE";;
     *) return 1;;
   esac
-}''', '--namespace', namespace, CAPTURE=str(capture))
+}''', '--namespace', namespace, CAPTURE=str(capture), KIND=kind)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertNotIn('unexpected database discovery', result.stderr)
                 policy, monitor = yaml.safe_load_all(capture.read_text())
                 self.assertEqual(policy['metadata']['namespace'], namespace)
                 self.assertEqual(monitor['spec']['namespaceSelector']['matchNames'], [namespace])
+                self.assertEqual(monitor['spec']['selector']['matchLabels'], {label: 'shared'})
+                relabel = monitor['spec']['podMetricsEndpoints'][0]['relabelings'][-1]
+                self.assertEqual(relabel['sourceLabels'], ['__meta_kubernetes_pod_label_' + re.sub(r'\W', '_', label)])
                 names.add(monitor['metadata']['name'])
         self.assertEqual(len(names), 2)
+
+    def test_ambiguous_catalog_install_stops_before_writes(self):
+        result = run(TOMO, """
+kubectl() {
+  case "$*" in
+    *api-resources*) echo extensions.extensions.kamiwaza.io; echo kamiwazaextensions.extensions.kamiwaza.io;;
+    *' get '*) echo same;;
+    *) echo unexpected >&2; return 1;;
+  esac
+}""", '--extension', 'same')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Ambiguous Tomo', result.stderr)
+        self.assertNotIn('unexpected', result.stderr)
+
+    def test_database_exec_deadline_keeps_scrape(self):
+        result = run(TOMO, """
+kubectl() {
+  case "$*" in
+    *api-resources*) echo extensions.extensions.kamiwaza.io;;
+    *'get extensions.'*) echo lab;;
+    *'get pods'*) echo db;;
+    *'apply -f -') cat >/dev/null; echo scraped >&2;;
+    *) return 1;;
+  esac
+}
+timeout() { return 124; }
+""", '--database', '--extension', 'lab')
+        self.assertEqual(result.returncode, 3, result.stderr)
+        self.assertIn('scraped', result.stderr)
+        self.assertIn('lab: database schema lookup failed', result.stderr)
 
     def test_cleanup_respects_replacement_and_expiry(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -95,6 +158,19 @@ kubectl() {
         for check in ('kamiwaza-platform-operator ready 0/2', 'cannot list Pods', 'cannot list ModelDeployments'):
             self.assertIn('[FAIL] ' + check, result.stdout)
         self.assertNotIn('[OK] no ModelDeployments', result.stdout)
+
+    def test_read_failures_reach_the_summary(self):
+        result = run(DIAG, """
+timeout() { return 0; }
+kubectl() {
+  case "$*" in
+    *'get deployment'*) echo 2/2;;
+    *' logs '*|*'get events'*) return 1;;
+  esac
+}""", KAMIWAZA_PLATFORM='lab')
+        self.assertNotEqual(result.returncode, 0)
+        for message in ('cannot read manager logs', 'cannot read Warning Events', '=== Summary'):
+            self.assertIn(message, result.stdout)
 
     def test_database_probe_deadline_names_the_pod(self):
         result = run(DIAG, """
@@ -155,7 +231,7 @@ trap 'DECL_ROOT=$TEST_ROOT; load_manifest; echo "$sync_enabled $removal_enabled"
                     self.assertNotEqual(result.returncode, 0)
 
     def test_fixture_groups_must_be_empty(self):
-        for endpoint in ('members', 'children', 'role-mappings/realm'):
+        for endpoint in ('members', 'children', 'realmMappings', 'clientMappings'):
             result = run(LDAP / 'keycloak-declarative-common.sh', """
 check() {
   load_manifest
@@ -163,6 +239,13 @@ check() {
   kc_curl() {
     case "$*" in
       *"/groups/user/$ENDPOINT"*) echo '[{}]';;
+      */groups/user/role-mappings*)
+        case $ENDPOINT in
+          clientMappings) echo '{"clientMappings":{"app":{"mappings":[{}]}}}';;
+          realmMappings) echo '{"realmMappings":[{}]}';;
+          *) echo '{}';;
+        esac;;
+      */role-mappings*) echo '{}';;
       *) echo '[]';;
     esac
   }

@@ -25,7 +25,7 @@ A reinstall with the same `spec.clusterID` binds retained data to the new platfo
 ## Prerequisites
 
 - The [quickstart](../quickstart/) platform release `kamiwaza` is installed in namespace `kamiwaza-examples`, reports `Ready=True`, and its values declare `spec.clusterID`.
-- Keep the complete installed platform values, including all overlays, in a private `platform-values.local.yaml` outside the checkout. Record the exact installed chart and revision.
+- Keep the complete installed platform values, including all overlays, in a private `platform-values.local.yaml` outside the checkout. Keep an exclusive change window through deletion. Set `OLD_UID`, `EXPECTED_REVISION` and `EXPECTED_CLUSTER_ID` from the approved installation record, never from a fresh lookup.
 - Permission to `exec` into the database pods, to read the PostgreSQL system identifier.
 
 ## 1. Confirm the policy and capture the baseline
@@ -36,11 +36,15 @@ umask 077
 baseline=$(mktemp -d)
 printf 'Private retention baseline: %s\n' "$baseline"
 NS=kamiwaza-examples
-helm -n "$NS" history kamiwaza --max 1
-kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
-  -o custom-columns=UID:.metadata.uid,CLUSTER:.spec.clusterID,POLICY:.spec.deletionPolicy,VERSION:.status.currentVersion
-OLD_UID="$(kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')"
-test -n "${OLD_UID}"
+check_install() {
+  helm -n "$NS" status kamiwaza -o json |
+    jq -e --arg revision "${EXPECTED_REVISION:?}" '
+      .info.status == "deployed" and (.version | tostring) == $revision' >/dev/null
+  kubectl -n "$NS" get kamiwazaplatform kamiwaza -o json |
+    jq -e --arg uid "${OLD_UID:?}" --arg cluster "${EXPECTED_CLUSTER_ID:?}" '
+      .metadata.uid == $uid and .spec.clusterID == $cluster and .spec.deletionPolicy == "RetainData"' >/dev/null
+}
+check_install
 kubectl -n "${NS}" get pvc,secret -l "platform.kamiwaza.ai/uid=${OLD_UID}" \
   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid,VERSION:.metadata.resourceVersion \
   > "$baseline"/deletion-retained-before.txt
@@ -62,9 +66,7 @@ Require `POLICY` to be `RetainData`. The PostgreSQL system identifier is created
 Do not uninstall the operator release first. The manager must run the platform finalizer.
 
 ```bash
-kubectl -n "$NS" get kamiwazaplatform kamiwaza -o json |
-  jq -e --arg uid "${OLD_UID:?}" --arg cluster "${EXPECTED_CLUSTER_ID:?Set the recorded cluster ID}" '
-    .metadata.uid == $uid and .spec.clusterID == $cluster and .spec.deletionPolicy == "RetainData"'
+check_install
 helm -n "${NS}" uninstall kamiwaza
 kubectl -n "${NS}" get kamiwazaplatform kamiwaza --ignore-not-found \
   -o jsonpath='{range .status.retainedResources[*]}{.identity.kind}{"\t"}{.identity.name}{"\t"}{.reason}{"\n"}{end}'

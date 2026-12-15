@@ -46,41 +46,22 @@ kubectl -n kamiwaza-examples get deployment extension-operator kuberay-operator 
 The exact source revision, the legacy extension-controller handoff, and the
 KubeRay tombstone state must match the published edge.
 
-## 2. Upgrade the operator release
+## 2. Preview the migration and upgrade the operator
 
-The operator release carries the CRDs. Upgrade it first with the complete
-reviewed policy, matching image, and target chart. Confirm that the release
-supports both the installed source and the intended target:
+Use steps 1 and 2 of the [chart upgrade](../chart-upgrades/) to capture **both** installed releases and reconcile the complete `.target.yaml` files. Preserve all authority, identity, pull Secrets and site settings. For this approved migration only, replace the normal unchanged-version requirement with the published target version and matching pins. Before rendering, include `spec.upgradeConfirmation: "1.3.0"` in `platform-values.target.yaml`. Do not add flags after review.
+
+Check the rendered target with Mike Farah yq v4:
 
 ```bash
-helm upgrade kamiwaza-platform-operator \
-  "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  "${chart_version_args[@]}" \
-  --namespace kamiwaza-examples-system \
-  --values ../quickstart/operator-values.local.yaml \
-  --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
-  --set-json 'image.pullSecrets=["kamiwaza-image-pull"]' \
-  --rollback-on-failure \
-  --timeout=10m
+yq -e 'select(.kind == "KamiwazaPlatform" and .metadata.name == "kamiwaza") |
+  .spec.version == "1.3.0" and .spec.upgradeConfirmation == .spec.version' "$work/platform.next"
 ```
 
-The [chart upgrade](../chart-upgrades/) workflow describes the review steps
-for this release. Do not use a tenant resource to widen this policy.
+Require one matching platform, the approved source edge and migration digest, and a diff limited to the approved change. Stop if the target operator cannot serve both versions. After approval, execute only step 3 of the chart upgrade. Wait for the manager rollout and verify the new schema before proceeding.
 
 ## 3. Request the upgrade
 
-The target chart supplies `spec.version: 1.3.0` and its matching image pins.
-Before this command, the data owner must approve the forward-only migration.
-Set `spec.upgradeConfirmation` to the exact target version in the same change:
-
-```bash
-helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  "${chart_version_args[@]}" \
-  --namespace kamiwaza-examples \
-  --values ../quickstart/platform-values.local.yaml \
-  --set-string spec.upgradeConfirmation=1.3.0 \
-  --timeout=5m
-```
+Obtain explicit data-owner approval for the forward-only migration. Recheck both deployed revisions against the change record and confirm the platform preview has not changed. Run step 4 of the chart upgrade with that same `platform_args` array, including the reviewed confirmation. Stop on any drift.
 
 Do not patch the `KamiwazaPlatform` with `kubectl`. The platform release owns
 it, and the next Helm upgrade would revert the patch.

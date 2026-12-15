@@ -90,8 +90,10 @@ Inspect names and status only; do not print Secret data:
 kubectl -n "${TOMO_NAMESPACE}" get kamiwazaextension "${TOMO_EXTENSION}" \
   -o custom-columns=NAME:.metadata.name,TYPE:.spec.type,VERSION:.spec.extensionRef.version,PHASE:.status.phase
 kubectl -n "${TOMO_NAMESPACE}" get deployment,statefulset,service,pvc \
-  -l "app.kubernetes.io/instance=${TOMO_EXTENSION}"
+  -l "extensions.kamiwaza.io/deployment-id=${TOMO_EXTENSION}"
 ```
+
+For [optional monitoring](../../monitoring/grafana-prometheus/tomo/), check the catalog Pod labels and ports. Do not select an identically named native `Extension`.
 
 ## 4. Prove private tenant isolation
 

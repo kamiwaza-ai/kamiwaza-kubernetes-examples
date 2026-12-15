@@ -72,11 +72,15 @@ class ScenarioInventoryTest(unittest.TestCase):
             self.assertIsNotNone(match, heading)
             title, path = match.groups()
             paths.append(path)
-            guide = visible(ROOT / path / "README.md")
+            guide = (ROOT / path / "README.md").read_text()
             target = "../" * len(Path(path).parts) + f"VERIFICATION.md#{anchor(title)}"
-            active = re.sub(r"(`+).*?\1", "", guide, flags=re.S)
-            active = "\n".join(line for line in active.splitlines() if not line.startswith(("    ", "\t")))
-            self.assertRegex(active, r"(?<![!\\])\[[^\]\n]+\]\(" + re.escape(target) + r"\)", path)
+            # Only a standalone opening quote or the introductory verification paragraph counts.
+            intro = guide.split("\n\n", 3)
+            self.assertRegex(intro[0], r"^# [^\n]+$", path)
+            quote = r"> \[[^\]\n]+\]\(" + re.escape(target) + r"\)"
+            if not re.fullmatch(quote, intro[1]):
+                self.assertNotRegex(intro[1], r"(?m)^(?:\s|`{3}|~{3}|<|\[|>)", path)
+                self.assertRegex(intro[2], r"^\*\*Verification:\*\* [^<\n]*?(?<![!\\])\[[^\]\n]+\]\(" + re.escape(target) + r"\)[^<\n]*$", path)
             content = body.split("\n## ", 1)[0]
             evidence, _, limit = content.replace("**Scope:**", "**Still requires:**").partition("**Still requires:**")
             for text in (evidence, limit) if require_limit else (evidence,):

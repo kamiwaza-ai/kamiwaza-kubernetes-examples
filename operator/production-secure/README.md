@@ -1,5 +1,7 @@
 # Production-secure platform
 
+> [The example does not qualify production security.](../../VERIFICATION.md#production-secure)
+
 ## Purpose
 
 Declare a production-shaped platform with immutable images, existing Secret references, fail-closed authentication, platform-issued workload identity, zone-aware placement, bounded disruption, and retained data.
@@ -11,8 +13,7 @@ This security contract contains no credential or certificate value. Platform own
 Administrator policy lives in `operator-values.yaml`. Platform intent lives in
 `platform.yaml`. Use only the reviewed image pins for the selected build.
 
-This example keeps telemetry export off. It does not qualify production
-security. See [Production secure verification](../../VERIFICATION.md#production-secure).
+This example keeps telemetry export off.
 
 ## Prerequisites
 
