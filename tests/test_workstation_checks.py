@@ -405,7 +405,9 @@ kubectl() {
   case "$*" in
     '--context approved --request-timeout=15s get namespace kw-tool-sandbox '*)
       if [[ $CURRENT == wrong-namespace ]]; then echo other; else echo lab; fi;;
-    '--context approved --request-timeout=15s -n kw-tool-sandbox get jobs tool-check'*) echo "$CURRENT";;
+    '--context approved --request-timeout=15s -n kw-tool-sandbox get jobs tool-check'*)
+      if [[ $CURRENT == wrong-namespace ]]; then return 0; fi
+      echo "$CURRENT";;
     '--context approved --request-timeout=30s delete --raw /apis/batch/v1/namespaces/kw-tool-sandbox/jobs/tool-check -f -')
       jq -er '.preconditions.uid' >&2;;
     *) return 1;;
