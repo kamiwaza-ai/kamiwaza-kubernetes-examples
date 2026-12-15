@@ -101,14 +101,14 @@ case "${LAYOUT:?Select same, bounded or all}" in
     targets+=(kamiwaza-examples-tenant) ;;
   *) exit 1 ;;
 esac
-kubectl -n "$platform_ns" get kamiwazaplatform kamiwaza -o json |
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$platform_ns" get kamiwazaplatform kamiwaza -o json |
   jq -e --arg ns "$manager_ns" '.status.controllerNamespace==$ns'
 for namespace in "${targets[@]}"; do
-  kubectl -n "$namespace" get configmap kamiwaza-trust-bundle -o json |
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$namespace" get configmap kamiwaza-trust-bundle -o json |
     jq -er '[.metadata.namespace,.metadata.labels["transport.kamiwaza.ai/bundle-digest"],
       .metadata.annotations["transport.kamiwaza.ai/policy-revision"]] | @tsv'
 done
-kubectl -n "$manager_ns" get deployment,service -l app.kubernetes.io/name=transport-signer
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$manager_ns" get deployment,service -l app.kubernetes.io/name=transport-signer
 ```
 
 Compare every digest and revision with the approved distribution. In `same`, the authority Secrets reside alongside the platform. This layout does **not** isolate namespace administrators. Only for separate placement, set the Bash array `tenant` to `--as=USER` and one `--as-group=GROUP` per effective group, including inherited groups. Require `no` for each check. An error is not denial evidence.
@@ -119,7 +119,7 @@ test "$manager_ns" != "$platform_ns"
 for access in 'list secrets' 'watch secrets' 'create pods' 'create deployments.apps'   "get secrets/kamiwaza-${platform_ns}-kamiwaza-client-authority"   "get secrets/kamiwaza-${platform_ns}-kamiwaza-server-authority"; do
   read -r verb resource <<<"$access"
   rc=0
-  result=$(kubectl auth can-i "${tenant[@]}" "$verb" "$resource" -n "$manager_ns") || rc=$?
+  result=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s auth can-i "${tenant[@]}" "$verb" "$resource" -n "$manager_ns") || rc=$?
   test "$rc" -eq 1 && test "$result" = no || exit 1
 done
 ```

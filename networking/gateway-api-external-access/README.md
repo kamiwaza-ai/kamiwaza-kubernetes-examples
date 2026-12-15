@@ -18,7 +18,18 @@ Use [operator-values.yaml](operator-values.yaml) as a reference, not an upgrade 
 Upgrade the operator release without changing its chart or image pins:
 
 ```bash
-helm upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
+set -euo pipefail
+# Use the original quickstart manager.json and independently approved current revision.
+ns=kamiwaza-examples-system
+operator=kamiwaza-platform-operator
+admin=(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$ns")
+ns_uid=$("${admin[@]}" get namespace "$ns" -o jsonpath='{.metadata.uid}')
+uid=$("${admin[@]}" get deployment "$operator" -o jsonpath='{.metadata.uid}')
+jq -e --arg c "$EXPECTED_CONTEXT" --arg n "$ns" --arg r "$operator" --arg ns "${ns_uid:?}" --arg uid "${uid:?}" '
+  .context==$c and .namespace==$n and .release==$r and .namespaceUID==$ns and .deploymentUID==$uid' "${MANAGER_RECORD:?}"
+helm --kube-context "$EXPECTED_CONTEXT" -n "$ns" history "$operator" --max 1 -o json |
+  jq -e --arg v "${MANAGER_REVISION:?}" 'length==1 and .[0].status=="deployed" and (.[0].revision|tostring)==$v'
+helm --kube-context "$EXPECTED_CONTEXT" upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
   "${chart_version_args[@]}" \
   --namespace kamiwaza-examples-system \
   --reuse-values --values "${GATEWAY_VALUES:?Set the reviewed site values path}" \
@@ -31,10 +42,10 @@ Copy [gateway.yaml](gateway.yaml) to `gateway.local.yaml`. Set the GatewayClass,
 
 ```bash
 NS=${PLATFORM_NAMESPACE:?Set the platform namespace}
-kubectl -n "$NS" apply --server-side --dry-run=server --validate=strict -f gateway.local.yaml
-kubectl -n "$NS" apply --server-side --field-manager=platform-administrator -f gateway.local.yaml
-kubectl -n "$NS" wait --for=condition=Programmed gateway/kamiwaza-gateway --timeout=10m
-kubectl -n "$NS" describe tlsroute kamiwaza-platform
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "$NS" apply --server-side --dry-run=server --validate=strict -f gateway.local.yaml
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "$NS" apply --server-side --field-manager=platform-administrator -f gateway.local.yaml
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" wait --for=condition=Programmed gateway/kamiwaza-gateway --timeout=10m
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "$NS" describe tlsroute kamiwaza-platform
 ```
 
 Require `Accepted=True` and `ResolvedRefs=True` for the route at its current generation. Point DNS to the programmed address. The backend is the `ingress` port (`9443`) on `kamiwaza-envoy`. Do not route to Core or Keycloak directly. This path does not use `HTTPRoute`, `BackendTLSPolicy`, or a Gateway TLS Secret.

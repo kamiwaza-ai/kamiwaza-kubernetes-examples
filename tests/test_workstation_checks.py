@@ -29,6 +29,40 @@ class WorkstationChecks(unittest.TestCase):
     def setUp(self):
         self.state = self.enterContext(tempfile.TemporaryDirectory())
 
+    def test_operator_changes_reject_same_revision_reinstallation(self):
+        record = Path(self.state) / 'manager.json'
+        record.write_text(json.dumps(dict(context='approved', namespace='kamiwaza-examples-system',
+                                          namespaceUID='ns', deploymentUID='original',
+                                          release='kamiwaza-platform-operator', revision='1')))
+        clients = """
+timeout() { shift 3; "$@"; }
+kubectl() {
+  case "$*" in
+    config*) echo approved ;;
+    *'get namespace '*' -o json') echo '{"metadata":{"uid":"ns"}}' ;;
+    *'get namespace '*) echo ns ;;
+    *'get deployment kamiwaza-platform-operator'*) echo "$DEPLOYMENT_UID" ;;
+    *) return 1 ;;
+  esac
+}
+helm() {
+  echo '{"namespace":"kamiwaza-examples-system","name":"kamiwaza-platform-operator","version":1,"info":{"status":"deployed"}}'
+}
+"""
+        for guide, function in [('operator/retention-recovery', 'manager_identity'),
+                                ('operations/apply-overrides-reinstall', 'revision')]:
+            text = (ROOT / guide / 'README.md').read_text()
+            start = text.index(function + '() {')
+            script = Path(self.state) / 'guard.sh'
+            script.write_text('set -euo pipefail\n' + text[start:text.index('\n}', start) + 2] + '\n' + function)
+            for uid in ['original', 'replacement']:
+                with self.subTest(guide=guide, uid=uid):
+                    result = run(script, clients, EXPECTED_CONTEXT='approved', MANAGER_RECORD=str(record),
+                                 MANAGER_NS_UID='ns', DEPLOYMENT_UID=uid, OP_REV='1',
+                                 OPERATOR_NS='kamiwaza-examples-system', ns='kamiwaza-examples-system',
+                                 release='kamiwaza-platform-operator')
+                    self.assertEqual(result.returncode == 0, uid == 'original', result.stderr)
+
     def test_monitoring_withdrawal_requires_original_objects(self):
         for context, namespace, live in [('other', 'source', 'original'), ('approved', 'other', 'original'),
                                          ('approved', 'source', 'replacement'), ('approved', 'source', 'late'),

@@ -153,7 +153,7 @@ set -euo pipefail
 test "$(command kubectl config current-context)" = "$EXPECTED_CONTEXT"
 export EXPECTED_CONTEXT
 readonly EXPECTED_CONTEXT
-kubectl() { command kubectl --context "$EXPECTED_CONTEXT" "$@"; }
+kubectl() { command kubectl --context "$EXPECTED_CONTEXT" --request-timeout=30s "$@"; }
 helm() { command helm --kube-context "$EXPECTED_CONTEXT" "$@"; }
 export -f kubectl helm
 ```
@@ -195,7 +195,7 @@ Use site-managed `kamiwaza-image-pull` Secrets where available. Otherwise run th
 ```bash
 set -euo pipefail
 for namespace in kamiwaza-examples-system kamiwaza-examples; do
-  existing=$(kubectl -n "$namespace" get secret kamiwaza-image-pull --ignore-not-found -o name)
+  existing=$(kubectl --request-timeout=15s -n "$namespace" get secret kamiwaza-image-pull --ignore-not-found -o name)
   if [[ -n $existing ]]; then continue; fi
   kubectl -n "$namespace" create secret generic kamiwaza-image-pull \
     --from-file=.dockerconfigjson="${PULL_CONFIG:?Set the dedicated pull configuration path}" \
@@ -286,12 +286,22 @@ install, `spec.version` must be `1.5.0`. For development, use the version and
 pins from the same reviewed build as the charts.
 
 ```bash
-helm install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
+# Use the independently reviewed spec.clusterID in the rendered platform.
+: "${EXPECTED_CLUSTER_ID:?Set the approved cluster ID}"
+INSTALL_REVISION=$(helm install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
   "${chart_version_args[@]}" \
   --namespace kamiwaza-examples \
   --values platform-values.local.yaml \
-  --timeout=5m
+  --timeout=5m -o json | jq -er 'select(.name=="kamiwaza" and .namespace=="kamiwaza-examples" and .info.status=="deployed") | .version')
+platform_uid=$(kubectl --request-timeout=15s -n kamiwaza-examples get kamiwazaplatform kamiwaza -o json |
+  jq -er --arg cluster "$EXPECTED_CLUSTER_ID" '
+    select(.spec.clusterID==$cluster and .metadata.deletionTimestamp==null and
+      .metadata.annotations["meta.helm.sh/release-name"]=="kamiwaza" and
+      .metadata.annotations["meta.helm.sh/release-namespace"]=="kamiwaza-examples") |
+    .metadata.uid | strings | select(length>0)')
 ```
+
+Keep this installation shell and maintain exclusive access through verification. Helm does not return the created CR UID. This immediate read establishes the baseline. If another writer could have intervened, stop and reconcile against the creation audit record. Do not recover these values from a later lookup.
 
 A finished `helm install` does not mean the platform is Ready. The operator
 reconciles the platform asynchronously.
@@ -342,11 +352,14 @@ helm -n kamiwaza-examples-system status kamiwaza-platform-operator -o json |
     select(.name=="kamiwaza-platform-operator" and .namespace=="kamiwaza-examples-system" and
       .info.status=="deployed" and (.version|tostring)==$rev) |
     {context:$context, namespace:.namespace, namespaceUID:$uid, deploymentUID:$deployment, release:.name, revision:$rev}' >"$record/manager.json"
-revision=$(helm -n kamiwaza-examples status kamiwaza -o json | jq -er 'select(.info.status=="deployed") | .version')
+revision=$(helm -n kamiwaza-examples status kamiwaza -o json | jq -er 'select(.name=="kamiwaza" and .namespace=="kamiwaza-examples" and .info.status=="deployed") | .version')
 test "$revision" = "${INSTALL_REVISION:?Set the revision returned by installation}"
 kubectl --request-timeout=15s -n kamiwaza-examples get kamiwazaplatform kamiwaza -o json |
-  jq -e --arg context "$context" --arg namespaceUID "$platform_ns_uid" --arg revision "$revision" '
-    select(.metadata.uid != null and (.spec.clusterID | length)>0) |
+  jq -e --arg context "$context" --arg namespaceUID "$platform_ns_uid" --arg revision "$revision" \
+    --arg uid "${platform_uid:?}" --arg cluster "${EXPECTED_CLUSTER_ID:?}" '
+    select(.metadata.uid==$uid and .spec.clusterID==$cluster and .metadata.deletionTimestamp==null and
+      .metadata.annotations["meta.helm.sh/release-name"]=="kamiwaza" and
+      .metadata.annotations["meta.helm.sh/release-namespace"]=="kamiwaza-examples") |
     {context:$context, namespace:.metadata.namespace, namespaceUID:$namespaceUID, release:"kamiwaza", revision:$revision,
      platformUID:.metadata.uid, clusterID:.spec.clusterID}' >"$record/installation.json"
 test "$(kubectl config current-context)" = "$context"

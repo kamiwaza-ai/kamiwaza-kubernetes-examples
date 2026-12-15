@@ -120,14 +120,14 @@ Expected result:
 
 ## 3. Evict one member
 
-Start a fresh probe on a disposable installation. Stop on a name collision. Open a second terminal for the logs and wait for `healthy 1` before continuing. If the probe finishes before recovery, no continuity result is valid.
+Start a fresh probe on a disposable installation. Stop on a name collision. Open a second terminal for the logs and wait for `healthy 1` before continuing. A timed-out stream, failed sample read or probe that finishes before recovery invalidates the continuity result.
 
 ```bash
 set -euo pipefail
 NS=kamiwaza-examples
 job_uid=$(kubectl --context "${EXPECTED_CONTEXT:?}" create -f service-continuity-check.yaml -o jsonpath='{.metadata.uid}')
 # Second terminal:
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples logs -f job/service-continuity-check --pod-running-timeout=2m
+timeout -k 5s 10m kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples logs -f job/service-continuity-check --pod-running-timeout=2m
 ```
 
 In the first terminal, supply `API_DEPLOYMENT_UID` and `PLATFORM_UID` from the reviewed installation inventory. Record all original Pod UIDs. Verify that the selected Pod is a Ready Core API replica owned by this installation. Confirm the disruption budget permits one eviction.
@@ -162,7 +162,7 @@ After the first successful sample, evict the first listed replica only:
 pod=$(jq -er '.[0].name' <<<"$original")
 uid=$(jq -er '.[0].uid' <<<"$original")
 sample() {
-  kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" logs job/service-continuity-check | tail -1 | awk '/^healthy [0-9]+$/ {print $2}'
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$NS" logs job/service-continuity-check | tail -1 | awk '/^healthy [0-9]+$/ {print $2}'
 }
 api_pods | jq -e --arg uid "$uid" 'any(.[]; .uid==$uid)' >/dev/null
 start=$(sample)
@@ -178,7 +178,7 @@ recovered=$(sample)
 test "${recovered:?Probe already finished}" -lt 300
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" wait --for=condition=complete job/service-continuity-check --timeout=10m
 test "${job_uid:?}" = "$(kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" get job/service-continuity-check -o jsonpath='{.metadata.uid}')"
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" logs job/service-continuity-check | tail -2
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$NS" logs job/service-continuity-check | tail -2
 ```
 
 Require `healthy 300` and the completion message from that same Job. Confirm the new UID and the node's zone against the placement inventory. A denied eviction or a probe that finishes too soon does not prove continuity. Sampling cannot rule out shorter interruptions.

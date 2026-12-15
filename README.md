@@ -33,6 +33,8 @@ cd "$private_examples"
 find . -type f -name '*.yaml' -exec sed -i "s|registry\.example\.invalid/|$RELEASE_MIRROR/|g" {} +
 ```
 
+The inventory check validates links and evidence text. It does not execute archive extraction or mirror substitution. Inspect the private YAML diff and verify the pins separately.
+
 For [independent extensions](operator/extensions/#change-the-bundle), recompute and verify both package pins after substitution. Run the selected scenario from this private directory. When a guide uses `git rev-parse --show-toplevel`, substitute `$private_examples`. Never commit or publish the rendered files. The digest-pinned images and allowlists are examples, not a statement of public registry availability.
 
 Assumed for most scenarios unless stated otherwise:

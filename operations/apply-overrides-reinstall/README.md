@@ -32,7 +32,7 @@ reconcile. See [drift repair](../../operator/drift-repair/).
 
 ## 1. Preview the change
 
-Set `COMPARE` to the absolute path of [compare-release.py](compare-release.py). Use standard-library Python 3, Bash, `jq` and the exact installed chart package. Work in an exclusive change window. Confirm release name, namespace, chart version and deployed revision against the installation record. Choose **one** target per review. From the independent record set `EXPECTED_CONTEXT`, `EXPECTED_REVISION`, and `OLD_UID` for the platform or `MANAGER_NS_UID` for the operator namespace. Use a private directory outside the checkout because the render and diff may contain sensitive values.
+Set `COMPARE` to the absolute path of [compare-release.py](compare-release.py). Use standard-library Python 3, Bash, `jq` and the exact installed chart package. Work in an exclusive change window. Confirm release name, namespace, chart version and deployed revision against the installation record. Choose **one** target per review. From the independent record set `EXPECTED_CONTEXT`, `EXPECTED_REVISION`, and `OLD_UID` for the platform or `MANAGER_NS_UID` and `MANAGER_RECORD` (original `manager.json`) for the operator namespace. Use a private directory outside the checkout because the render and diff may contain sensitive values.
 
 ```bash
 set -euo pipefail
@@ -48,6 +48,11 @@ revision() {
   if [[ $release == kamiwaza ]]; then
     test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$ns" get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')" = "${OLD_UID:?}" || return 1
   else
+    local live_uid
+    live_uid=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$ns" get deployment kamiwaza-platform-operator -o jsonpath='{.metadata.uid}') || return 1
+    jq -e --arg c "$EXPECTED_CONTEXT" --arg ns "$ns" --arg n "${MANAGER_NS_UID:?}" --arg uid "${live_uid:?}" '
+      .context==$c and .namespace==$ns and .namespaceUID==$n and .release=="kamiwaza-platform-operator" and .deploymentUID==$uid' \
+      "${MANAGER_RECORD:?Select the approved original manager.json}" >/dev/null || return 1
     test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace "$ns" -o jsonpath='{.metadata.uid}')" = "${MANAGER_NS_UID:?}" || return 1
   fi
   helm --kube-context "${EXPECTED_CONTEXT:?}" status "$release" -n "$ns" -o json |

@@ -75,11 +75,22 @@ Automatic renewal, manual rotation, and the rollouts they cause are all confined
 Use the fragment only on a dedicated PlatformIssued test manager. Record the installed revision and reconcile the proposed rotation settings with its full values. Preserve issuance, existing trust targets, authorities, maintenance windows and image pins. Set a new policy revision. Review the rendered changes against the installation record. Stop on any unrelated change or intervening upgrade.
 
 ```bash
-helm upgrade kamiwaza-platform-operator "${OPERATOR_CHART:?Set the installed chart path}" \
+set -euo pipefail
+# Use the original quickstart manager.json and independently approved current revision.
+ns=kamiwaza-examples-system
+operator=kamiwaza-platform-operator
+admin=(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$ns")
+ns_uid=$("${admin[@]}" get namespace "$ns" -o jsonpath='{.metadata.uid}')
+uid=$("${admin[@]}" get deployment "$operator" -o jsonpath='{.metadata.uid}')
+jq -e --arg c "$EXPECTED_CONTEXT" --arg n "$ns" --arg r "$operator" --arg ns "${ns_uid:?}" --arg uid "${uid:?}" '
+  .context==$c and .namespace==$n and .release==$r and .namespaceUID==$ns and .deploymentUID==$uid' "${MANAGER_RECORD:?}"
+helm --kube-context "$EXPECTED_CONTEXT" -n "$ns" history "$operator" --max 1 -o json |
+  jq -e --arg v "${MANAGER_REVISION:?}" 'length==1 and .[0].status=="deployed" and (.[0].revision|tostring)==$v'
+helm --kube-context "$EXPECTED_CONTEXT" upgrade kamiwaza-platform-operator "${OPERATOR_CHART:?Set the installed chart path}" \
   --namespace kamiwaza-examples-system --reuse-values \
   --values "${ROTATION_VALUES:?Set the reviewed rotation overlay}" \
   --rollback-on-failure --timeout=10m
-helm test kamiwaza --namespace kamiwaza-examples --timeout 35m
+helm --kube-context "$EXPECTED_CONTEXT" test kamiwaza --namespace kamiwaza-examples --timeout 35m
 ```
 
 The chart renders `connection-age-refused.yaml` without complaint, because the refusal is a cross-reference rule in the manager, not a schema rule. The new manager Pod refuses the policy when it starts and logs the reason, the running manager keeps the previous policy, and `--rollback-on-failure` restores the previous release.
@@ -87,7 +98,7 @@ The chart renders `connection-age-refused.yaml` without complaint, because the r
 ## Requesting a rotation
 
 ```bash
-kubectl -n kamiwaza-examples patch kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n kamiwaza-examples patch kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
   --type merge --patch-file security/rotation-drain/rotate-authority-request.yaml
 ```
 
@@ -96,7 +107,7 @@ kubectl -n kamiwaza-examples patch kamiwazaplatforms.platform.kamiwaza.ai kamiwa
 The request is carried out once. The ledger ConfigMap `kamiwaza-<namespace>-<platform>-authority-generations` in the operator namespace records which request was honoured. An annotation left in place does not rotate again on the next reconcile. To ask for the same operation again, remove the annotation and set it once more:
 
 ```bash
-kubectl -n kamiwaza-examples annotate kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n kamiwaza-examples annotate kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
   transport.kamiwaza.ai/rotate-authority- transport.kamiwaza.ai/rotate-operation-
 ```
 
@@ -108,21 +119,21 @@ Outside `maintenanceWindows`, the operator defers the request and reports the de
 # The reload class and, for a connection-scoped consumer, the enforced ceiling.
 # Both are annotations on the pod template, so they are readable per workload
 # rather than aggregated into one number.
-kubectl -n kamiwaza-examples get deployment -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.template.metadata.annotations.transport\.kamiwaza\.ai/reload-class}{"\t"}{.spec.template.metadata.annotations.transport\.kamiwaza\.ai/max-connection-age}{"\n"}{end}'
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n kamiwaza-examples get deployment -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.template.metadata.annotations.transport\.kamiwaza\.ai/reload-class}{"\t"}{.spec.template.metadata.annotations.transport\.kamiwaza\.ai/max-connection-age}{"\n"}{end}'
 
 # Rotation phase and what phase 3 is waiting for. The trust component carries
 # AuthorityRotationPhase or AuthorityAnchorRetentionRequired while a rotation
 # runs, and TransportReady when none is in progress.
-kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
   -o jsonpath='{range .status.components[?(@.name=="trust")]}{.state}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
 
 # The ledger keys. Read the key names only; do not print the values.
-kubectl -n kamiwaza-examples-system get configmap \
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n kamiwaza-examples-system get configmap \
   kamiwaza-kamiwaza-examples-kamiwaza-authority-generations -o jsonpath='{.data}' | jq -r 'keys[]'
 
 # The published distribution's digest. An unchanged digest must roll nothing:
 # record it, reconcile, and compare.
-kubectl -n kamiwaza-examples get configmap kamiwaza-trust-bundle \
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n kamiwaza-examples get configmap kamiwaza-trust-bundle \
   -o jsonpath='{.metadata.labels.transport\.kamiwaza\.ai/bundle-digest}{"\t"}{.metadata.annotations.transport\.kamiwaza\.ai/policy-revision}{"\n"}'
 ```
 

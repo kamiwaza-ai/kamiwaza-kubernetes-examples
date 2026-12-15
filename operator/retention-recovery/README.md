@@ -32,7 +32,7 @@ resources that it owns. Orphaned workloads can lose reachability or renewal.
 
 ## Prerequisites
 
-Before either session starts, save an independently reviewed manager receipt in both sessions: context (`EXPECTED_CONTEXT`), namespace `kamiwaza-examples-system` and its UID (`MANAGER_NS_UID`), release `kamiwaza-platform-operator` and deployed revision (`OP_REV`). Use GNU timeout. In the standby session load the same functions, fixed arguments and protected records without re-running installation. Share each approved manager revision with it. On a timeout or mismatch invoke the independently targeted disarm procedure immediately. If release state cannot be verified, stop all writes and escalate for cluster administrator withdrawal. Never substitute the ambient cluster.
+Before either session starts, set `MANAGER_RECORD` to the approved quickstart `manager.json` in both sessions. Share the original manager Deployment UID and the following approved inputs: context (`EXPECTED_CONTEXT`), namespace `kamiwaza-examples-system` and its UID (`MANAGER_NS_UID`), release `kamiwaza-platform-operator` and deployed revision (`OP_REV`). Use GNU timeout. In the standby session load the same functions, fixed arguments and protected records without re-running installation. Share each approved manager revision with it. On a timeout or mismatch invoke the independently targeted disarm procedure immediately. If release state cannot be verified, stop all writes and escalate for cluster administrator withdrawal. Never substitute the ambient cluster.
 
 - The [quickstart](../quickstart/) is installed: operator release `kamiwaza-platform-operator` in `kamiwaza-examples-system` and platform release `kamiwaza` in `kamiwaza-examples`. The platform reports `Ready=True`.
 - A dedicated manager and exclusive change window for both namespaces through restoration. No other platforms, users, releases or automation may change this installation. Reserve a second administrator session for disarming cleanup even if the first session is lost.
@@ -52,6 +52,11 @@ manager_identity() {
   test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}" || return 1
   kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace "$OPERATOR_NS" -o json |
     jq -e --arg id "${MANAGER_NS_UID:?}" '.metadata.uid==$id' >/dev/null || return 1
+  local live_uid
+  live_uid=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$OPERATOR_NS" get deployment kamiwaza-platform-operator -o jsonpath='{.metadata.uid}') || return 1
+  jq -e --arg c "$EXPECTED_CONTEXT" --arg ns "$OPERATOR_NS" --arg n "${MANAGER_NS_UID:?}" --arg uid "${live_uid:?}" '
+    .context==$c and .namespace==$ns and .namespaceUID==$n and .release=="kamiwaza-platform-operator" and .deploymentUID==$uid' \
+    "${MANAGER_RECORD:?Select the approved original manager.json}" >/dev/null || return 1
   timeout -k 5s 30s helm --kube-context "$EXPECTED_CONTEXT" -n "$OPERATOR_NS" status kamiwaza-platform-operator -o json |
     jq -e --arg ns "$OPERATOR_NS" --arg rev "${OP_REV:?}" '
       .namespace==$ns and .name=="kamiwaza-platform-operator" and .info.status=="deployed" and (.version|tostring)==$rev' >/dev/null

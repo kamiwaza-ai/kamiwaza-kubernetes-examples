@@ -57,7 +57,18 @@ Three rules bite in practice:
 2. **Merge the approved changes** into the current installation. The fragment is a reference, not an upgrade input. Record the installed revision and exact chart. Prepare a private site overlay containing the new revision, approved egress entries and required trust additions only. Helm replaces lists. Preserve every existing authority, target namespace, hop and unrelated class. Keep the installed issuer, scope, pins and pull credentials unchanged. Review the effective difference and stop on drift or conflicting entries.
 
    ```bash
-   helm upgrade kamiwaza-platform-operator "${OPERATOR_CHART:?Set the exact installed chart path}" \
+   set -euo pipefail
+   # Use the original quickstart manager.json and independently approved current revision.
+   ns=kamiwaza-examples-system
+   operator=kamiwaza-platform-operator
+   admin=(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$ns")
+   ns_uid=$("${admin[@]}" get namespace "$ns" -o jsonpath='{.metadata.uid}')
+   uid=$("${admin[@]}" get deployment "$operator" -o jsonpath='{.metadata.uid}')
+   jq -e --arg c "$EXPECTED_CONTEXT" --arg n "$ns" --arg r "$operator" --arg ns "${ns_uid:?}" --arg uid "${uid:?}" '
+     .context==$c and .namespace==$n and .release==$r and .namespaceUID==$ns and .deploymentUID==$uid' "${MANAGER_RECORD:?}"
+   helm --kube-context "$EXPECTED_CONTEXT" -n "$ns" history "$operator" --max 1 -o json |
+     jq -e --arg v "${MANAGER_REVISION:?}" 'length==1 and .[0].status=="deployed" and (.[0].revision|tostring)==$v'
+   helm --kube-context "$EXPECTED_CONTEXT" upgrade kamiwaza-platform-operator "${OPERATOR_CHART:?Set the exact installed chart path}" \
      --namespace kamiwaza-examples-system --reuse-values \
      --values "${EGRESS_VALUES:?Set the reviewed site overlay path}" \
      --rollback-on-failure --timeout=10m
@@ -75,22 +86,22 @@ Three rules bite in practice:
 # Component state and advisories. Exact host and port matrices and proxy
 # endpoints are deliberately absent here -- they stay in administrator policy
 # and in protected evidence.
-kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
   -o jsonpath='{range .status.components[?(@.name=="trust")]}{.state}{"\t"}{.reason}{"\n"}{end}{range .status.advisories[*]}{.capability}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
 
 # The destination matrix the operator publishes in its own namespace, as a
 # digest. Read the keys and the digest only.
-kubectl -n kamiwaza-examples-system get configmap \
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n kamiwaza-examples-system get configmap \
   kamiwaza-kamiwaza-examples-kamiwaza-egress-matrix -o jsonpath='{.data.matrix-digest}{"\n"}'
 
 
 # An extension's own transport condition, which is where a selected class that
 # cannot be satisfied surfaces.
-kubectl -n kamiwaza-examples get kamiwazaextensions.extensions.kamiwaza.io -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{range .status.conditions[?(@.type=="TransportReady")]}{.status}{"\t"}{.reason}{"\t"}{.message}{end}{"\n"}{end}'
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n kamiwaza-examples get kamiwazaextensions.extensions.kamiwaza.io -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{range .status.conditions[?(@.type=="TransportReady")]}{.status}{"\t"}{.reason}{"\t"}{.message}{end}{"\n"}{end}'
 
 # The floor that keeps an arbitrary image off the internet. Its egress rules
 # should reach the approved proxy and nothing else.
-kubectl -n kamiwaza-examples get networkpolicy
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n kamiwaza-examples get networkpolicy
 ```
 
 ## Failure reasons

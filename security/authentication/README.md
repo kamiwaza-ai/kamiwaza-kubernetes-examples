@@ -57,15 +57,29 @@ The policy also requires `kamiwaza-registry-credentials` (keys `username` and `p
 1. Create all four watched namespaces before installing the dedicated operator. Use the quickstart chart inputs and matching transport pins for a source chart.
 
    ```bash
-   kubectl create -f variants/built-in/namespace.yaml -f variants/oidc/namespace.yaml \
-     -f variants/saml/namespace.yaml -f variants/ldap/namespace.yaml
-   helm upgrade --install kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
+   set -euo pipefail
+   umask 077
+   test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
+   auth_record=$(mktemp -d)
+   printf 'Private installation receipts: %s\n' "$auth_record"
+   helm --kube-context "$EXPECTED_CONTEXT" list -n kw-auth-system --filter '^kamiwaza-platform-operator$' -o json |
+     jq -e 'type=="array" and length==0'
+   for variant in built-in oidc saml ldap; do
+     kubectl --context "$EXPECTED_CONTEXT" --request-timeout=30s create -f "variants/$variant/namespace.yaml" \
+       -o jsonpath='{.metadata.uid}' >"$auth_record/$variant.namespace"
+     test -s "$auth_record/$variant.namespace"
+   done
+   kubectl --context "$EXPECTED_CONTEXT" --request-timeout=30s create namespace kw-auth-system \
+     -o jsonpath='{.metadata.uid}' >"$auth_record/manager.namespace"
+   helm --kube-context "$EXPECTED_CONTEXT" install kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
      "${chart_version_args[@]}" \
-     --namespace kw-auth-system --create-namespace \
+     --namespace kw-auth-system \
      --values operator-values.yaml \
      --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
-     --rollback-on-failure --timeout=10m
+     --timeout=10m -o json | jq -er 'select(.info.status=="deployed") | .version' >"$auth_record/revision"
    ```
+
+   On a conflict or unknown outcome, stop. Preserve the partial receipts. Never upgrade an existing release or adopt its namespaces.
 
 2. Create the Secrets and ConfigMaps for the selected variant.
 
@@ -77,20 +91,22 @@ The policy also requires `kamiwaza-registry-credentials` (keys `username` and `p
 3. Create only the platform. Stop if the name is already in use. Record the UID.
 
    ```bash
-   kubectl create -f "variants/${VARIANT}/platform.yaml" -o jsonpath='{.metadata.uid}{"\n"}'
+   test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace "kw-auth-$VARIANT" -o jsonpath='{.metadata.uid}')" = "$(<"$auth_record/$VARIANT.namespace")"
+   kubectl --context "$EXPECTED_CONTEXT" --request-timeout=30s create -f "variants/${VARIANT}/platform.yaml" \
+     -o jsonpath='{.metadata.uid}' >"$auth_record/$VARIANT.platform"
    ```
 
 4. For **built-in only**, wait for readiness before creating its Job:
 
    ```bash
    set -euo pipefail
-   kubectl -n kw-auth-built-in wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=30m
-   job=$(kubectl create -f variants/built-in/auth-checks.yaml -o json)
+   kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-auth-built-in wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=30m
+   job=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=30s create -f variants/built-in/auth-checks.yaml -o json)
    name=$(jq -er .metadata.name <<<"$job")
    uid=$(jq -er .metadata.uid <<<"$job")
-   kubectl -n kw-auth-built-in wait --for=condition=Complete "job/$name" --timeout=5m
-   result=$(kubectl -n kw-auth-built-in logs "job/$name")
-   test "$uid" = "$(kubectl -n kw-auth-built-in get job "$name" -o jsonpath='{.metadata.uid}')"
+   kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-auth-built-in wait --for=condition=Complete "job/$name" --timeout=5m
+   result=$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-auth-built-in logs "job/$name")
+   test "$uid" = "$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-auth-built-in get job "$name" -o jsonpath='{.metadata.uid}')"
    printf '%s\n' "$result"
    ```
 
@@ -99,14 +115,14 @@ The policy also requires `kamiwaza-registry-credentials` (keys `username` and `p
    For **OIDC, SAML or LDAP only**, do not create a check Job. Wait for the current refusal instead:
 
    ```bash
-   kubectl -n "kw-auth-${VARIANT}" wait kamiwazaplatform/kamiwaza --timeout=10m \
+   kubectl --context "${EXPECTED_CONTEXT:?}" -n "kw-auth-${VARIANT}" wait kamiwazaplatform/kamiwaza --timeout=10m \
      --for=jsonpath='{.status.capabilities[?(@.name=="identityAndAccess")].reason}'=ProviderIntentUntranslatable
    ```
 
 5. Read the selected profile from status:
 
    ```bash
-   kubectl -n kw-auth-${VARIANT} get kamiwazaplatform kamiwaza \
+   kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-auth-${VARIANT} get kamiwazaplatform kamiwaza \
      -o jsonpath='{range .status.capabilities[?(@.name=="identityAndAccess")]}{.allowed}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
    ```
 
@@ -133,14 +149,17 @@ Every case must fail closed. Policy acceptance alone is not a passing authentica
 
 ```bash
 # Verify the selected platform UID against the creation record before deletion.
-kubectl -n "kw-auth-${VARIANT}" get kamiwazaplatform/kamiwaza -o jsonpath='{.metadata.uid}{"\n"}'
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "kw-auth-${VARIANT}" get kamiwazaplatform/kamiwaza -o jsonpath='{.metadata.uid}{"\n"}'
 ```
 
 Stop on a mismatch. For built-in only, wait for the generated check Job to expire. Keep the namespace, claims and Secrets. Do not delete the Kustomization.
 
 ```bash
-kubectl -n "kw-auth-${VARIANT}" delete kamiwazaplatform/kamiwaza --wait=true --timeout=30m
-kubectl -n "kw-auth-${VARIANT}" get pvc,secret -o custom-columns='KIND:kind,NAME:metadata.name,UID:metadata.uid'
+uid=$(<"${auth_record:?}/$VARIANT.platform")
+jq -n --arg uid "${uid:?}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s delete --raw "/apis/platform.kamiwaza.ai/v1alpha1/namespaces/kw-auth-$VARIANT/kamiwazaplatforms/kamiwaza" -f - >/dev/null
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "kw-auth-${VARIANT}" wait --for=delete kamiwazaplatform/kamiwaza --timeout=30m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "kw-auth-${VARIANT}" get pvc,secret -o custom-columns='KIND:kind,NAME:metadata.name,UID:metadata.uid'
 ```
 
 `RetainData` preserves local identity and authorization state. External providers and trust stores remain administrator-owned. Remove the operator release only after every variant platform is deleted, so each finalizer completes.
