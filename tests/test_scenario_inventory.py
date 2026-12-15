@@ -142,7 +142,8 @@ class ScenarioInventoryTest(unittest.TestCase):
             quote = r"> \[[^\]\n]+\]\(" + re.escape(target) + r"\)"
             if not re.fullmatch(quote, intro[1]):
                 self.assertNotRegex(intro[1], r"(?m)^(?:\s|`{3}|~{3}|<|\[|>)", path)
-                self.assertRegex(intro[2], r"^\*\*Verification:\*\* [^<\n]*?(?<![!\\])\[[^\]\n]+\]\(" + re.escape(target) + r"\)[^<\n]*$", path)
+                paragraph = re.sub(r"(`+).*?\1", "", intro[2])
+                self.assertRegex(paragraph, r"^\*\*Verification:\*\* [^<\n]*?(?<![!\\])\[[^\]\n]+\]\(" + re.escape(target) + r"\)[^<\n]*$", path)
             content = body.split("\n## ", 1)[0]
             evidence, _, limit = content.replace("**Scope:**", "**Still requires:**").partition("**Still requires:**")
             for text in (evidence, limit) if require_limit else (evidence,):

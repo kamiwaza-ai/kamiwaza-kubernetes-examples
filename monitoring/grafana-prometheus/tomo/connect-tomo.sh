@@ -465,17 +465,34 @@ pending=0
 for install in "${installs[@]}"; do
   read -r ext kind <<<"$install"
   [[ ${#ext} -le 63 && $ext =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || exit 2
+  if [[ $DATABASE == true && ! $ext =~ ^[a-z]([-a-z0-9]{0,48}[a-z0-9])?$ ]]; then
+    echo 'Database integration requires a name starting with a letter and at most 50 characters' >&2
+    exit 2
+  fi
   if [[ $kind == kamiwazaextensions ]]; then
     install_label=extensions.kamiwaza.io/deployment-id
     component_label=extensions.kamiwaza.io/service
   else
-    install_label=kamiwaza.io/extension
-    component_label=kamiwaza.io/component
+    native=$(kubectl --request-timeout=15s -n "$NAMESPACE" get pods -l 'kamiwaza.ai/extension' -o json |
+      jq -er --arg ext "$ext" '[.items[].metadata.labels | select(.["kamiwaza.ai/extension"]==$ext)] | length')
+    if ((native > 0)); then
+      install_label=kamiwaza.ai/extension
+      component_label=kamiwaza.ai/component
+    else
+      install_label=kamiwaza.io/extension
+      component_label=kamiwaza.io/component
+    fi
+  fi
+  if ! kubectl --request-timeout=15s -n "$NAMESPACE" get pods -l "$install_label=$ext,$component_label=api-backend" -o json |
+    jq -e --arg ext "$ext" --arg label "$install_label" --arg component "$component_label" '
+      any(.items[]; .metadata.deletionTimestamp==null and .metadata.labels[$label]==$ext and .metadata.labels[$component]=="api-backend")' >/dev/null; then
+    echo "$ext: no matching Tomo API Pod; verify labels and rerun" >&2
+    pending=$((pending + 1))
+    continue
   fi
   install_meta=${install_label//[.\/-]/_}
   component_meta=${component_label//[.\/-]/_}
-  # Scrape first: it needs nothing from the database, so a starting or failed
-  # install still reports what its running processes can.
+  # A verified API scrape does not depend on database provisioning.
   key=$(connection_key "$ext")
   connect_scrape "$ext" "$key" || {
     echo "$ext: applying the scrape failed"

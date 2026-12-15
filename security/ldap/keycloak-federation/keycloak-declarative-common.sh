@@ -255,6 +255,20 @@ apply_mapper() {
   fi
 }
 
+verify_fixture_users() {
+  local token=$1 provider=$2 user
+  for user in alice bob carol; do
+    if ! kc_curl -fsS -G "$(kc_admin_api)/realms/$(realm_name)/users" \
+      -H @<(printf 'Authorization: Bearer %s\n' "$token") \
+      --data-urlencode "username=$user" --data-urlencode exact=true |
+      jq -e --arg id "${provider:?}" --arg username "$user" '
+        length==1 and .[0].username==$username and .[0].federationLink==$id' >/dev/null; then
+      echo "Incomplete federation for $user. Keep the apply receipt." >&2
+      return 1
+    fi
+  done
+}
+
 run_full_sync() {
   local token="$1" ldap_cid="$2"
   local action

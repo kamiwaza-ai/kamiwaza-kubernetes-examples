@@ -121,23 +121,7 @@ else
 fi
 
 echo ""
-echo "== Federated user sample (alice — demo user from examples)"
-USERS_JSON="$(kc_curl -fsS -G "$(kc_admin_api)/realms/$(realm_name)/users" \
-  -H @<(printf 'Authorization: Bearer %s\n' "$TOKEN") \
-  --data-urlencode "username=alice" \
-  --data-urlencode "exact=true")"
-cnt="$(echo "$USERS_JSON" | jq 'length')"
-if [[ $cnt -ge 1 ]]; then
-  echo "OK: user 'alice' present in realm ($(echo "$USERS_JSON" | jq -r '.[0].id'))"
-  fed="$(echo "$USERS_JSON" | jq -r '.[0].federationLink // empty')"
-  if [[ $fed != "$LDAP_CID" ]]; then
-    echo "FAIL: alice does not belong to this provider" >&2
-    fail=1
-  fi
-else
-  echo "FAIL: the expected federated user is absent" >&2
-  fail=1
-fi
+verify_fixture_users "$TOKEN" "$LDAP_CID" || fail=1
 
 if [[ $fail -ne 0 ]]; then
   echo "" >&2

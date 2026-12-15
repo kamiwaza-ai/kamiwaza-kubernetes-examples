@@ -139,7 +139,7 @@ No mapper assigns a group, role, or tenant the directory does not state. A user 
 ## 8. Sync, login test, validate
 
 1. Keycloak: **User federation → Enterprise LDAP → Synchronize all users**.
-2. Confirm **`alice`** exists and is linked to the federation.
+2. Confirm `alice`, `bob` and `carol` each belong to the new federation.
 3. Log in through Keycloak as **`alice`** with the generated `demo-user-password`.
 4. Decode the token: `realm_access.roles` should include **`user`** and **`admin`**.
 

@@ -1,7 +1,7 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: legacy-service-check
+  generateName: legacy-service-check-
   namespace: kamiwaza-examples
 spec:
   backoffLimit: 2

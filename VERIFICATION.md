@@ -158,9 +158,9 @@ Of 63 previous entries, 12 were retired, not passed:
 
 **Runtime (native):** Missing platform authorization and invalid signature each returned 401. Two valid requests returned 202 and left one record. A second key survived receiver downtime and connector replacement, then drained once. **Offline:** After the staging fix, a local process replacement test recovered both keys, stored no extra key and drained the queue.
 
-**Dry run (native):** The API accepted the revised bundle reference, receiver Deployment and four check phases.
+**Dry run (native):** The API accepted the revised bundle reference, the earlier text-log receiver Deployment (before the SQLite change) and four check phases. **Offline:** Concurrent submissions to the SQLite receiver stored one record.
 
-**Still requires:** Run the revised bundle and credential Job together on a cluster. The native result used a separate client before the staging fix.
+**Still requires:** Admit the SQLite receiver and run it with the revised bundle and credential Job on a cluster. The native result used a separate client before the staging fix.
 
 ### [Tool sandbox](extensions/isolated-tool-sandbox/)
 

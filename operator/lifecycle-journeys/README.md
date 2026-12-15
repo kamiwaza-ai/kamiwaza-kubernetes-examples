@@ -38,12 +38,19 @@ QUICKSTART=../quickstart
 Apply the fixture with the source field manager. Then prove that the source serves before any platform intent exists.
 
 ```bash
+set -euo pipefail
+umask 077
+record=$(mktemp -d)
 kubectl apply --server-side --field-manager=legacy-helmfile -k adoption
-kubectl -n "${NS}" wait --for=condition=complete job/legacy-service-check --timeout=5m
+job=$(kubectl create -f adoption/pre-change-check.yaml -o json)
+name=$(jq -er .metadata.name <<<"$job")
+uid=$(jq -er .metadata.uid <<<"$job")
+kubectl -n "$NS" wait --for=condition=complete "job/$name" --timeout=5m
+test "$uid" = "$(kubectl -n "$NS" get job "$name" -o jsonpath='{.metadata.uid}')"
 kubectl -n "${NS}" wait --for=jsonpath='{.status.phase}'=Bound pvc/legacy-core-data --timeout=5m
 kubectl -n "${NS}" get service/core-api pvc/legacy-core-data configmap/not-in-adoption-allowlist \
   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid \
-  > /tmp/adoption-fixture-before.txt
+  > "$record/adoption-fixture-before.txt"
 kubectl -n "${NS}" get service/core-api pvc/legacy-core-data -o json --show-managed-fields \
   | jq -r '.items[] | .kind + "\t" + ([.metadata.managedFields[].manager] | unique | join(","))'
 ```
@@ -160,7 +167,7 @@ that separately. It does not qualify a real platform upgrade.
 UID_NOW="$(kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')"
 kubectl -n "${NS}" get service/core-api pvc/legacy-core-data configmap/not-in-adoption-allowlist \
   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid \
-  | diff /tmp/adoption-fixture-before.txt -
+  | diff "$record/adoption-fixture-before.txt" -
 kubectl -n "${NS}" get pvc legacy-core-data \
   -o jsonpath='{.metadata.labels.platform\.kamiwaza\.ai/uid}{"\t"}{.metadata.annotations.platform\.kamiwaza\.ai/adoption-revision}{"\n"}'
 kubectl -n "${NS}" get service core-api -o jsonpath='{.metadata.ownerReferences[0].uid}{"\n"}'
@@ -181,7 +188,7 @@ Remove the fixture objects that the platform does not use. Then return the platf
 ```bash
 kubectl -n "${NS}" delete deployment legacy-core-head
 kubectl -n "${NS}" delete configmap not-in-adoption-allowlist
-kubectl -n "${NS}" delete job legacy-service-check --ignore-not-found
+# The generated check expires automatically.
 helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
   "${chart_version_args[@]}" --namespace "${NS}" \
   --values "${QUICKSTART}/platform-values.local.yaml"

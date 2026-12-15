@@ -30,7 +30,7 @@ class WorkstationChecks(unittest.TestCase):
         confirm = re.search(r'```bash\n(GENERATION=.*?)```', text, re.S)[1]
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / 'confirm.sh'
-            script.write_text('set -euo pipefail\nNS=lab; platform=(kamiwaza chart)\n' + helpers + confirm)
+            script.write_text('set -euo pipefail\nNS=lab; platform=(kamiwaza chart); timeout() { shift 3; "$@"; }\n' + helpers + confirm)
             for uid in ('approved', 'replacement'):
                 result = run(script, """
 helm() {
@@ -89,8 +89,12 @@ kubectl() {
 
     def test_same_extension_in_two_namespaces(self):
         names = set()
-        for namespace, kind, label in [('one', 'extensions', 'kamiwaza.io/extension'),
-                                       ('two', 'kamiwazaextensions', 'extensions.kamiwaza.io/deployment-id')]:
+        for namespace, kind, label, component in [
+            ('one', 'extensions', 'kamiwaza.io/extension', 'kamiwaza.io/component'),
+            ('two', 'kamiwazaextensions', 'extensions.kamiwaza.io/deployment-id', 'extensions.kamiwaza.io/service'),
+            ('three', 'extensions', 'kamiwaza.ai/extension', 'kamiwaza.ai/component'),
+        ]:
+            labels = {label: 'shared', component: 'api-backend'}
             with tempfile.TemporaryDirectory() as tmp:
                 capture = Path(tmp) / 'scrape.yaml'
                 result = run(TOMO, '''
@@ -98,11 +102,13 @@ kubectl() {
   case "$*" in
     *'api-resources'*) echo "$KIND.extensions.kamiwaza.io";;
     *"get $KIND."*) echo shared;;
-    *'get pods'*) echo 'unexpected database discovery' >&2; return 1;;
+    *'get pods'*postgres*) echo 'unexpected database discovery' >&2; return 1;;
+    *'get pods'*) echo "$API_PODS";;
     *'apply -f -') cat > "$CAPTURE";;
     *) return 1;;
   esac
-}''', '--namespace', namespace, CAPTURE=str(capture), KIND=kind, TOMO_INGRESS_REVIEWED=namespace)
+}''', '--namespace', namespace, CAPTURE=str(capture), KIND=kind, TOMO_INGRESS_REVIEWED=namespace,
+                             API_PODS=json.dumps({'items': [{'metadata': {'labels': labels}}]}))
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertNotIn('unexpected database discovery', result.stderr)
                 policy, monitor = yaml.safe_load_all(capture.read_text())
@@ -111,8 +117,12 @@ kubectl() {
                 self.assertEqual(monitor['spec']['selector']['matchLabels'], {label: 'shared'})
                 relabel = monitor['spec']['podMetricsEndpoints'][0]['relabelings'][-1]
                 self.assertEqual(relabel['sourceLabels'], ['__meta_kubernetes_pod_label_' + re.sub(r'\W', '_', label)])
+                selector = monitor['spec']['selector']
+                self.assertEqual(policy['spec']['podSelector'], selector)
+                expression = selector['matchExpressions'][0]
+                self.assertIn(labels[expression['key']], expression['values'])
                 names.add(monitor['metadata']['name'])
-        self.assertEqual(len(names), 2)
+        self.assertEqual(len(names), 3)
 
     def test_ambiguous_catalog_install_stops_before_writes(self):
         result = run(TOMO, """
@@ -138,7 +148,8 @@ kubectl() {
   case "$*" in
     *api-resources*) echo extensions.extensions.kamiwaza.io;;
     *'get extensions.'*) echo lab;;
-    *'get pods'*) echo "$PODS";;
+    *'get pods'*postgres*) echo "$PODS";;
+    *'get pods'*) echo '{"items":[{"metadata":{"labels":{"kamiwaza.ai/extension":"lab","kamiwaza.ai/component":"api-backend"}}}]}';;
     *'apply -f -') cat >/dev/null; echo scraped >&2;;
     *) return 1;;
   esac
@@ -190,6 +201,21 @@ kubectl() {
             self.assertIn('[FAIL] ' + check, result.stdout)
         self.assertNotIn('[OK] no ModelDeployments', result.stdout)
 
+    def test_diagnostics_reject_stale_or_incomplete_platform_evidence(self):
+        for observed, complete in ((7, True), (8, False), (8, True)):
+            components = [dict(name=name, state='Ready') for name in ('durableData', 'applicationAPI', 'identityAndAccess')]
+            ready = dict(type='Ready', status='True', observedGeneration=observed)
+            status = dict(conditions=[ready], observedGeneration=8, components=components if complete else [])
+            result = run(DIAG, """
+timeout() { return 0; }
+kubectl() {
+  case "$*" in
+    *'get kamiwazaplatform '*) echo "$SNAPSHOT";;
+  esac
+}""", KAMIWAZA_PLATFORM='lab', SNAPSHOT=json.dumps(dict(metadata=dict(generation=8), status=status)))
+            self.assertEqual('Ready at current generation' in result.stdout, observed == 8)
+            self.assertEqual('component status missing' in result.stdout, not complete)
+
     def test_read_failures_reach_the_summary(self):
         result = run(DIAG, """
 timeout() { return 0; }
@@ -218,8 +244,7 @@ timeout() { return 1; }
 kubectl() {
   case "$*" in
     *'get pod '*) return 1;;
-    *'identityAndAccess'*) echo DisabledByPlan;;
-    *'durableData'*) echo Ready;;
+    *'get kamiwazaplatform'*) echo '{"metadata":{"generation":8},"status":{"components":[{"name":"identityAndAccess","state":"DisabledByPlan"},{"name":"durableData","state":"Ready"}]}}';;
   esac
 }""", KAMIWAZA_PLATFORM='lab')
         self.assertIn('missing or unreadable database Pod: core-postgres-0', result.stdout)
@@ -264,13 +289,34 @@ trap 'DECL_ROOT=$TEST_ROOT; load_manifest; echo "$sync_enabled $removal_enabled"
     def test_partial_sync_is_not_success(self):
         apply = (LDAP / 'apply-keycloak-ldap.sh').read_text()
         check = re.search(r'check_sync\(\) \{.*?\n\}', apply, re.S)[0]
-        for counts in [dict(added=1, updated=0, failed=0), dict(added=1, updated=0, failed=2), {}, dict(failed=-1)]:
+        for counts in [dict(added=1, updated=0, failed=0), dict(added=1, updated=0, failed=2), dict(added=0, updated=0, failed=0), {}, dict(failed=-1)]:
             result = subprocess.run(['bash', '-c', check + '\ncheck_sync "$1"', 'sync', json.dumps(counts)],
                                     capture_output=True, text=True, timeout=5)
-            self.assertEqual(result.returncode == 0, counts.get('failed') == 0)
+            self.assertEqual(result.returncode == 0, counts.get('failed') == 0 and counts.get('added') == 1)
             if counts.get('failed') == 2:
                 self.assertEqual(json.loads(result.stdout), counts)
                 self.assertIn('Keep the receipt', result.stderr)
+
+    def test_all_three_users_must_match_the_provider(self):
+        for owner in ('approved', 'unrelated'):
+            result = run(LDAP / 'keycloak-declarative-common.sh', """
+check() {
+  load_manifest
+  kc_curl() {
+    case "$*" in
+      *username=alice*) user=alice;;
+      *username=bob*) user=bob;;
+      *username=carol*) user=carol;;
+    esac
+    owner=approved
+    if [[ $user == carol ]]; then owner=$OWNER; fi
+    jq -n --arg user "$user" --arg id "$owner" '[{username:$user,federationLink:$id}]'
+  }
+  verify_fixture_users offline approved || exit 11
+}
+trap check EXIT
+""", OWNER=owner, KEYCLOAK_URL='https://localhost:8443')
+            self.assertEqual(result.returncode == 0, owner == 'approved', result.stderr)
 
     def test_fixture_groups_must_be_empty(self):
         for endpoint in ('members', 'children', 'realmMappings', 'clientMappings'):

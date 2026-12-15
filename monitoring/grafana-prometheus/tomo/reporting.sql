@@ -149,3 +149,23 @@ BEGIN
     END LOOP;
 END $$;
 GRANT USAGE ON SCHEMA tomo_reporting TO grafana_reader;
+
+-- Recheck effective access inside the provisioning transaction on every run.
+-- Direct revocation alone does not remove PUBLIC or inherited privileges.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT FROM pg_roles r
+         WHERE r.rolname = 'grafana_reader'
+           AND (r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls
+                OR EXISTS (SELECT FROM pg_auth_members WHERE member = r.oid))
+    ) OR EXISTS (
+        SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE (n.nspname = 'public' OR c.oid = 'tomo_reporting.member_key_secret'::regclass)
+           AND c.relkind IN ('r','p','v','m','f')
+           AND (has_table_privilege('grafana_reader', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                OR has_any_column_privilege('grafana_reader', c.oid, 'SELECT,INSERT,UPDATE,REFERENCES'))
+    ) THEN
+        RAISE EXCEPTION 'Unexpected reporting reader access. Stop for DBA review.';
+    END IF;
+END $$;

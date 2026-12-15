@@ -145,6 +145,19 @@ allowed by the admin policy in `operator-values.local.yaml`.
 
 ## 2. Verify administrator-owned prerequisites
 
+This is an install-only procedure on an empty, dedicated cluster. Use the [chart upgrade procedure](../chart-upgrades/) for existing releases. In one Bash session, compare the approved context **before any writes**. Keep the context and kubeconfig fixed. The functions below bind both clients, including `verify.sh`, for the duration of this dedicated shell. Close the shell after verification.
+
+```bash
+set -euo pipefail
+: "${EXPECTED_CONTEXT:?Set the independently approved context}"
+test "$(command kubectl config current-context)" = "$EXPECTED_CONTEXT"
+export EXPECTED_CONTEXT
+readonly EXPECTED_CONTEXT
+kubectl() { command kubectl --context "$EXPECTED_CONTEXT" "$@"; }
+helm() { command helm --kube-context "$EXPECTED_CONTEXT" "$@"; }
+export -f kubectl helm
+```
+
 The operator observes these prerequisites. It does not install them.
 
 ```bash
@@ -172,8 +185,8 @@ the manager receives Roles in the namespace it watches. The Secrets stay local
 to their namespaces.
 
 ```bash
-kubectl create namespace kamiwaza-examples-system --dry-run=client -o yaml | kubectl apply -f -
-kubectl create namespace kamiwaza-examples --dry-run=client -o yaml | kubectl apply -f -
+kubectl create namespace kamiwaza-examples-system
+kubectl create namespace kamiwaza-examples
 
 ```
 
@@ -190,8 +203,7 @@ for namespace in kamiwaza-examples-system kamiwaza-examples; do
 done
 
 kubectl -n kamiwaza-examples create secret generic kamiwaza-license \
-  --from-file=license.lic="${KAMIWAZA_LICENSE_FILE:?Set the license file path}" \
-  --dry-run=client -o yaml | kubectl apply --server-side -f -
+  --from-file=license.lic="${KAMIWAZA_LICENSE_FILE:?Set the license file path}"
 ```
 
 Do not commit the generated Secrets or the Docker configuration. If your
@@ -231,14 +243,13 @@ transport pins with the verified inventory for the selected release or
 development build. Stop if a reference differs.
 
 ```bash
-helm upgrade --install kamiwaza-platform-operator \
+helm install kamiwaza-platform-operator \
   "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
   "${chart_version_args[@]}" \
   --namespace kamiwaza-examples-system \
   --values operator-values.local.yaml \
   --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
   --set-json 'image.pullSecrets=["kamiwaza-image-pull"]' \
-  --rollback-on-failure \
   --timeout=10m
 
 kubectl -n kamiwaza-examples-system rollout status \
@@ -274,14 +285,14 @@ install, `spec.version` must be `1.5.0`. For development, use the version and
 pins from the same reviewed build as the charts.
 
 ```bash
-helm upgrade --install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
+helm install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
   "${chart_version_args[@]}" \
   --namespace kamiwaza-examples \
   --values platform-values.local.yaml \
   --timeout=5m
 ```
 
-A finished `helm upgrade` does not mean the platform is Ready. The operator
+A finished `helm install` does not mean the platform is Ready. The operator
 reconciles the platform asynchronously.
 
 This platform declares no model. `ModelDeployment` in `serving.kamiwaza.io` is

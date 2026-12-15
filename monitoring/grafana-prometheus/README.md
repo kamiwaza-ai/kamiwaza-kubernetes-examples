@@ -36,9 +36,9 @@ Monitoring stays external: the operator never installs, upgrades, or owns any pa
 
 The scrape configuration and dashboards target the resource names and labels the operator renders. For a platform in another namespace, change each `namespaceSelector`, the NetworkPolicy namespace, and the exporter namespace before applying them. The dashboards find the namespace themselves.
 
-## Quick start (full stack)
+## Quick start (metrics)
 
-If you have no existing monitoring and want everything:
+Use a dedicated cluster with approved scrape targets. The example discovers monitors across namespaces. Review target access and restrict Grafana readers first. Logs are a separate opt-in below.
 
 ```bash
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
@@ -53,24 +53,25 @@ helm upgrade --install kube-prometheus-stack \
   -f monitoring/grafana-prometheus/kube-prometheus-stack-values.yaml \
   --wait
 
-# Loki (log aggregation)
-helm upgrade --install loki grafana/loki \
-  -n monitoring \
-  --version 7.3.0 \
-  -f monitoring/grafana-prometheus/loki-values.yaml
-
-# Alloy (log collector DaemonSet)
-helm upgrade --install alloy grafana/alloy \
-  -n monitoring \
-  --version 1.12.1 \
-  -f monitoring/grafana-prometheus/alloy-values.yaml
-
 # Platform scrape configuration and its NetworkPolicies
 kubectl apply -k monitoring/grafana-prometheus/servicemonitors/
 
 # Kamiwaza dashboards (auto-loaded by Grafana sidecar)
 kubectl apply -k monitoring/grafana-prometheus/dashboards/
 
+```
+
+### Optional cluster-wide logs on a dedicated cluster
+
+Do not use these values on a shared cluster. Alloy discovers Pods on every node and collects Kubernetes events. Obtain approval for **all namespaces**, including system workloads, the named reader group, and 744 hours of retention before installing either chart. Loki here uses HTTP with no authentication or gateway. Require an isolated private network with enforced ingress restricted to the approved Alloy writers and Grafana readers, and approved Grafana access controls. Verify denial from an unrelated client first. If that boundary, plaintext transport or retention is not approved, skip both charts. Do not expose Loki directly.
+
+```bash
+set -euo pipefail
+test "${APPROVED_LOG_CONTEXT:?Set the dedicated cluster after review}" = "$(kubectl config current-context)"
+helm --kube-context "$APPROVED_LOG_CONTEXT" install loki grafana/loki -n monitoring \
+  --version 7.3.0 -f monitoring/grafana-prometheus/loki-values.yaml
+helm --kube-context "$APPROVED_LOG_CONTEXT" install alloy grafana/alloy -n monitoring \
+  --version 1.12.1 -f monitoring/grafana-prometheus/alloy-values.yaml
 ```
 
 **Optional PostgreSQL exporter.** Require a dedicated namespace with restricted Pod labels and no existing exporter or matching access rule. Skip it unless the DBA has provisioned `platform_metrics` with only the required monitoring privileges and a dedicated `postgres-exporter-login` Secret. Never use the Core owner account. Require a verified TLS connection, a matching Service DNS name and the site CA mounted for the exporter. Review the target chart’s rendered connection settings before installing. If the server cannot meet these requirements, leave the exporter disabled and mark its panels unverified.
@@ -173,7 +174,7 @@ curl -s 'http://127.0.0.1:9090/api/v1/query?query=kamiwaza_platform_condition'
 # Dashboards loaded
 kubectl get configmap -n monitoring -l grafana_dashboard=1
 
-# Alloy running on every node
+# Only for the approved logging option: Alloy running on every node
 kubectl get pods -n monitoring -l app.kubernetes.io/name=alloy -o wide
 
 # Access Grafana

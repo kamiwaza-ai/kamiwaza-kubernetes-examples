@@ -110,12 +110,23 @@ that reproduce the object's spec.
 
 ## 4. Review the preview
 
+Use one exclusive change window. Record the installed release revision from step 3 and compare it with the deployed revision. Save the exact reviewed identities, source provenance and fingerprints with the approval, outside the checkout:
+
 ```bash
-kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
-  -o jsonpath='{.status.adoption}'
-kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
-  -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
+set -euo pipefail
+umask 077
+receipt=$(mktemp -d)
+preview() {
+  kubectl --request-timeout=15s -n kamiwaza-examples get kamiwazaplatform kamiwaza -o json |
+    jq -eS 'select(.spec.adoption.mode=="Preview" and (.status.adoption.inventoryRevision|test("^[0-9a-f]{64}$"))) |
+      {uid:.metadata.uid,cluster:.spec.clusterID,source:.status.adoption,requested:.spec.adoption}'
+}
+preview >"$receipt/reviewed.json"
+helm -n kamiwaza-examples get values kamiwaza --revision "${PREVIEW_RELEASE_REVISION:?}" -o yaml >"$receipt/installed.yaml"
+printf 'Private preview: %s\n' "$receipt"
 ```
+
+Compare the saved document with the supported source installation and every approved source identity. Record the approved file checksum and its release revision separately.
 
 Require:
 
@@ -129,14 +140,6 @@ Require:
 
 ## 5. Perform explicit transfer
 
-Read the current preview revision immediately before transfer:
-
-```bash
-ADOPTION_REVISION="$(kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
-  -o jsonpath='{.status.adoption.inventoryRevision}')"
-test "${#ADOPTION_REVISION}" -eq 64
-```
-
 Before the transfer, complete the source release's controller and CRD ownership
 handoff. Stop if the incumbent controllers still reconcile these kinds, or a
 different release still owns their CRDs. Do not force-take CRD ownership as
@@ -145,11 +148,15 @@ handoff and the data owner's confirmation. This cannot qualify a migration
 without a real source installation and a tested backup.
 
 ```bash
+test "$(sha256sum <"$receipt/reviewed.json" | cut -d' ' -f1)" = "${APPROVED_PREVIEW_SHA256:?}"
+preview | cmp "$receipt/reviewed.json" -
+helm -n kamiwaza-examples status kamiwaza -o json |
+  jq -e --arg rev "$PREVIEW_RELEASE_REVISION" '.info.status=="deployed" and (.version|tostring)==$rev'
+ADOPTION_REVISION=$(jq -er '.source.inventoryRevision' "$receipt/reviewed.json")
 helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
   "${chart_version_args[@]}" \
   --namespace kamiwaza-examples \
-  --values ../quickstart/platform-values.local.yaml \
-  --values adoption-values.yaml \
+  --values "$receipt/installed.yaml" \
   --set spec.adoption.mode=Explicit \
   --set-string spec.adoption.inventoryRevision="${ADOPTION_REVISION}" \
   --set-string spec.upgradeConfirmation=1.3.0 \

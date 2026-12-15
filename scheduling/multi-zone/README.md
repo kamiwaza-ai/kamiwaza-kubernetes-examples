@@ -70,15 +70,9 @@ kubectl get storageclass "${KAMIWAZA_STORAGE_CLASS}" -o jsonpath='{.volumeBindin
 
 ## 1. Claim the failure domain
 
-```bash
-helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  "${chart_version_args[@]}" \
-  --namespace kamiwaza-examples \
-  --values ../../operator/quickstart/platform-values.local.yaml \
-  --values platform-values.yaml \
-  --rollback-on-failure \
-  --timeout=10m
+Use a dedicated platform under an exclusive change window. Follow the [installed release preview](../../operations/apply-overrides-reinstall/) with `TARGET=platform`, the recorded revision, the exact installed chart and `OVERLAY=platform-values.yaml`. Keep the private `current.yaml` as the baseline. Helm replaces whole lists. Reconcile the overlay with every existing scheduling entry first. Review the full diff, failure-domain key, spread constraints and replica floors. Reject any unrelated change. Apply only the reviewed arguments from that guide. Set `EXERCISE_REVISION` from the successful upgrade result. Do not refresh it from live state.
 
+```bash
 kubectl -n kamiwaza-examples wait --for=condition=Ready \
   kamiwazaplatform/kamiwaza --timeout=30m
 ```
@@ -182,16 +176,29 @@ With two eligible zones, three replicas can split 2/1 and still meet `maxSkew: 1
 
 ## Cleanup
 
-Remove the overlay to return to the quickstart placement:
+The continuity Job expires automatically. Never delete a different Job by name. If removal is needed before expiry, use the recorded UID:
 
 ```bash
-kubectl -n kamiwaza-examples delete job/service-continuity-check --ignore-not-found
-helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  "${chart_version_args[@]}" \
-  --namespace kamiwaza-examples \
-  --values ../../operator/quickstart/platform-values.local.yaml \
-  --rollback-on-failure \
-  --timeout=10m
+jq -n --arg uid "${job_uid:?}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
+  kubectl delete --raw /apis/batch/v1/namespaces/kamiwaza-examples/jobs/service-continuity-check -f - >/dev/null
+```
+
+In the original preview shell, restore only if the exercise revision is still current. Use the saved complete values, not the quickstart file. Review the restoration diff before applying:
+
+```bash
+test "$(revision)" = "${EXERCISE_REVISION:?}"
+restore=(kamiwaza "$CHART" -n kamiwaza-examples -f "$work/current.yaml")
+helm get manifest kamiwaza -n kamiwaza-examples --revision "$EXERCISE_REVISION" >"$work/exercise.yaml"
+helm template "${restore[@]}" --is-upgrade >"$work/restored.yaml"
+diff -u "$work/exercise.yaml" "$work/restored.yaml" || test "$?" -eq 1
+```
+
+Stop on drift. After approval:
+
+```bash
+test "$(revision)" = "$EXERCISE_REVISION"
+helm upgrade "${restore[@]}" --timeout=10m
+helm -n kamiwaza-examples test kamiwaza --timeout=35m
 ```
 
 `RetainData` keeps every PVC. Volumes stay in the zone where they were

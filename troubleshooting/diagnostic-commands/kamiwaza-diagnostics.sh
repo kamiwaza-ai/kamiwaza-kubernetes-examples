@@ -77,35 +77,29 @@ fi
 # ---------------------------------------------------------------
 section "KamiwazaPlatform"
 # ---------------------------------------------------------------
-GEN=$(kubectl --request-timeout=15s -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" -o jsonpath='{.metadata.generation}')
-OBSERVED=$(kubectl --request-timeout=15s -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" -o jsonpath='{.status.observedGeneration}')
-READY=$(kubectl --request-timeout=15s -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" \
-  -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}/{.status.conditions[?(@.type=="Ready")].reason}')
-if [ "$GEN" != "$OBSERVED" ]; then
-  warn "$PLATFORM: observedGeneration $OBSERVED is behind generation $GEN"
-fi
-case "$READY" in
-True/*) pass "$PLATFORM Ready=$READY" ;;
-*) fail "$PLATFORM Ready=$READY" ;;
-esac
-echo "  Conditions:"
-kubectl --request-timeout=15s -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" \
-  -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\n"}{end}' | indent
-NOT_READY=$(kubectl --request-timeout=15s -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" \
-  -o jsonpath='{range .status.components[*]}{.name}{"\t"}{.state}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}' |
-  awk -F'\t' '$2 != "Ready" && $2 != "DisabledByPlan"')
-if [ -n "$NOT_READY" ]; then
-  warn "components not Ready:"
-  echo "$NOT_READY" | indent
+if ! snapshot=$(kubectl --request-timeout=15s -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" -o json |
+  jq -ec 'select(type=="object" and (.metadata.generation | type)=="number")'); then
+  fail "cannot read current platform status for $PLATFORM"
+  snapshot='{}'
 else
-  pass "all enabled components Ready"
+  if jq -e '.metadata.generation as $g | .status.observedGeneration==$g and
+    any(.status.conditions[]?; .type=="Ready" and .status=="True" and .observedGeneration==$g)' <<<"$snapshot" >/dev/null; then
+    pass "$PLATFORM Ready at current generation"
+  else
+    fail "$PLATFORM Ready condition missing, stale or false"
+  fi
+  echo '  Conditions:'
+  jq -r '.status.conditions[]? | [.type,.status,.reason] | @tsv' <<<"$snapshot" | indent
+  if jq -e '[.status.components[]?] as $parts |
+    (["applicationAPI","durableData","identityAndAccess"] - [$parts[].name] | length)==0 and
+    all($parts[]; .state=="Ready" or .state=="DisabledByPlan")' <<<"$snapshot" >/dev/null; then
+    pass 'all reported components Ready or disabled by plan'
+  else
+    fail 'component status missing or not Ready'
+    jq -r '.status.components[]? | [.name,.state,.reason,.message] | @tsv' <<<"$snapshot" | indent
+  fi
+  jq -r '.status.advisories[]? | [.capability,.reason,.message] | @tsv' <<<"$snapshot" | indent
 fi
-ADVISORIES=$(kubectl --request-timeout=15s -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" \
-  -o jsonpath='{range .status.advisories[*]}{.capability}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}')
-[ -z "$ADVISORIES" ] || {
-  echo "  Advisories (information):"
-  echo "$ADVISORIES" | indent
-}
 
 # ---------------------------------------------------------------
 section "Pods"
@@ -147,11 +141,7 @@ for db in core-postgres-0:core:kamiwaza keycloak-postgres-0::; do
   IFS=: read -r pod user name <<<"$db"
   component=durableData
   if [[ $pod == keycloak-* ]]; then component=identityAndAccess; fi
-  if ! state=$(kubectl --request-timeout=15s -n "$NAMESPACE" get kamiwazaplatform "${PLATFORM:?}" \
-    -o jsonpath="{.status.components[?(@.name==\"$component\")].state}"); then
-    fail "cannot determine whether $pod is required"
-    continue
-  fi
+  state=$(jq -r --arg name "$component" '.status.components[]? | select(.name==$name).state' <<<"$snapshot")
   if [[ $state == DisabledByPlan ]]; then
     echo "  $component disabled by plan; skipping $pod"
     continue

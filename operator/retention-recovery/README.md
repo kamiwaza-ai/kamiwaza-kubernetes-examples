@@ -32,6 +32,8 @@ resources that it owns. Orphaned workloads can lose reachability or renewal.
 
 ## Prerequisites
 
+Before either session starts, save an independently reviewed manager receipt in both sessions: context (`EXPECTED_CONTEXT`), namespace `kamiwaza-examples-system` and its UID (`MANAGER_NS_UID`), release `kamiwaza-platform-operator` and deployed revision (`OP_REV`). Use GNU timeout. In the standby session load the same functions, fixed arguments and protected records without re-running installation. Share each approved manager revision with it. On a timeout or mismatch invoke the independently targeted disarm procedure immediately. If release state cannot be verified, stop all writes and escalate for cluster administrator withdrawal. Never substitute the ambient cluster.
+
 - The [quickstart](../quickstart/) is installed: operator release `kamiwaza-platform-operator` in `kamiwaza-examples-system` and platform release `kamiwaza` in `kamiwaza-examples`. The platform reports `Ready=True`.
 - A dedicated manager and exclusive change window for both namespaces through restoration. No other platforms, users, releases or automation may change this installation. Reserve a second administrator session for disarming cleanup even if the first session is lost.
 - The [installation receipt](../quickstart/#7-verify), both exact local chart packages (`PLATFORM_CHART`, `OPERATOR_CHART`), and independently approved operator revision `OP_REV`. Start with destructive policy and RBAC disabled. Verify the manager cannot perform destructive cleanup.
@@ -44,21 +46,29 @@ OPERATOR_NS=kamiwaza-examples-system
 proof=$(mktemp -d)
 printf 'Private recovery record: %s\n' "$proof"
 revision() {
-  helm -n "$1" status "$2" -o json | jq -er 'select(.info.status=="deployed") | .version'
+  timeout -k 5s 30s helm --kube-context "${EXPECTED_CONTEXT:?}" -n "$1" status "$2" -o json | jq -er 'select(.info.status=="deployed") | .version'
+}
+manager_identity() {
+  test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}" || return 1
+  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace "$OPERATOR_NS" -o json |
+    jq -e --arg id "${MANAGER_NS_UID:?}" '.metadata.uid==$id' >/dev/null || return 1
+  timeout -k 5s 30s helm --kube-context "$EXPECTED_CONTEXT" -n "$OPERATOR_NS" status kamiwaza-platform-operator -o json |
+    jq -e --arg ns "$OPERATOR_NS" --arg rev "${OP_REV:?}" '
+      .namespace==$ns and .name=="kamiwaza-platform-operator" and .info.status=="deployed" and (.version|tostring)==$rev' >/dev/null
 }
 approved_platform() {
   test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}" || return 1
   test "$(revision "$NS" kamiwaza)" = "${EXPECTED_REVISION:?}" || return 1
-  kubectl --request-timeout=15s -n "$NS" get kamiwazaplatform kamiwaza -o json |
+  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NS" get kamiwazaplatform kamiwaza -o json |
     jq -e --arg uid "${1:?}" --arg cluster "${EXPECTED_CLUSTER_ID:?}" '
       select(.metadata.uid == $uid and .spec.clusterID == $cluster and .metadata.deletionTimestamp == null)'
 }
 approved_platform "${OLD_UID:?}" | jq -e '.spec.deletionPolicy == "RetainData" and (.spec.destructiveConfirmation // "") == ""'
-test "$(revision "$OPERATOR_NS" kamiwaza-platform-operator)" = "${OP_REV:?}"
+manager_identity
 helm -n "$NS" get values kamiwaza --revision "$EXPECTED_REVISION" -o yaml >"$proof/platform.yaml"
 helm -n "$OPERATOR_NS" get values kamiwaza-platform-operator --revision "$OP_REV" -o yaml >"$proof/operator.yaml"
-platform=(kamiwaza "${PLATFORM_CHART:?}" -n "$NS" -f "$proof/platform.yaml")
-manager=(kamiwaza-platform-operator "${OPERATOR_CHART:?}" -n "$OPERATOR_NS" -f "$proof/operator.yaml")
+platform=(kamiwaza "${PLATFORM_CHART:?}" --kube-context "$EXPECTED_CONTEXT" -n "$NS" -f "$proof/platform.yaml")
+manager=(kamiwaza-platform-operator "${OPERATOR_CHART:?}" --kube-context "$EXPECTED_CONTEXT" -n "$OPERATOR_NS" -f "$proof/operator.yaml")
 ```
 
 Before each upgrade, preview the exact arguments with `helm template --is-upgrade` and compare privately with the recorded release manifest. Require only the reviewed changes. Preserve the original values and receipt in both administrator sessions. After each upgrade record the revision returned by Helm. Update `EXPECTED_REVISION` for platform changes or `OP_REV` for operator changes only from that result. Never refresh approval from a live lookup. Stop on drift.
@@ -82,6 +92,8 @@ kubectl -n "${NS}" get deployments,statefulsets,services,pvc,secrets \
   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid \
   > "$proof/retainall-before.txt"
 test -s "$proof/retainall-before.txt"
+kubectl --request-timeout=15s -n "$NS" get pvc,secret -l "platform.kamiwaza.ai/uid=$OLD_UID"   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid --no-headers >"$proof/retained"
+test -s "$proof/retained"
 ```
 
 ### 3. Uninstall with orphan propagation
@@ -151,7 +163,18 @@ kubectl -n "${NS}" get pvc,secret -l "platform.kamiwaza.ai/uid=${NEW_UID}" \
   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid
 ```
 
-Pass criteria: `helm test` passes, and the PVC and Secret UIDs equal the ones in `$proof/retainall-before.txt`. The same `spec.clusterID` lets the operator relabel the retained PVCs and Secrets with the new platform UID.
+Require the Helm test to pass. Check **every** original retained identity by name, even when it no longer matches a label query:
+
+```bash
+while read -r kind name uid; do
+  kubectl --request-timeout=15s -n "$NS" get "$kind" "$name" -o json |
+    jq -e --arg uid "$uid" --arg owner "$NEW_UID" '
+      {kind,name:.metadata.name,uid:.metadata.uid,owner:.metadata.labels["platform.kamiwaza.ai/uid"]} |
+      ., (.uid==$uid and .owner==$owner)'
+done <"$proof/retained" >"$proof/recovered"
+```
+
+Stop on any mismatch or missing object. In particular, `kamiwaza-svc-credentials` may retain the old UID label. Record it as an old-label credential excluded from `DeleteAll`. Preserve it and obtain administrator resolution before proceeding. Do not relabel it to pass this check. Require every recorded identity in the reviewed destruction inventory below.
 
 ## Part 2: guarded `DeleteAll`
 
@@ -198,10 +221,10 @@ Use a reviewed copy of `operator-values.yaml` with a fresh policy revision. Requ
 ```bash
 approved_platform "$NEW_UID" | jq -e '.metadata.generation as $g | any(.status.conditions[];
   .type=="Blocked" and .status=="True" and .reason=="OperationNotAllowed" and .observedGeneration==$g)'
-test "$(revision "$OPERATOR_NS" kamiwaza-platform-operator)" = "$OP_REV"
-helm upgrade "${manager[@]}" -f "${APPROVED_OVERLAY:?}"
-kubectl -n "$OPERATOR_NS" rollout status deployment/kamiwaza-platform-operator --timeout=5m
-kubectl -n "$NS" get role kamiwaza-platform-operator-delete-data
+manager_identity
+timeout -k 10s 6m helm upgrade "${manager[@]}" -f "${APPROVED_OVERLAY:?}"
+kubectl --context "$EXPECTED_CONTEXT" -n "$OPERATOR_NS" rollout status deployment/kamiwaza-platform-operator --timeout=5m
+kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NS" get role kamiwaza-platform-operator-delete-data
 ```
 
 Record the manager revision and wait for current `DestructiveConfirmationRequired` on the same platform. Abort on timeout.
@@ -226,12 +249,12 @@ Record the new platform revision and wait for current reconciliation. Never reco
 owned | diff "$proof/owned" -
 protected_ids | diff "$proof/protected" -
 identities "$roots" | diff "$proof/roots" -
-test "$(revision "$OPERATOR_NS" kamiwaza-platform-operator)" = "$OP_REV"
+manager_identity
 approved_platform "$NEW_UID" | jq -e --arg token "${CONFIRMATION:?}" --argjson gen "$((GENERATION + 1))" '
   .metadata.generation==$gen and .spec.deletionPolicy=="DeleteAll" and .spec.destructiveConfirmation==$token and
   (.metadata.finalizers | index("platform.kamiwaza.ai/delete-retained-data") != null) and
   any(.status.conditions[]; .type=="Blocked" and .status=="False" and .observedGeneration==$gen)'
-helm -n "$NS" uninstall kamiwaza
+helm --kube-context "$EXPECTED_CONTEXT" -n "$NS" uninstall kamiwaza
 kubectl -n "$NS" wait --for=delete kamiwazaplatform/kamiwaza --timeout=15m
 ```
 
@@ -258,13 +281,17 @@ Require all originally owned names to be absent, even if the labels changed. A r
 Compare the deployed manager revision with the exercise record. Use the saved complete manager values, with a fresh policy revision, not the example overlay. Review the full diff for the original operations and RBAC before applying it.
 
 ```bash
-test "$(revision "$OPERATOR_NS" kamiwaza-platform-operator)" = "$OP_REV"
-helm upgrade "${manager[@]}" --set-string adminPolicy.revision="${RESTORE_REVISION:?}"
-kubectl -n "$OPERATOR_NS" rollout status deployment/kamiwaza-platform-operator --timeout=5m
-helm -n "$OPERATOR_NS" get values kamiwaza-platform-operator --all -o json |
+manager_identity
+restore=$(timeout -k 10s 6m helm upgrade "${manager[@]}" --set-string adminPolicy.revision="${RESTORE_REVISION:?}" -o json |
+  jq -er 'select(.info.status=="deployed") | .version')
+OP_REV=${restore:?}
+manager_identity
+kubectl --context "$EXPECTED_CONTEXT" -n "$OPERATOR_NS" rollout status deployment/kamiwaza-platform-operator --timeout=5m
+timeout -k 5s 30s helm --kube-context "$EXPECTED_CONTEXT" -n "$OPERATOR_NS" get values kamiwaza-platform-operator --all -o json |
   jq -e '.adminPolicy.operations.deleteAllAllowed==false and .rbac.destructiveCleanup.enabled==false'
-remaining=$(kubectl -n "$NS" get role kamiwaza-platform-operator-delete-data --ignore-not-found -o name)
+remaining=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NS" get role kamiwaza-platform-operator-delete-data --ignore-not-found -o name)
 test -z "$remaining"
+manager_identity
 ```
 
 Verify the effective manager policy revision and absence of destructive grants against the baseline. Escalate any failure to the cluster administrator before releasing the change window. Reinstallation is a separate decision.

@@ -61,17 +61,25 @@ kubectl -n kamiwaza-examples top pod -l app.kubernetes.io/name=core-api
 
 ## 1. Give the authority to the scale subresource
 
-Upgrade release 2 with the quickstart values and this overlay:
+Confirm `Fixed` authority and that no KEDA object, HPA or other controller already scales this target. Stop on unknown ownership. Use Mike Farah yq v4 and jq. Run this check before changing authority and again before creating the HPA:
 
 ```bash
-helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  "${chart_version_args[@]}" \
-  --namespace kamiwaza-examples \
-  --values ../../operator/quickstart/platform-values.local.yaml \
-  --values platform-values.yaml \
-  --rollback-on-failure \
-  --timeout=10m
+set -euo pipefail
+umask 077
+scale_record=$(mktemp -d)
+printf 'Private scaling receipts: %s\n' "$scale_record"
+no_scaler() {
+  kubectl --request-timeout=15s -n kamiwaza-examples get hpa -o json |
+    jq -e 'all(.items[]; .metadata.name!="application-api" and .spec.scaleTargetRef.name!="kamiwaza-application-api")'
+}
+no_scaler
+kubectl -n kamiwaza-examples get platformscaletarget kamiwaza-application-api -o json |
+  jq -e '.spec.authority=="Fixed"'
+```
 
+Use a dedicated platform under an exclusive change window. Follow the [installed release preview](../../operations/apply-overrides-reinstall/) with `TARGET=platform`, the recorded revision, the exact installed chart and `OVERLAY=platform-values.yaml`. Keep the private `current.yaml` as the baseline. Helm replaces whole lists. Reconcile the overlay with every existing scheduling entry first. Review the full diff, failure-domain key, spread constraints and replica floors. Reject any unrelated change. Apply only the reviewed arguments from that guide. Set `EXERCISE_REVISION` from the successful upgrade result. Do not refresh it from live state.
+
+```bash
 kubectl -n kamiwaza-examples wait --for=condition=Ready \
   kamiwazaplatform/kamiwaza --timeout=15m
 kubectl -n kamiwaza-examples wait \
@@ -91,15 +99,26 @@ seconds. Use it to check API reachability and CPU sampling. It might not
 raise CPU utilization above the HPA target. Do not count that as scale-up proof.
 
 ```bash
-kubectl -n kamiwaza-examples delete job/bounded-request-load --ignore-not-found
-kubectl apply --server-side --field-manager=platform-operator-user -f autoscaling.yaml
+no_scaler
+floor=$(kubectl -n kamiwaza-examples get platformscaletarget kamiwaza-application-api -o jsonpath='{.spec.minReplicas}')
+[[ $floor == 1 || $floor == 2 ]]
+export floor
+yq 'select(.kind=="HorizontalPodAutoscaler") | .spec.minReplicas=env(floor)' autoscaling.yaml |
+  kubectl create -f - -o jsonpath='{.metadata.uid}' >"$scale_record/hpa"
+yq 'select(.kind=="Job")' autoscaling.yaml |
+  kubectl create -f - -o jsonpath='{.metadata.uid}' >"$scale_record/job"
 kubectl -n kamiwaza-examples get hpa/application-api \
   platformscaletarget/kamiwaza-application-api -w
 ```
 
-In a second terminal:
+If creation fails, stop. Remove only successfully recorded identities using Cleanup. Never adopt a pre-existing name. In a second terminal, set `scale_record` to the printed path. Verify both UIDs before interpreting results:
 
 ```bash
+set -euo pipefail
+for object in job/bounded-request-load hpa/application-api; do
+  uid=$(<"${scale_record:?}/${object%/*}")
+  test "${uid:?}" = "$(kubectl -n kamiwaza-examples get "$object" -o jsonpath='{.metadata.uid}')"
+done
 kubectl -n kamiwaza-examples wait --for=condition=complete \
   job/bounded-request-load --timeout=5m
 kubectl -n kamiwaza-examples logs job/bounded-request-load
@@ -141,16 +160,41 @@ kubectl -n kamiwaza-examples get hpa/application-api -o json |
 
 ## Cleanup
 
-Remove the HPA, then give the authority back to the platform declaration:
+Remove only objects created by this exercise. Stop on replaced resources or an unrecorded HPA. A load Job can expire before cleanup.
 
 ```bash
-kubectl -n kamiwaza-examples delete hpa/application-api job/bounded-request-load --ignore-not-found
-helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  "${chart_version_args[@]}" \
-  --namespace kamiwaza-examples \
-  --values ../../operator/quickstart/platform-values.local.yaml \
-  --rollback-on-failure \
-  --timeout=10m
+remove_created() {
+  local uid current
+  [[ -s $scale_record/$1 ]] || return 0
+  uid=$(<"$scale_record/$1")
+  current=$(kubectl --request-timeout=15s -n kamiwaza-examples get "$2" --ignore-not-found -o jsonpath='{.metadata.uid}')
+  [[ -n $current ]] || return 0
+  test "$current" = "${uid:?}"
+  jq -n --arg uid "$uid" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
+    kubectl delete --raw "$3" -f - >/dev/null
+  kubectl -n kamiwaza-examples wait --for=delete "$2" --timeout=2m
+}
+remove_created hpa hpa/application-api /apis/autoscaling/v2/namespaces/kamiwaza-examples/horizontalpodautoscalers/application-api
+remove_created job job/bounded-request-load /apis/batch/v1/namespaces/kamiwaza-examples/jobs/bounded-request-load
+no_scaler
+```
+
+In the original preview shell, restore only if the exercise revision is still current. Use the saved complete values, not the quickstart file. Review the restoration diff before applying:
+
+```bash
+test "$(revision)" = "${EXERCISE_REVISION:?}"
+restore=(kamiwaza "$CHART" -n kamiwaza-examples -f "$work/current.yaml")
+helm get manifest kamiwaza -n kamiwaza-examples --revision "$EXERCISE_REVISION" >"$work/exercise.yaml"
+helm template "${restore[@]}" --is-upgrade >"$work/restored.yaml"
+diff -u "$work/exercise.yaml" "$work/restored.yaml" || test "$?" -eq 1
+```
+
+Stop on drift. After approval:
+
+```bash
+test "$(revision)" = "$EXERCISE_REVISION"
+helm upgrade "${restore[@]}" --timeout=10m
+helm -n kamiwaza-examples test kamiwaza --timeout=35m
 kubectl -n kamiwaza-examples wait \
   --for=jsonpath='{.spec.authority}'=Fixed \
   platformscaletarget/kamiwaza-application-api --timeout=5m

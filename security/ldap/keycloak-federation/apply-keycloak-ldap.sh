@@ -53,8 +53,9 @@ check_sync() {
     - OpenLDAP is not in this cluster (expect openldap.ldap.svc.cluster.local).
     - User DN / object classes do not match the LDAP provider (see ldap-provider.json).
 
-  Run the interactive reader check in security/ldap/README.md under Verify.
+  Run the interactive reader check in security/ldap/README.md under Verify. Keep the apply receipt.
 EOF
+  return 1
 }
 
 echo "Applying Keycloak LDAP federation from ${DECL_ROOT} (realm: $(realm_name))..."
@@ -105,6 +106,7 @@ if [[ $sync_enabled == true ]]; then
   echo "  running user sync ($(mnf '.apply.sync_action // "triggerFullSync"'))..."
   SYNC_JSON="$(run_full_sync "$TOKEN" "$LDAP_CID")"
   check_sync "$SYNC_JSON"
+  verify_fixture_users "$TOKEN" "$LDAP_CID"
 fi
 
 echo "Done."

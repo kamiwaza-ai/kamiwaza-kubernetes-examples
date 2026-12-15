@@ -9,7 +9,7 @@
 ## Prerequisites
 
 - A platform installed through Helm, as in the [operator quickstart](../../operator/quickstart/).
-- Bash and GNU `timeout` for the diagnostic script. Reads have a 15-second request limit. Database probes have a 20-second wall-clock limit with a 5-second kill grace period.
+- Bash, `jq` and GNU `timeout` for the diagnostic script. Reads have a 15-second request limit. Database probes have a 20-second wall-clock limit with a 5-second kill grace period.
 - `kubectl` read access to the platform and operator namespaces, including Services and EndpointSlices. The etcd and PostgreSQL checks also need `pods/exec` in the platform namespace.
 
 ```bash
