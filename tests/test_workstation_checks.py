@@ -48,7 +48,7 @@ kubectl() {
     *'create -f -'*) if grep -q '^kind: PodMonitor' ;then echo second;else echo original;fi;;
     *'get secret tomo-datasource-'*|*'get Service sample-reporting-db'*|*'get NetworkPolicy sample-allow-grafana-db'*) return 0;;
     *'get PodMonitor'*'-o name') if [[ $LIVE == denied ]]; then return 1; fi; echo unrecorded;;
-    *'get NetworkPolicy'*) if [[ $LIVE == late ]]; then echo original 3; else echo "$LIVE" 3; fi;;
+    *'get NetworkPolicy'*) if [[ $LIVE == replacement ]]; then echo replacement 3; else echo original 3; fi;;
     *'get PodMonitor'*) if [[ $LIVE == late ]]; then echo other 4; else echo second 4; fi;;
     *'delete --raw'*) jq -er '.preconditions | [.uid,.resourceVersion] | join(":")' >>"$TOMO_STATE/removed";;
     *) return 1;;
@@ -64,6 +64,8 @@ kubectl() {
                 result = run(TOMO, commands, *args, '--remove', ACTIVE=context, SOURCE=namespace, LIVE=live, **environment)
                 permitted = (context, namespace, live) == ('approved', 'source', 'original')
                 self.assertEqual(result.returncode == 0, permitted, result.stderr)
+                if live in ('unrecorded', 'denied'):
+                    self.assertIn('unrecorded monitoring/PodMonitor/', result.stderr)
                 deleted = Path(tmp) / 'removed'
                 if permitted:
                     self.assertEqual(deleted.read_text().splitlines(), ['second:4', 'original:3'])
