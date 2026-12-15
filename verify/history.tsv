@@ -207,3 +207,9 @@ ts	id	event	commit	hash	note	result
 2026-12-15T23:02:42Z	dashboard-queries	run	2c871e7	17a4c7946547e48b	exit 0, 0.1 s	holds
 2026-12-15T23:02:42Z	dashboard-queries	sync	2c871e7	17a4c7946547e48b	Execute the eight shipped PromQL scenarios with promtool 2.53.3	holds
 2026-12-15T23:02:43Z	dashboard-queries	mutate	2c871e7	17a4c7946547e48b	killed 4, survived 0, invalid 0. 4 planted. Report in verify/mutation/dashboard-queries.txt	killed 4 of 4
+2026-12-15T23:12:11Z	inventory	run	4d26828	7046303235a52d1e	exit 0, 0.1 s	holds
+2026-12-15T23:12:11Z	inventory	sync	4d26828	7046303235a52d1e	Validate quickstart receipt handoff and guarded repair links	holds
+2026-12-15T23:12:15Z	inventory	mutate	4d26828	7046303235a52d1e	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-15T23:12:15Z	job-contracts	run	4d26828	c19c51a0b5d0d75a	exit 0, 0.3 s	holds
+2026-12-15T23:12:16Z	job-contracts	sync	4d26828	c19c51a0b5d0d75a	Refuse same-name platform replacements in the production policy check	holds
+2026-12-15T23:12:19Z	job-contracts	mutate	4d26828	c19c51a0b5d0d75a	killed 11, survived 0, invalid 0. 11 planted. Report in verify/mutation/job-contracts.txt	killed 11 of 11

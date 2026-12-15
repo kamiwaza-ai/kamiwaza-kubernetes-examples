@@ -14,8 +14,8 @@ The automatic edits read JavaScript and TypeScript. --edits takes a list of edit
 
 every defect
   killed    VERIFICATION.md:36  edit: duplicate replacing a scenario. exit 1
-  killed    VERIFICATION.md:249  edit: omit the named runbook. exit 1
-  killed    VERIFICATION.md:341  edit: drop a supporting guide. exit 1
+  killed    VERIFICATION.md:248  edit: omit the named runbook. exit 1
+  killed    VERIFICATION.md:340  edit: drop a supporting guide. exit 1
   killed    VERIFICATION.md:36  edit: hide an entry. exit 1
   killed    VERIFICATION.md:38  edit: empty evidence. exit 1
   killed    VERIFICATION.md:143  edit: broken report anchor. exit 1
@@ -35,7 +35,7 @@ every defect
   killed    tests/test_scenario_inventory.py:46  edit: accepted identities do not match supported scenarios. exit 1
   killed    security/tls-trust/README.md:5  edit: custom CA link rendered as inline code. exit 1
   killed    operator/README.md:38  edit: category link inside inline code. exit 1
-  killed    operator/quickstart/README.md:365  edit: incorrect cleanup fragment. exit 1
+  killed    operator/quickstart/README.md:368  edit: incorrect cleanup fragment. exit 1
   killed    README.md:59  edit: hide root category link in inline code. exit 1
   killed    README.md:59  edit: inactive category image. exit 1
   killed    README.md:59  edit: inactive category escape. exit 1
