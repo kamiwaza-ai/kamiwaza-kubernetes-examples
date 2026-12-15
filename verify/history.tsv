@@ -1,0 +1,51 @@
+ts	id	event	commit	hash	note	result
+2026-12-15T11:55:36Z	waived-verification-md	waive	e0877b4		Markdown inventory and explanatory prose only; covered by a directory and local-link check, no executable logic.	waived
+2026-12-15T11:55:36Z	waived-readme-md	waive	e0877b4		Markdown inventory and explanatory prose only; covered by a directory and local-link check, no executable logic.	waived
+2026-12-15T12:17:29Z	inventory	add	647ddb7	fdd4c7e01c06a781	Each scenario, supporting directory and named runbook has one verification entry.	unchecked
+2026-12-15T12:18:13Z	ldap-write	add	647ddb7	8d21c00956ad54e7	The bootstrap accepts only LDAP write refusal 50 as proof of read-only access.	unchecked
+2026-12-15T12:18:14Z	inventory	run	647ddb7	fdd4c7e01c06a781	exit 0, 0.1 s	holds
+2026-12-15T12:18:15Z	inventory	mutate	647ddb7	fdd4c7e01c06a781	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/inventory.txt	killed 3 of 3
+2026-12-15T12:18:15Z	ldap-write	run	647ddb7	8d21c00956ad54e7	exit 0, 0.2 s	holds
+2026-12-15T12:18:16Z	ldap-write	mutate	647ddb7	8d21c00956ad54e7	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/ldap-write.txt	killed 1 of 1
+2026-12-15T12:28:06Z	webhook-recovery	add	647ddb7	8f4f93e34879146e	Reject preexisting event records and separate offline submission from delivery observation.	unchecked
+2026-12-15T12:28:07Z	inventory	run	647ddb7	d58f831fdbe3588a	exit 0, 0.1 s	holds
+2026-12-15T12:28:07Z	inventory	sync	647ddb7	d58f831fdbe3588a	Reviewed changes to native outcome checks and directory coverage. Checked installed workflow tests.	holds
+2026-12-15T12:28:09Z	inventory	mutate	647ddb7	d58f831fdbe3588a	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/inventory.txt	killed 3 of 3
+2026-12-15T12:28:09Z	ldap-write	run	647ddb7	92f1b8df75d7c554	exit 0, 0.3 s	holds
+2026-12-15T12:28:10Z	ldap-write	sync	647ddb7	92f1b8df75d7c554	Reviewed changes to native outcome checks and directory coverage. Checked installed workflow tests.	holds
+2026-12-15T12:28:11Z	ldap-write	mutate	647ddb7	92f1b8df75d7c554	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/ldap-write.txt	killed 1 of 1
+2026-12-15T12:28:11Z	webhook-recovery	run	647ddb7	8f4f93e34879146e	exit 0, 0.3 s	holds
+2026-12-15T12:28:13Z	webhook-recovery	mutate	647ddb7	8f4f93e34879146e	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/webhook-recovery.txt	killed 2 of 2
+2026-12-15T12:46:01Z	job-contracts	add	1cdd4c9	433fe6ea240c34ab	Require secure spec agreement, fresh workflow results and new telemetry.	unchecked
+2026-12-15T12:46:01Z	inventory	run	1cdd4c9	849ded2eeffb21ea	exit 0, 0.1 s	holds
+2026-12-15T12:46:02Z	inventory	sync	1cdd4c9	849ded2eeffb21ea	Check visible entries and both local link sources	holds
+2026-12-15T12:46:03Z	inventory	mutate	1cdd4c9	849ded2eeffb21ea	killed 7, survived 0, invalid 0. 7 planted. Report in verify/mutation/inventory.txt	killed 7 of 7
+2026-12-15T12:46:03Z	webhook-recovery	run	1cdd4c9	9eefc9694a3a4a9d	exit 0, 0.2 s	holds
+2026-12-15T12:46:03Z	webhook-recovery	sync	1cdd4c9	9eefc9694a3a4a9d	Count receiver totals and fail all incorrect responses	holds
+2026-12-15T12:46:04Z	webhook-recovery	mutate	1cdd4c9	9eefc9694a3a4a9d	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/webhook-recovery.txt	killed 2 of 2
+2026-12-15T12:46:04Z	job-contracts	run	1cdd4c9	433fe6ea240c34ab	exit 0, 0.2 s	holds
+2026-12-15T12:46:05Z	job-contracts	sync	1cdd4c9	433fe6ea240c34ab	Test embedded scripts against false positives	holds
+2026-12-15T12:46:06Z	job-contracts	mutate	1cdd4c9	433fe6ea240c34ab	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/job-contracts.txt	killed 3 of 3
+2026-12-15T12:47:45Z	inventory	run	0122bab	849ded2eeffb21ea	exit 0, 0.1 s	holds
+2026-12-15T12:47:45Z	ldap-write	run	0122bab	92f1b8df75d7c554	exit 0, 0.1 s	holds
+2026-12-15T12:47:45Z	webhook-recovery	run	0122bab	9eefc9694a3a4a9d	exit 0, 0.1 s	holds
+2026-12-15T12:47:45Z	job-contracts	run	0122bab	433fe6ea240c34ab	exit 0, 0.2 s	holds
+2026-12-15T12:51:40Z	inventory	amend	0122bab	9378d75bf14f018e	was {"property":"Each scenario, supporting directory and named runbook has one verification entry.","covers":"tests/test_scenario_inventory.py,README.md,VERIFICATION.md","command":"python3 -m unittest discover -s tests -p test_scenario_inventory.py","level":"exhaustive"} evidence: The direct guide links now target headings rather than a padded table.	unchecked
+2026-12-15T12:51:40Z	inventory	run	0122bab	9378d75bf14f018e	exit 0, 0.1 s	holds
+2026-12-15T12:51:40Z	inventory	sync	0122bab	9378d75bf14f018e	Checked all direct links, visible entries and pending requirements	holds
+2026-12-15T12:51:41Z	inventory	mutate	0122bab	9378d75bf14f018e	killed 8, survived 0, invalid 0. 8 planted. Report in verify/mutation/inventory.txt	killed 8 of 8
+2026-12-15T12:57:03Z	inventory	amend	b1e03b4	e30ae865fa9e3b9f	was {"property":"Every retained guide links to its own visible verification entry. Every scenario names evidence and an outstanding prerequisite.","covers":"tests/test_scenario_inventory.py,README.md,VERIFICATION.md,extensions/http-webhook-connector/README.md,extensions/isolated-tool-sandbox/README.md,extensions/persistent-multiservice/README.md,models/hosted-provider/README.md,models/local-serving/README.md,monitoring/grafana-prometheus/README.md,monitoring/grafana-prometheus/dashboards/README.md,monitoring/grafana-prometheus/tomo/README.md,monitoring/platform-observability/README.md,multi-tenancy/tomo-shared-workrooms/README.md,networking/controlled-outbound-access/README.md,networking/external-access/README.md,networking/gateway-api-external-access/README.md,operations/apply-overrides-reinstall/README.md,operations/backup-restore/README.md,operator/adoption/README.md,operator/chart-upgrades/README.md,operator/deletion/README.md,operator/deployment-profiles/README.md,operator/drift-repair/README.md,operator/extensions/README.md,operator/failure-diagnosis/README.md,operator/first-chat/README.md,operator/lifecycle-journeys/README.md,operator/metadata-catalog/README.md,operator/model-serving/README.md,operator/namespace-scopes/README.md,operator/production-secure/README.md,operator/quickstart/README.md,operator/registry/README.md,operator/retention-recovery/README.md,operator/reviewed-image-inventory/README.md,operator/transport-scopes/README.md,operator/upgrades/README.md,scheduling/application-api-autoscaling/README.md,scheduling/multi-zone/README.md,security/authentication/README.md,security/certificate-lifecycle/README.md,security/consent-banner/README.md,security/egress/README.md,security/external-edge/README.md,security/failure-modes/README.md,security/ldap/README.md,security/ldap/keycloak-federation/README.md,security/ldap/ldap-samples/README.md,security/migration/README.md,security/rebac/README.md,security/rotation-drain/README.md,security/tls-trust/README.md,troubleshooting/diagnostic-commands/README.md,troubleshooting/healthcheck-probe/README.md","command":"python3 -m unittest discover -s tests -p test_scenario_inventory.py","level":"exhaustive"} evidence: Changed the report labels and category navigation following the fourth review.	unchecked
+2026-12-15T12:57:03Z	inventory	run	b1e03b4	e30ae865fa9e3b9f	exit 0, 0.1 s	holds
+2026-12-15T12:57:03Z	inventory	sync	b1e03b4	e30ae865fa9e3b9f	Verified scenarios, supporting guides, named runbook, categories and environment-specific evidence	holds
+2026-12-15T12:57:10Z	inventory	mutate	b1e03b4	e30ae865fa9e3b9f	killed 9, survived 0, invalid 0. 9 planted. Report in verify/mutation/inventory.txt	killed 9 of 9
+2026-12-15T13:08:50Z	job-contracts	amend	8e567e4	4558ef0b08e5ef9a	was {"property":"Require secure spec agreement, fresh workflow results and new telemetry.","covers":"tests/test_example_jobs.py,operator/production-secure/policy-check.yaml,extensions/persistent-multiservice/workflow-check.yaml,monitoring/platform-observability/telemetry-check.yaml","command":"python3 -m unittest discover -s tests -p test_example_jobs.py","level":"sampled"} evidence: Final review required a first success before disruption and successful samples across replacement.	unchecked
+2026-12-15T13:08:51Z	job-contracts	run	8e567e4	4558ef0b08e5ef9a	exit 0, 1.7 s	holds
+2026-12-15T13:08:53Z	job-contracts	sync	8e567e4	4558ef0b08e5ef9a	Checked progress markers and non-200 response handling in the continuity Job	holds
+2026-12-15T13:09:02Z	job-contracts	mutate	8e567e4	4558ef0b08e5ef9a	killed 4, survived 0, invalid 0. 4 planted. Report in verify/mutation/job-contracts.txt	killed 4 of 4
+2026-12-15T13:09:04Z	inventory	run	8e567e4	a858d637267d36a6	exit 0, 0.7 s	holds
+2026-12-15T13:09:06Z	inventory	sync	8e567e4	a858d637267d36a6	Checked final review edits including deployment prerequisites and native dry-run labels	holds
+2026-12-15T13:09:09Z	inventory	mutate	8e567e4	a858d637267d36a6	killed 9, survived 0, invalid 0. 9 planted. Report in verify/mutation/inventory.txt	killed 9 of 9
+2026-12-15T13:09:10Z	inventory	run	8e567e4	a858d637267d36a6	exit 0, 0.3 s	holds
+2026-12-15T13:09:10Z	ldap-write	run	8e567e4	92f1b8df75d7c554	exit 0, 0.4 s	holds
+2026-12-15T13:09:10Z	webhook-recovery	run	8e567e4	9eefc9694a3a4a9d	exit 0, 0.5 s	holds
+2026-12-15T13:09:11Z	job-contracts	run	8e567e4	4558ef0b08e5ef9a	exit 0, 0.6 s	holds
