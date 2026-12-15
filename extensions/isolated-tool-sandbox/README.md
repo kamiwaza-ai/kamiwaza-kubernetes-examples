@@ -49,6 +49,10 @@ The controller requests deletion after 15 seconds. On restart and every 15 secon
 
    ```bash
    set -euo pipefail
+   manager_record=${MANAGER_RECORD:?Select manager.json from the original quickstart receipt directory}
+   jq -e --arg context "${EXPECTED_CONTEXT:?}" 'select(.context==$context and .namespace=="kamiwaza-examples-system" and .release=="kamiwaza-platform-operator")' "$manager_record" >/dev/null
+   MANAGER_NS_UID=$(jq -er .namespaceUID "$manager_record")
+   MANAGER_REVISION=$(jq -er .revision "$manager_record")
    manager=(helm --kube-context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system)
    manager_check() {
      test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace kamiwaza-examples-system -o jsonpath='{.metadata.uid}')" = "${MANAGER_NS_UID:?}"
@@ -134,12 +138,12 @@ The controller requests deletion after 15 seconds. On restart and every 15 secon
    receipt=$(mktemp "$check_dir/check.XXXXXXXX")
    cp "$check_dir/application.target" "$receipt.target"
    printf 'Creation receipts: %s\n' "$receipt"
-   kubectl --context "$EXPECTED_CONTEXT" create -f tool-check.yaml -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' >"$receipt"
+   kubectl --context "$EXPECTED_CONTEXT" --request-timeout=30s create -f tool-check.yaml -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' >"$receipt"
    cat "$receipt"
    job_uid=$(awk '$1=="Job" && $2=="tool-check" {print $3}' "$receipt")
    test -n "$job_uid"
    kubectl --context "$EXPECTED_CONTEXT" -n kw-tool-sandbox wait --for=condition=Complete job/tool-check --timeout=5m
-   test "${job_uid:?}" = "$(kubectl -n kw-tool-sandbox get job/tool-check -o jsonpath='{.metadata.uid}')"
+   test "${job_uid:?}" = "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kw-tool-sandbox get job/tool-check -o jsonpath='{.metadata.uid}')"
    ```
 
 ## Verification

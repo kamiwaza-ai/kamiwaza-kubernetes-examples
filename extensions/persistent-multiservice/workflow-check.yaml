@@ -11,6 +11,13 @@ metadata:
   namespace: kw-persistent-extension
 rules:
   - apiGroups:
+      - apps
+    resources:
+      - replicasets
+      - deployments
+    verbs:
+      - get
+  - apiGroups:
       - ""
     resources:
       - pods
@@ -153,10 +160,33 @@ spec:
                   )
 
 
+              def controller(obj, kind):
+                  owners = [ref for ref in obj["metadata"].get("ownerReferences", []) if ref.get("controller")]
+                  if len(owners) != 1 or owners[0]["kind"] != kind:
+                      raise SystemExit("unexpected worker controller")
+                  return owners[0]
+
+
+              def verify_worker(pod):
+                  apps = "/apis/apps/v1/namespaces/kw-persistent-extension/"
+                  child = pod
+                  for kind, resource in [("ReplicaSet", "replicasets"), ("Deployment", "deployments")]:
+                      ref = controller(child, kind)
+                      child = kube(apps + resource + "/" + ref["name"])
+                      if child["metadata"]["uid"] != ref["uid"] or child["metadata"].get("deletionTimestamp"):
+                          raise SystemExit("worker controller changed")
+                  if child["metadata"]["uid"] != os.environ["WORKER_UID"]:
+                      raise SystemExit("wrong worker Deployment")
+                  owner = controller(child, "Extension")
+                  if owner["name"] != "persistent-workflow" or owner["uid"] != os.environ["EXTENSION_UID"]:
+                      raise SystemExit("wrong worker Extension")
+
+
               original = kube(path)["items"]
               if len(original) != 1 or not ready(original[0]):
                   raise SystemExit("expected one stable Ready worker before eviction")
               old = original[0]
+              verify_worker(old)
               name = old["metadata"]["name"]
               uid = old["metadata"]["uid"]
               eviction = {
@@ -173,6 +203,7 @@ spec:
               for _ in range(120):
                   items = kube(path)["items"]
                   if len(items) == 1 and items[0]["metadata"]["uid"] != uid and ready(items[0]):
+                      verify_worker(items[0])
                       break
                   time.sleep(1)
               else:

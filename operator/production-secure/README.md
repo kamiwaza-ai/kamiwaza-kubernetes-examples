@@ -17,6 +17,8 @@ Administrator policy lives in `operator-values.yaml`. Platform intent lives in
 
 This example keeps telemetry export off.
 
+Use the installation commands only for fresh creation. For an existing platform skip installation, creation, the check Job and cleanup. Use only the read-only observations under Verification with the approved `EXPECTED_CONTEXT`. Never claim a fresh check result for that path.
+
 ## Prerequisites
 
 - Use the Kubernetes version, certificates, and release inputs from the [quickstart](../quickstart/).
@@ -24,15 +26,14 @@ This example keeps telemetry export off.
 - The Prometheus Operator CRDs, because `adminPolicy.observability.monitoring.enabled` is `true`.
 - Nodes that carry the label `topology.kubernetes.io/zone`.
 - A StorageClass. Replace `example-rwo` in both files.
-- Every exact-name Secret in `platform.yaml` under `spec.secrets.existing`, plus `registry-pull` and `kamiwaza-registry-credentials`, from your secret-management system.
+- Access to provision every exact-name Secret in `platform.yaml` under `spec.secrets.existing`, plus `registry-pull` and `kamiwaza-registry-credentials`, from your secret-management system.
 - For source charts, add all three matching `platformTransport` pins from the quickstart. Stop if one is missing, all zero, or not pullable.
 
 Replace all `example.invalid` values. Keep administrator values in a separately protected source. Tenant users receive only namespaced custom-resource permissions.
 
 ## Install the operator
 
-On a dedicated test cluster, create `namespace.yaml` before installing the manager.
-Add the pull Secrets in their target namespaces. Run the command with the quickstart chart inputs:
+On a dedicated test cluster, first create both fresh namespaces. If either exists, stop for review. Keep the partial receipt on failure.
 
 ```bash
 set -euo pipefail
@@ -42,6 +43,17 @@ secure_record=$(mktemp -d)
 printf 'Creation receipts: %s\n' "$secure_record"
 kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s create -f namespace.yaml -o jsonpath='{.metadata.uid}' >"$secure_record/namespace"
 printf '%s\n' "$EXPECTED_CONTEXT" >"$secure_record/context"
+kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s create namespace kamiwaza-examples-system \
+  -o jsonpath='{.metadata.uid}' >"$secure_record/manager-namespace"
+```
+
+Pause here. Provision the tenant Secrets listed above in `kw-production-secure` and the manager's image pull Secret in `kamiwaza-examples-system`. Confirm their names and access with the secret administrator before proceeding. Supply the quickstart chart inputs and verify the original namespace UIDs:
+
+```bash
+for pair in kw-production-secure:namespace kamiwaza-examples-system:manager-namespace; do
+  uid=$(<"$secure_record/${pair#*:}")
+  test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace "${pair%:*}" -o jsonpath='{.metadata.uid}')" = "${uid:?}"
+done
 helm --kube-context "$EXPECTED_CONTEXT" install kamiwaza-platform-operator \
   "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
   "${chart_version_args[@]}" \
@@ -56,8 +68,6 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system rollout st
 The values set `rbac.transportManager.enabled: true`. The chart refuses `adminPolicy.transport` without it.
 
 ## Apply and observe
-
-Use the installation commands only for fresh creation. For an existing platform skip installation, creation, the check Job and cleanup. Use only the read-only observations under Verification with the approved `EXPECTED_CONTEXT`. Never claim a fresh check result for that path.
 
 ```bash
 secure_target() {
@@ -120,7 +130,10 @@ blocked. Do not patch status or remove finalizers to bypass the condition.
 set -euo pipefail
 secure_target
 platform_uid=$(<"$secure_record/platform")
-jq -n --arg uid "${platform_uid:?}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
+version=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kw-production-secure get kamiwazaplatform kamiwaza -o json |
+  jq -er --arg uid "${platform_uid:?}" 'select(.metadata.uid==$uid and .metadata.deletionTimestamp==null and .spec.deletionPolicy=="RetainData") | .metadata.resourceVersion')
+jq -n --arg uid "$platform_uid" --arg rv "${version:?}" \
+  '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid,resourceVersion:$rv}}' |
   kubectl --context "$EXPECTED_CONTEXT" --request-timeout=30s delete --raw \
     /apis/platform.kamiwaza.ai/v1alpha1/namespaces/kw-production-secure/kamiwazaplatforms/kamiwaza -f - >/dev/null
 kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-production-secure get pvc,secret

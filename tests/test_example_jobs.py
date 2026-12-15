@@ -5,6 +5,7 @@ import os
 import re
 import unittest
 import urllib.error
+import urllib.request
 from pathlib import Path
 from unittest.mock import mock_open, patch
 
@@ -26,7 +27,7 @@ def run_check(path, replies):
     job = next(doc for doc in docs if doc["kind"] == "Job")
     script = job["spec"]["template"]["spec"]["containers"][0]["args"][0]
     with (
-        patch.dict(os.environ, KUBERNETES_SERVICE_HOST="api.invalid", KUBERNETES_SERVICE_PORT_HTTPS="443", KUBERNETES_SERVICE_PORT="443"),
+        patch.dict(os.environ, EXTENSION_UID="app", WORKER_UID="deploy", KUBERNETES_SERVICE_HOST="api.invalid", KUBERNETES_SERVICE_PORT_HTTPS="443", KUBERNETES_SERVICE_PORT="443"),
         patch("time.sleep"), patch("ssl.create_default_context"),
         patch("builtins.open", mock_open(read_data="test")),
         patch("urllib.request.urlopen", side_effect=replies) as fetch,
@@ -47,6 +48,40 @@ class JobTest(unittest.TestCase):
             self.assertIsNotNone(value, option)
             self.assertTrue(0 < int(value[1]) < deadline)
 
+    def test_catalog_jobs_reject_redirects_and_unexpected_statuses(self):
+        jobs = yaml.safe_load_all((ROOT / "operator/metadata-catalog/base/catalog-checks.yaml").read_text())
+        for job in jobs:
+            script = job["spec"]["template"]["spec"]["containers"][0]["args"][0]
+            readback = "def read(kind)" in script
+            environment = dict(CATALOG_URL="https://catalog.invalid/api/catalog", TOKEN="test",
+                               RECEIPT=json.dumps({"dataset": "urn:dataset", "container": "urn:container"}))
+            scope = {}
+            replies = [] if readback else [response([]), response([])]
+            with patch.dict(os.environ, environment), patch("ssl.create_default_context"), \
+                    patch.object(urllib.request.OpenerDirector, "open", side_effect=[*replies, SystemExit("stop")]) as request:
+                with self.assertRaisesRegex(SystemExit, "stop"):
+                    exec(script, scope)
+                handlers = [h for h in scope["opener"].handlers if isinstance(h, urllib.request.HTTPRedirectHandler)]
+                self.assertEqual(len(handlers), 1)
+                for status in (301, 302, 307, 308):
+                    self.assertIsNone(handlers[0].redirect_request(
+                        request.call_args.args[0], None, status, "", {}, "https://other.invalid/"))
+                request.side_effect = None
+                for status in (200, 201, 204, 302):
+                    request.return_value = response({}, status)
+                    read = (lambda: scope["read"]("dataset")) if readback else (lambda: scope["listing"]("/datasets/"))
+                    if status == 200:
+                        self.assertEqual(read(), {})
+                    else:
+                        with self.assertRaises(SystemExit):
+                            read()
+                    if not readback:
+                        request.return_value = response("urn:dataset", status)
+                        if status in (200, 201):
+                            self.assertEqual(scope["create"]("/datasets/", "sample"), "urn:dataset")
+                        else:
+                            with self.assertRaises(SystemExit):
+                                scope["create"]("/datasets/", "sample")
     def test_worker_isolation_applies_to_every_container(self):
         job = "extensions/isolated-tool-sandbox/tool-check.yaml"
         labels = {"kamiwaza.io/sandbox": "true", "kamiwaza.io/parent-extension": "isolated-tool"}
@@ -134,11 +169,28 @@ class JobTest(unittest.TestCase):
         old["status"] = new["status"]
         with self.assertRaisesRegex(SystemExit, "stable Ready worker"):
             run_check(job, [missing, response(task, 201), response(task), response({"items": [old, new]})])
-        output, calls = run_check(job, [
-            missing, response(task, 201), response(task), response({"items": [old]}),
-            response({}), response({"items": [old, new]}), response({"items": [new]}), response(task),
-        ])
+        def owned(uid, kind, name, owner):
+            return {"metadata": {"uid": uid, "ownerReferences": [
+                {"controller": True, "kind": kind, "name": name, "uid": owner}]}}
+
+        for pod in (old, new):
+            pod["metadata"].update(owned(pod["metadata"]["uid"], "ReplicaSet", "workers", "rs")["metadata"])
+        replica = owned("rs", "Deployment", "worker", "deploy")
+        deployment = owned("deploy", "Extension", "persistent-workflow", "app")
+        foreign = owned("deploy", "Extension", "persistent-workflow", "other")
+
+        def exercise(before, after):
+            return run_check(job, [
+                missing, response(task, 201), response(task), response({"items": [old]}),
+                response(replica), response(before), response({}), response({"items": [old, new]}),
+                response({"items": [new]}), response(replica), response(after), response(task),
+            ])
+
+        for before, after in [(foreign, deployment), (deployment, foreign)]:
+            with self.assertRaisesRegex(SystemExit, "wrong worker Extension"):
+                exercise(before, after)
+        output, calls = exercise(deployment, deployment)
         self.assertIn("survived worker replacement", output)
         self.assertEqual(calls[-1].args[0].selector, "/tasks/fresh")
-        eviction = json.loads(calls[4].args[0].data)
+        eviction = json.loads(calls[6].args[0].data)
         self.assertEqual(eviction["deleteOptions"]["preconditions"], {"uid": "old"})

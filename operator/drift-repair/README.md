@@ -37,7 +37,15 @@ selected_deployment() {
         .controller and .kind=="KamiwazaPlatform" and .uid==$owner)) |
       [$context,$ns,$owner,.metadata.name,.metadata.uid]|@tsv'
 }
+platform_baseline() {
+  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NS" get kamiwazaplatform kamiwaza -o json |
+    jq -er --arg uid "$APPROVED_PLATFORM_UID" '.metadata.generation as $g |
+      select(.metadata.uid==$uid and .status.observedGeneration==$g and (.status.currentVersion|length)>0 and
+        any(.status.conditions[]; .type=="Ready" and .status=="True" and .observedGeneration==$g)) |
+      [$g,.status.currentVersion]|@tsv'
+}
 selected_deployment >"$proof/selected"
+platform_baseline >"$proof/platform"
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get kamiwazaplatform kamiwaza \
   -o custom-columns=GENERATION:.metadata.generation,OBSERVED:.status.observedGeneration,CURRENT:.status.currentVersion,READY:'.status.conditions[?(@.type=="Ready")].status'
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get deployments \
@@ -63,6 +71,7 @@ The Secret command prints names and metadata only.
 Review the frontend UID in `$proof/selected`. Use only that stateless workload. Stop on any identity change.
 
 ```bash
+platform_baseline | cmp "$proof/platform" -
 selected_deployment | cmp "$proof/selected" -
 OLD_UID=$(cut -f5 "$proof/selected")
 jq -n --arg uid "${OLD_UID:?}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
@@ -77,8 +86,11 @@ The operator watches its owned Deployments. It recreates the missing object in t
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait --for=create "deployment/${TARGET_DEPLOYMENT}" --timeout=5m
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" rollout status "deployment/${TARGET_DEPLOYMENT}" --timeout=10m
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=10m
-NEW_UID="$(kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get deployment "${TARGET_DEPLOYMENT}" -o jsonpath='{.metadata.uid}')"
-test "${OLD_UID}" != "${NEW_UID}"
+selected_deployment >"$proof/recovered"
+cut -f1-4 "$proof/selected" | cmp - <(cut -f1-4 "$proof/recovered")
+NEW_UID=$(cut -f5 "$proof/recovered")
+test "${OLD_UID:?}" != "${NEW_UID:?}"
+platform_baseline | cmp "$proof/platform" -
 ```
 
 After rollout, verify a real request to the recovered workload through Envoy.

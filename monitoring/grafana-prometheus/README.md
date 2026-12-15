@@ -87,13 +87,14 @@ kubectl --context "$APPROVED_LOG_CONTEXT" get pods -n monitoring -l app.kubernet
 
 Only after checking log ingestion and access controls, have the Grafana administrator add a server-side Loki datasource named `Loki` in the restricted organization. Use `http://loki.monitoring.svc.cluster.local:3100`, a 5000-line limit and **Save & test**. Do not make it the default. Remove the datasource when withdrawing logging.
 
-**Optional PostgreSQL exporter.** Require a dedicated namespace with restricted Pod labels and no existing exporter or matching access rule. Skip it unless the DBA has provisioned `platform_metrics` with only the required monitoring privileges and a dedicated `postgres-exporter-login` Secret. Never use the Core owner account. Require a verified TLS connection, a matching Service DNS name and the site CA mounted for the exporter. Review the target chart’s rendered connection settings before installing. If the server cannot meet these requirements, leave the exporter disabled and mark its panels unverified.
+**Optional PostgreSQL exporter.** Use an exclusive install and retirement window and the Helm Secret storage driver. An administrator must be able to read the specific revision Secret's metadata. Keep the release UID private. If an older receipt lacks the original revision UID, stop for administrator reconciliation; never reconstruct it from a later lookup. Require a dedicated namespace with restricted Pod labels and no existing exporter or matching access rule. Skip it unless the DBA has provisioned `platform_metrics` with only the required monitoring privileges and a dedicated `postgres-exporter-login` Secret. Never use the Core owner account. Require a verified TLS connection, a matching Service DNS name and the site CA mounted for the exporter. Review the target chart’s rendered connection settings before installing. If the server cannot meet these requirements, leave the exporter disabled and mark its panels unverified.
 
 ```bash
 set -euo pipefail
 umask 077
 test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
 receipt=$(mktemp -d)
+export HELM_DRIVER=secret
 printf 'Private exporter receipts: %s\n' "$receipt"
 printf '%s\n' "$EXPECTED_CONTEXT" >"$receipt/context"
 kubectl --context "${EXPECTED_CONTEXT:?}" get namespace kamiwaza -o jsonpath='{.metadata.uid}' >"$receipt/namespace"
@@ -103,7 +104,11 @@ helm --kube-context "${EXPECTED_CONTEXT:?}" install postgres-exporter \
   --version 8.2.0 -n kamiwaza \
   -f monitoring/grafana-prometheus/exporters/postgres-exporter-values.yaml \
   -f "${EXPORTER_TLS_VALUES:?Set the reviewed site TLS configuration}" -o json |
-  jq -er '.version' >"$receipt/revision"
+  jq -er 'select(.info.status=="deployed") | .version' >"$receipt/revision"
+release_secret="sh.helm.release.v1.postgres-exporter.v$(<"$receipt/revision")"
+kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kamiwaza get secret "$release_secret" \
+  -o jsonpath='{.metadata.uid}' >"$receipt/release-uid"
+test -s "$receipt/release-uid"
 kubectl --context "${EXPECTED_CONTEXT:?}" create -f monitoring/grafana-prometheus/exporters/postgres-exporter-networkpolicy.yaml \
   -o jsonpath='{.metadata.uid}' >"$receipt/policy"
 ```
@@ -116,6 +121,10 @@ test "$(<"${receipt:?}/context")" = "${EXPECTED_CONTEXT:?}"
 test "$(kubectl config current-context)" = "$EXPECTED_CONTEXT"
 ns_uid=$(<"$receipt/namespace")
 test "$(kubectl --context "${EXPECTED_CONTEXT:?}" get namespace kamiwaza -o jsonpath='{.metadata.uid}')" = "${ns_uid:?}"
+export HELM_DRIVER=secret
+release_uid=$(<"$receipt/release-uid")
+release_secret="sh.helm.release.v1.postgres-exporter.v$(<"$receipt/revision")"
+test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kamiwaza get secret "$release_secret" -o jsonpath='{.metadata.uid}')" = "${release_uid:?}"
 uid=$(<"$receipt/policy")
 test "$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza get networkpolicy allow-postgres-exporter-durable-data -o jsonpath='{.metadata.uid}')" = "${uid:?}"
 helm --kube-context "${EXPECTED_CONTEXT:?}" -n kamiwaza status postgres-exporter -o json |
@@ -222,7 +231,7 @@ The earlier stack targeted a different platform. The `keycloak` and `core-rayclu
 
 ## Verification
 
-Use Bash, jq and curl. Set `PLATFORM_NS` and `PLATFORM_NAME` from the approved installation. Prepare `EXPECTED_TARGETS` independently from the approved scrape plan and Pod inventory: one tab-separated namespace, job and instance per target, including every expected replica. Do not generate it from Prometheus. Set `GRAFANA_URL` to this stack's approved HTTPS origin and `GRAFANA_NETRC` to a protected, host-specific read-only credential file. If either API is unavailable, leave verification incomplete.
+Use Bash, jq and curl. Set `PLATFORM_NS` and `PLATFORM_NAME` from the approved installation. Prepare `EXPECTED_TARGETS` independently from the approved scrape plan and Pod inventory: one tab-separated namespace, job and instance per target, including every expected replica. Do not generate it from Prometheus. Set `STACK_MODE=fresh` for the full stack. For an existing stack set `STACK_MODE=existing`, `PROMETHEUS_NS`, `PROMETHEUS_SERVICE` and `PROMETHEUS_PORT` from the approved scrape plan. Set `DASHBOARD_SELECTION` to the path of a reviewed file with one dashboard name per line (for example `kam-01`), or explicitly to `none` for metrics only. When checking dashboards, set `GRAFANA_URL` to this stack's approved HTTPS origin and `GRAFANA_NETRC` to a protected, host-specific read-only credential file. If either API is unavailable, leave verification incomplete.
 
 ```bash
 (
@@ -230,10 +239,33 @@ Use Bash, jq and curl. Set `PLATFORM_NS` and `PLATFORM_NAME` from the approved i
   umask 077
   test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
   [[ ${PLATFORM_NS:?} =~ ^[a-z0-9-]+$ && ${PLATFORM_NAME:?} =~ ^[a-z0-9.-]+$ ]]
-  [[ ${GRAFANA_URL:?} == https://* && -s ${EXPECTED_TARGETS:?} ]]
+  test -s "${EXPECTED_TARGETS:?}"
+  dashboards=()
+  case "${STACK_MODE:?}" in
+    fresh)
+      PROMETHEUS_NS=monitoring
+      PROMETHEUS_SERVICE=kube-prometheus-stack-prometheus
+      PROMETHEUS_PORT=9090
+      dashboards=(monitoring/grafana-prometheus/dashboards/*.json)
+      test "${#dashboards[@]}" = 10 ;;
+    existing)
+      if [[ ${DASHBOARD_SELECTION:?} != none ]]; then
+        mapfile -t selected <"$DASHBOARD_SELECTION"
+        ((${#selected[@]} > 0))
+        for name in "${selected[@]}"; do
+          [[ $name =~ ^kam-[0-9]{2}$ ]]
+          matches=(monitoring/grafana-prometheus/dashboards/"$name"-*.json)
+          test "${#matches[@]}" = 1 && test -f "${matches[0]}" || exit 1
+          test "$(jq -er .metadata.name "${matches[0]}")" = "$name"
+          dashboards+=("${matches[0]}")
+        done
+      fi ;;
+    *) exit 1 ;;
+  esac
+  if ((${#dashboards[@]})); then [[ ${GRAFANA_URL:?} == https://* ]]; fi
+  [[ ${PROMETHEUS_NS:?} =~ ^[a-z0-9-]+$ && ${PROMETHEUS_SERVICE:?} =~ ^[a-z0-9-]+$ && ${PROMETHEUS_PORT:?} =~ ^[0-9]+$ ]]
   work=$(mktemp -d)
-  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get servicemonitors,podmonitors -n monitoring
-  kubectl --context "$EXPECTED_CONTEXT" -n monitoring port-forward --address 127.0.0.1 svc/kube-prometheus-stack-prometheus :9090 >"$work/forward" 2>&1 &
+  kubectl --context "$EXPECTED_CONTEXT" -n "$PROMETHEUS_NS" port-forward --address 127.0.0.1 "svc/$PROMETHEUS_SERVICE" ":$PROMETHEUS_PORT" >"$work/forward" 2>&1 &
   forward=$!
   trap 'kill "$forward" 2>/dev/null || :; wait "$forward" || :; rm -f "$work/forward" "$work/dashboard"; rmdir "$work"' EXIT
   for attempt in {1..50}; do
@@ -257,7 +289,7 @@ Use Bash, jq and curl. Set `PLATFORM_NS` and `PLATFORM_NAME` from the approved i
       ($plan | split("\n") | map(select(length>0))) as $expected |
       ($expected|length)>0 and any($expected[]; startswith($ns+"\t")) and
       all($expected[]; (split("\t")|length)==3) and (($expected - $healthy)|length)==0' >/dev/null
-  for file in monitoring/grafana-prometheus/dashboards/*.json; do
+  for file in "${dashboards[@]}"; do
     name=$(jq -er '.metadata.name | select(test("^kam-[0-9]{2}$"))' "$file")
     code=$(curl -q -fsS --connect-timeout 5 --max-time 30 --netrc-file "${GRAFANA_NETRC:?}" -o "$work/dashboard" -w '%{http_code}' \
       "${GRAFANA_URL%/}/apis/dashboard.grafana.app/v2/namespaces/default/dashboards/$name")

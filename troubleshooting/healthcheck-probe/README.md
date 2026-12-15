@@ -102,6 +102,19 @@ done
 A probe is rendered from somewhere. Patch the **owner**, not the live Deployment, or
 your change is reverted on the next reconcile.
 
+Before a rollout, set `WORKLOAD_NS`, `DEPLOYMENT`, `SELECTOR` and `EXPECTED_CONTEXT` from the approved workload. For an extension also set `EXT_KIND` (`extension` or `kamiwazaextension`), `EXT_NS`, `EXT_NAME` and the recorded `EXT_UID`. Use one shell in an exclusive change window. Capture the original Deployment and Pods before changing the owner:
+
+```bash
+set -euo pipefail
+umask 077
+client=(kubectl --context "${EXPECTED_CONTEXT:?}" -n "${WORKLOAD_NS:?}")
+probe_record=$(mktemp -d)
+"${client[@]}" --request-timeout=15s get deployment "${DEPLOYMENT:?}" -o json |
+  jq -e '.metadata | {uid,generation}' >"$probe_record/deployment"
+"${client[@]}" --request-timeout=15s get pods -l "${SELECTOR:?}" -o json |
+  jq -e '[.items[].metadata.uid] | select(length>0)' >"$probe_record/pods"
+```
+
 ### A. Kamiwaza extension (operator-owned)
 
 The Kamiwaza Platform Operator (`kamiwaza-platform-operator`, in `kamiwaza-system` by default) renders extension Deployments. It re-renders a Deployment that you edit directly, so change the owner instead. Extension workloads run in the namespace named by the administrator policy value `extensions.runtimeNamespace`.
@@ -187,20 +200,42 @@ Edit the manifest in source and re-apply (`kubectl apply -f`), or
 
 ## Verify the fix
 
-Set `WORKLOAD_NS`, `DEPLOYMENT` and `SELECTOR` from the approved workload. For an extension, also supply the installed `EXT_KIND` (`extension` or `kamiwazaextension`), `EXT_NS` and `EXT_NAME`. Use a bounded check. On timeout retain both workload and owner status and stop:
+After the owner reconciles the change, set `ROLLOUT_GENERATION` to the reviewed new Deployment generation. Review the rendered probe. Stop if it does not match the approved fix. Run the bounded check below. A timeout prints the workload and owner status before failure.
 
 ```bash
-set -euo pipefail
-client=(kubectl --context "${EXPECTED_CONTEXT:?}" -n "${WORKLOAD_NS:?}")
-"${client[@]}" --request-timeout=15s get deploy "${DEPLOYMENT:?}" \
-  -o jsonpath='{range .spec.template.spec.containers[*]}{.name}{": "}{.startupProbe}{"\n"}{end}'
 rc=0
-"${client[@]}" wait --for=condition=Ready pods -l "${SELECTOR:?}" --timeout=5m || rc=$?
-"${client[@]}" --request-timeout=15s get pods -l "$SELECTOR" -o wide || rc=1
+"${client[@]}" rollout status "deployment/$DEPLOYMENT" --timeout=5m || rc=$?
+for resource in deployment replicasets pods; do
+  if [[ $resource == deployment ]]; then args=("$DEPLOYMENT"); else args=(-l "$SELECTOR"); fi
+  "${client[@]}" --request-timeout=15s get "$resource" "${args[@]}" -o json >"$probe_record/$resource.json" || rc=1
+done
+jq '.items[] | {name:.metadata.name,status:.status}' "$probe_record/pods.json" || rc=1
 if [[ -n ${EXT_KIND:-} ]]; then
-  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "${EXT_NS:?}" get "$EXT_KIND" "${EXT_NAME:?}" -o jsonpath='{.status}' || rc=1
+  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "${EXT_NS:?}" get "$EXT_KIND" "${EXT_NAME:?}" -o json |
+    jq -e --arg kind "$EXT_KIND" --arg uid "${EXT_UID:?}" '
+      .status, (.metadata.uid==$uid and (.metadata.generation as $g |
+      if $kind=="extension" then any(.status.conditions[]; .type=="Ready" and .status=="True" and .observedGeneration==$g)
+      else $kind=="kamiwazaextension" and .status.phase=="Running" and (.status.services|length)>0 and
+        all(.status.services[]; .ready==true) end))' || rc=1
 fi
 test "$rc" = 0
+jq -e --argjson generation "${ROLLOUT_GENERATION:?}" --slurpfile old "$probe_record/deployment" \
+  --slurpfile original "$probe_record/pods" --slurpfile sets "$probe_record/replicasets.json" \
+  --slurpfile pods "$probe_record/pods.json" '
+  .metadata.uid as $uid | .metadata.annotations["deployment.kubernetes.io/revision"] as $revision |
+  [.spec.replicas, .status.updatedReplicas, .status.readyReplicas] as $counts |
+  [$sets[0].items[] | select(any(.metadata.ownerReferences[]; .controller and .uid==$uid))] as $owned |
+  [$owned[] | select(.metadata.annotations["deployment.kubernetes.io/revision"]==$revision)] as $current |
+  $uid==$old[0].uid and $generation>$old[0].generation and .metadata.generation==$generation and
+  .status.observedGeneration==$generation and ($counts|unique|length)==1 and .spec.replicas>0 and
+  ($revision|length)>0 and ($current|length)==1 and
+  all($owned[]; .metadata.uid==$current[0].metadata.uid or (.spec.replicas==0 and (.status.replicas // 0)==0)) and
+  ($pods[0].items|length)==.spec.replicas and all($pods[0].items[];
+    .metadata.uid as $pod | ($original[0]|index($pod))==null and .metadata.deletionTimestamp==null and
+    any(.metadata.ownerReferences[]; .controller and .uid==$current[0].metadata.uid) and
+    any(.status.conditions[]; .type=="Ready" and .status=="True") and
+    (.status.containerStatuses|length)>0 and all(.status.containerStatuses[]; .ready and .restartCount==0))' \
+  "$probe_record/deployment.json"
 ```
 
 **Pass:** the new Pod is `1/1 Running` with `restartCount: 0`, and the old ReplicaSet scales to 0. A native `Extension` reports `Ready=True`. A legacy `KamiwazaExtension` reports `phase: Running` and `ready: true` for every service.

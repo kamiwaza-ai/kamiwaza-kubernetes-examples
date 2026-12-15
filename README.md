@@ -139,6 +139,13 @@ Check the scenario index and verification entries from the repository root. CI r
 python3 -m unittest discover -s tests -p 'test_scenario_inventory.py'
 ```
 
+Run the offline catalog HTTP and worker identity fixtures with Python and PyYAML. To evaluate the shipped dashboard queries against synthetic series, put Prometheus `promtool` (tested with 2.53.3) on `PATH`. Neither check contacts a live service. They do not qualify the installed dashboards or the catalog API.
+
+```bash
+python3 -m unittest discover -s tests -p test_example_jobs.py
+python3 tests/verify_dashboard_queries.py
+```
+
 **Lint and format** ([pre-commit](https://pre-commit.com)):
 
 - Run `pre-commit install` from the repository root, then `pre-commit run --all-files`.

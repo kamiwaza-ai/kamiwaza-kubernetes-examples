@@ -1,0 +1,67 @@
+"""Run the dashboard's actual PromQL with offline promtool input series."""
+import json
+import subprocess
+import tempfile
+from pathlib import Path
+
+import yaml
+
+
+DASHBOARDS = Path(__file__).resolve().parents[1] / "monitoring/grafana-prometheus/dashboards"
+
+
+def check(dashboard, panel, series, expected):
+    query = dashboard[panel]["spec"]["data"]["spec"]["queries"][0]["spec"]["query"]["spec"]["expr"]
+    query = query.replace("$namespace", "lab").replace("$extension", "sample")
+    query = query.replace("$__range", "2m").replace("$__rate_interval", "2m")
+    return {
+        "interval": "1m",
+        "input_series": [{"series": name, "values": values} for name, values in series.items()],
+        "promql_expr_test": [{
+            "expr": query, "eval_time": "2m",
+            "exp_samples": [] if expected is None else [{"labels": "{}", "value": expected}],
+        }],
+    }
+
+
+def main():
+    data = json.loads((DASHBOARDS / "kam-04-data-infrastructure.json").read_text())["spec"]["elements"]
+    tomo = json.loads((DASHBOARDS / "kam-10-tomo-product.json").read_text())["spec"]["elements"]
+    pg = {}
+    for ns, instance, size, connections, capacity, commits in [
+        ("lab", "a", 10, 9, 10, 60), ("lab", "b", 20, 20, 100, 120), ("other", "c", 50, 50, 50, 600),
+    ]:
+        labels = f'job="postgres-exporter",namespace="{ns}",instance="{instance}"'
+        database = "{" + labels + ',datname="kamiwaza"}'
+        pg["pg_database_size_bytes" + database] = f"{size}+0x2"
+        pg["pg_stat_database_xact_commit" + database] = f"0+{commits}x2"
+        pg["pg_stat_activity_count" + database] = f"{connections}+0x2"
+        pg["pg_settings_max_connections{" + labels + "}"] = f"{capacity}+0x2"
+    store = {}
+    for instance, size, quota in [("a", 9, 10), ("b", 20, 100), ("c", 30, 0)]:
+        labels = f'{{job="core-etcd",namespace="lab",instance="{instance}"}}'
+        store["etcd_mvcc_db_total_size_in_bytes" + labels] = f"{size}+0x2"
+        store["etcd_server_quota_backend_bytes" + labels] = f"{quota}+0x2"
+    heap = {}
+    for instance, pool, used, capacity in [("a", "old", 8, 10), ("a", "new", 4, 10),
+                                           ("a", "unknown", 20, -1), ("b", "old", 25, 100)]:
+        labels = f'{{job="datahub-gms",namespace="lab",area="heap",instance="{instance}",id="{pool}"}}'
+        heap["jvm_memory_used_bytes" + labels] = f"{used}+0x2"
+        heap["jvm_memory_max_bytes" + labels] = f"{capacity}+0x2"
+    requests = 'kaizen_member_request_total{namespace="lab",extension="sample",outcome="success"}'
+    errors = requests.replace("success", "server_error")
+    tests = [
+        check(data, "pg-size", pg, 20), check(data, "pg-tx", pg, 3), check(data, "pg-connections", pg, 90),
+        check(data, "etcd-quota", store, 90), check(data, "catalog-heap", heap, 60),
+        check(tomo, "server-errors", {errors.replace("lab", "other"): "0 1 3"}, None),
+        check(tomo, "server-errors", {requests: "0 1 3"}, 0),
+        check(tomo, "server-errors", {requests: "0 1 3", errors: "0 1 3"}, 3),
+    ]
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "queries.yaml"
+        path.write_text(yaml.safe_dump({"tests": tests}))
+        subprocess.run(["promtool", "test", "rules", path.name], cwd=directory, check=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -176,7 +176,7 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 
 **Runtime (native):** Worker preceded API. Repeat submissions returned 201 then 200. A replacement worker read the original result. The workflow and webhook state claims kept their UIDs after root deletion.
 
-**Dry run (native):** The API accepted the revised workflow Job. The runtime test used a separate client and UID-guarded eviction.
+**Dry run (native):** The API accepted the previous workflow Job. The runtime test used a separate client and UID-guarded eviction. **Offline:** The current Job checks both worker controller chains against the installation UIDs. Its new permissions and behavior still require admission and runtime verification.
 
 **Still requires:** Run the revised Job in a disposable namespace. Test other storage classes separately.
 

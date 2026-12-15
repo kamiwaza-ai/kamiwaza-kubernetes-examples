@@ -1,6 +1,6 @@
 # Persistent multi-service extension
 
-> [A worker recovered its result. The revised check Job passed admission only.](../../VERIFICATION.md#persistent-extension)
+> [A worker recovered its result. The previous check Job passed admission. The owner checks are offline only.](../../VERIFICATION.md#persistent-extension)
 
 ## Purpose
 
@@ -29,6 +29,10 @@ Run a two-component extension. The `api` component depends on the `worker` compo
 
    ```bash
    set -euo pipefail
+   manager_record=${MANAGER_RECORD:?Select manager.json from the original quickstart receipt directory}
+   jq -e --arg context "${EXPECTED_CONTEXT:?}" 'select(.context==$context and .namespace=="kamiwaza-examples-system" and .release=="kamiwaza-platform-operator")' "$manager_record" >/dev/null
+   MANAGER_NS_UID=$(jq -er .namespaceUID "$manager_record")
+   MANAGER_REVISION=$(jq -er .revision "$manager_record")
    manager=(helm --kube-context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system)
    manager_check() {
      test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace kamiwaza-examples-system -o jsonpath='{.metadata.uid}')" = "${MANAGER_NS_UID:?}"
@@ -116,7 +120,7 @@ Run a two-component extension. The `api` component depends on the `worker` compo
    kubectl --context "$EXPECTED_CONTEXT" -n kw-persistent-extension wait --for=condition=Ready extension/persistent-workflow --timeout=15m
    ```
 
-5. Create the check resources only after the Extension is Ready. On failure, keep the file and compare each successful UID before removing that resource. Do not run whole-file cleanup after partial creation. For a repeat, verify ownership against the creation record and remove only the previous run’s resources in `workflow-check.yaml` first. Require a different Job UID.
+5. The check needs namespaced `get` on ReplicaSets and Deployments to verify the worker controller chain. Require the recorded Extension UID and one worker Deployment owned by it. Keep the application stable through the exercise. Create the check resources only after the Extension is Ready. On failure, keep the file and compare each successful UID before removing that resource. Do not run whole-file cleanup after partial creation. For a repeat, verify ownership against the creation record and remove only the previous run’s resources in `workflow-check.yaml` first. Require a different Job UID.
 
    ```bash
    set -euo pipefail
@@ -125,12 +129,20 @@ Run a two-component extension. The `api` component depends on the `worker` compo
    receipt=$(mktemp "$check_dir/check.XXXXXXXX")
    cp "$check_dir/application.target" "$receipt.target"
    printf 'Creation receipts: %s\n' "$receipt"
-   kubectl --context "$EXPECTED_CONTEXT" create -f workflow-check.yaml -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' >"$receipt"
+   export EXTENSION_UID WORKER_UID
+   EXTENSION_UID=$(awk '$1=="Extension" && $2=="persistent-workflow" {print $3;n++} END {exit n!=1}' "$check_dir/application")
+   WORKER_UID=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kw-persistent-extension get deployments \
+     -l kamiwaza.ai/extension=persistent-workflow,kamiwaza.ai/component=worker -o json |
+     jq -er --arg uid "${EXTENSION_UID:?}" '.items | select(length==1) | .[0] |
+       select(any(.metadata.ownerReferences[]; .controller and .kind=="Extension" and .uid==$uid)) | .metadata.uid')
+   printf '%s\n' "$EXTENSION_UID" "${WORKER_UID:?}" >"$receipt.owners"
+   yq '(select(.kind=="Job").spec.template.spec.containers[0].env) = [{"name":"EXTENSION_UID","value":strenv(EXTENSION_UID)},{"name":"WORKER_UID","value":strenv(WORKER_UID)}]' workflow-check.yaml |
+     kubectl --context "$EXPECTED_CONTEXT" --request-timeout=30s create -f - -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' >"$receipt"
    cat "$receipt"
    job_uid=$(awk '$1=="Job" && $2=="workflow-check" {print $3}' "$receipt")
    test -n "$job_uid"
    kubectl --context "$EXPECTED_CONTEXT" -n kw-persistent-extension wait --for=condition=Complete job/workflow-check --timeout=5m
-   test "${job_uid:?}" = "$(kubectl -n kw-persistent-extension get job/workflow-check -o jsonpath='{.metadata.uid}')"
+   test "${job_uid:?}" = "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kw-persistent-extension get job/workflow-check -o jsonpath='{.metadata.uid}')"
    ```
 
 ## Verification
