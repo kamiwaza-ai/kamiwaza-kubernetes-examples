@@ -12,9 +12,13 @@ There is no in-cluster Job for this any more. The Job that used to run it instal
 | **`ldap-provider.json`**             | User federation provider payload: `READ_ONLY`, no registrations, reader bindDn |
 | **`mappers/*.json`**                 | Attribute and group mappers                                                    |
 | **`keycloak-declarative-common.sh`** | Shared REST helpers                                                            |
-| **`apply-keycloak-ldap.sh`**         | Create or update provider, mappers, group role mappings, then sync             |
+| **`apply-keycloak-ldap.sh`**         | Create provider, mappers, group role mappings, then sync                       |
 | **`validate-keycloak-ldap.sh`**      | Checks the provider is read-only and the federated user arrived                |
 | **`revert-keycloak-ldap.sh`**        | Remove the federation (lab teardown)                                           |
+
+Use curl 7.84 or newer. Reserve a change window on a disposable realm. Apply refuses an existing provider. Retain the private `FEDERATION_STATE` directory. It records the server, realm and provider IDs and only the grants created by this run. Do not recreate a missing receipt. If interrupted, inspect the realm for unrecorded changes before proceeding.
+
+For approved teardown, use the same environment and receipt with `bash revert-keycloak-ldap.sh`. This removes recorded grants and the matching provider, including its mappers and imported users by default. Review any remaining groups separately. Do not run teardown during other realm changes.
 
 The bind credential is never written into these files. `apply-keycloak-ldap.sh` reads `LDAP_BIND_PASSWORD`, and fills it from Secret `openldap-secret` key `federation-bind-password` when `kubectl` is available — the read-only federation account, never the directory manager.
 

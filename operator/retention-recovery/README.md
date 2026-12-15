@@ -100,17 +100,31 @@ A replacement platform refuses to take over an existing child that has no contro
 - Transfer the orphaned objects with revision-bound adoption. The [adoption journey](../lifecycle-journeys/) shows the Preview and Explicit steps.
 - Discard the orphaned stateless objects and keep the data. This scenario uses this path.
 
-Delete every orphaned object that carries the old platform UID, except PVCs and Secrets:
+Inventory candidates without deleting them. Keep the UID and resource version of each object. Never discard a PVC, Secret, database, independent root or object with a new controller. If ownership or data retention is uncertain, use adoption instead.
 
 ```bash
-RESOURCES="$(kubectl api-resources --namespaced --verbs=list,delete -o name \
-  | grep -v -x -e persistentvolumeclaims -e secrets -e events -e events.events.k8s.io \
-  | paste -sd, -)"
-kubectl -n "${NS}" get "${RESOURCES}" -l "platform.kamiwaza.ai/uid=${OLD_UID}" -o name
-kubectl -n "${NS}" delete "${RESOURCES}" -l "platform.kamiwaza.ai/uid=${OLD_UID}" --wait=true
+set -euo pipefail
+umask 077
+orphan_dir=$(mktemp -d)
+kubectl api-resources --namespaced --verbs=list,delete -o name > "$orphan_dir/types"
+while read -r resource; do
+  case "$resource" in persistentvolumeclaims|secrets|events|events.events.k8s.io) continue;; esac
+  kubectl -n "$NS" get "$resource" -l "platform.kamiwaza.ai/uid=${OLD_UID:?}" \
+    -o custom-columns=NAME:.metadata.name,UID:.metadata.uid,VERSION:.metadata.resourceVersion --no-headers |
+    awk -v r="$resource" '{print r, $0}'
+done < "$orphan_dir/types" > "$orphan_dir/candidates"
+cat "$orphan_dir/candidates"
 ```
 
-Review the list from the first command before you run the delete. Then install the platform release again with the quickstart values:
+**Review before deletion.** For each approved stateless orphan, confirm its exact API path with Kubernetes discovery. Use `/api/v1/namespaces/NS/RESOURCE/NAME` for core resources and `/apis/GROUP/VERSION/namespaces/NS/RESOURCE/NAME` for named groups. Set `OBJECT_PATH`, `OBJECT_UID` and `OBJECT_VERSION` from that reviewed object. Stop and repeat review on conflict. Do not reselect by label.
+
+```bash
+jq -n --arg uid "${OBJECT_UID:?}" --arg rv "${OBJECT_VERSION:?}" \
+  '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid,resourceVersion:$rv}}' |
+  kubectl delete --raw "${OBJECT_PATH:?Set the reviewed namespaced API path}" -f - >/dev/null
+```
+
+Verify the approved objects are gone and retained data identities match the baseline. Then reinstall:
 
 ```bash
 helm upgrade --install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \

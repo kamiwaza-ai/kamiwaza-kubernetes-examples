@@ -35,7 +35,7 @@ git clone <YOUR_GIT_REMOTE>/kamiwaza-kubernetes-examples.git
 cd kamiwaza-kubernetes-examples
 ```
 
-Use your organization’s fork when changes require separate review.
+Use your organization’s fork when changes require separate review. This repository does not include a separate reuse license. Confirm permission with the rights holder before redistribution. A platform license file is not a license for these examples.
 
 ---
 

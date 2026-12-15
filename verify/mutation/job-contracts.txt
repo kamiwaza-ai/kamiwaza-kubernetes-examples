@@ -1,11 +1,11 @@
 $ python3 -m unittest discover -s tests -p test_example_jobs.py
 mutate job-contracts
 files operator/production-secure/policy-check.yaml, monitoring/platform-observability/telemetry-check.yaml, extensions/persistent-multiservice/workflow-check.yaml, scheduling/multi-zone/service-continuity-check.yaml
-planted 4 edits from the list you wrote.
-killed    4. The check failed on a planted defect.
+planted 5 edits from the list you wrote.
+killed    5. The check failed on a planted defect.
 survived  0. The check passed with the defect in place.
 invalid   0. The edit left code that does not parse, so it was not run.
-score     4 of 4 caught of the defects that ran, 100%.
+score     5 of 5 caught of the defects that ran, 100%.
 
 What this cannot show. A survivor is a defect the check did not notice, or an edit that changes nothing a person could see (an equivalent defect). Only a reader can tell which.
 A count is about the defects planted and says nothing about the ones that were not.
@@ -17,3 +17,4 @@ every defect
   killed    monitoring/platform-observability/telemetry-check.yaml:51  edit: accept stale telemetry. exit 1
   killed    extensions/persistent-multiservice/workflow-check.yaml:119  edit: allow an old workflow. exit 1
   killed    scheduling/multi-zone/service-continuity-check.yaml:32  edit: accept service outage during eviction. exit 1
+  killed    extensions/persistent-multiservice/workflow-check.yaml:157  edit: accept unstable rollout. exit 1

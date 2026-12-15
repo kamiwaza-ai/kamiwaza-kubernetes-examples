@@ -47,16 +47,33 @@ Served-model Pods in `kamiwaza-examples` have no direct external egress. Without
 
 ```bash
 lane=cpu
+EXPECTED_PHASE=Ready  # Use NoFit instead only for an intentional GPU capacity refusal.
 set -euo pipefail
+umask 077
+receipt=$(mktemp)
+printf 'Private creation receipt: %s\n' "$receipt"
 NS=kamiwaza-examples
-created=$(kubectl -n "$NS" create --field-manager=model-owner -k "$lane" -o json)
+kubectl -n "$NS" create --field-manager=model-owner -k "$lane" -o json >"$receipt"
+created=$(<"$receipt")
 MODEL_UID=$(jq -er '.metadata.uid | select(length > 0)' <<<"$created")
 MODEL_ID=$(jq -er '.spec.deploymentId' <<<"$created")
 printf 'Created UID %s, deployment ID %s\n' "$MODEL_UID" "$MODEL_ID"
-kubectl -n "$NS" wait --for=condition=Ready modeldeployment/smollm2 --timeout=20m
+kubectl -n "$NS" wait modeldeployment/smollm2 --timeout=20m --for="jsonpath={.status.phase}=$EXPECTED_PHASE"
+check_model() {
+  kubectl -n "$NS" get modeldeployment smollm2 -o json |
+    jq -e --argjson original "$created" --arg state "$1" --arg phase "$2" '
+      def lane: [.metadata.uid, .spec.deploymentId, .spec.modelId, .spec.gpuCount, .spec.requiredVendor,
+        [.spec.carriedPodTemplate.spec.containers[] | select(.name=="server").image]];
+      select(lane == ($original | lane) and .spec.state == $state and
+        .status.observedGeneration == .metadata.generation and
+        (if $phase == "NoFit" then .status.phase == "NoFit" and .status.noFit.reason == "insufficient_capacity"
+         elif $phase == "Ready" then .status.phase == "Ready" and any(.status.conditions[]; .type=="Ready" and .status=="True")
+         else .status.phase != "Ready" end))'
+}
+check_model running "$EXPECTED_PHASE" >/dev/null
 ```
 
-If the wait times out, use the recorded identity to inspect placement. Do not run inference without a current Ready condition.
+For `NoFit`, skip inference and proceed to Lifecycle. If a wait fails, inspect placement. Recover `MODEL_UID` for cleanup with `MODEL_UID=$(jq -er .metadata.uid "$receipt")` using the printed private receipt path, not the live name. Do not run inference without a current Ready condition.
 
 ## Verification
 
@@ -99,16 +116,16 @@ If no device is free, `status.phase` is `NoFit` and `status.noFit.reason` is `in
 
 ## Lifecycle
 
-Change only the state of the model created above. The JSON Patch tests the original UID and all fields other than the current state, including the image and accelerator request. Stop on any mismatch. The example uses Bash and `jq`.
+Change only the state of the model created above. Verify the lane and server image against the receipt. Use the reconciled resource version for each patch so controller-added trust settings are preserved. On conflict, inspect the change before retrying.
 
 ```bash
 transition() {
   local state=$1 generation current patch
-  current=$(kubectl -n "$NS" get modeldeployment smollm2 -o json)
+  current=$(check_model "$2" "$3")
   patch=$(jq -cn --arg uid "${MODEL_UID:?}" --arg next "$state" \
-    --argjson expected "$(jq '.spec' <<<"$created")" --argjson live "$current" '
+    --arg rv "$(jq -er .metadata.resourceVersion <<<"$current")" '
       [{op:"test",path:"/metadata/uid",value:$uid},
-       {op:"test",path:"/spec",value:($expected | .state=$live.spec.state)},
+       {op:"test",path:"/metadata/resourceVersion",value:$rv},
        {op:"replace",path:"/spec/state",value:$next}]')
   generation=$(kubectl -n "$NS" patch modeldeployment smollm2 --type=json -p "$patch" -o jsonpath='{.metadata.generation}')
   kubectl -n "$NS" wait modeldeployment/smollm2 --timeout=5m \
@@ -119,14 +136,16 @@ transition() {
   else
     kubectl -n "$NS" wait deployment/smollm2 --timeout=5m --for=jsonpath='{.spec.replicas}'=0
   fi
-  kubectl -n "$NS" get modeldeployment smollm2 -o json |
-    jq -e --argjson original "$created" --arg next "$state" '
-      .metadata.uid == $original.metadata.uid and .status.observedGeneration == .metadata.generation and
-      .spec == ($original.spec | .state=$next)'
+  if [[ $state == running ]]; then
+    check_model running "$EXPECTED_PHASE" >/dev/null
+  else
+    check_model "$state" inactive >/dev/null
+  fi
 }
-transition paused
-transition running
-transition stopped
+transition paused running "$EXPECTED_PHASE"
+transition running paused inactive
+# Repeat the request now on a Ready lane, before stopping.
+transition stopped running "$EXPECTED_PHASE"
 ```
 
 For a deliberate insufficient-capacity check only, set `EXPECTED_PHASE=NoFit` before resuming and verify the capacity reason again. For a working lane, require `Ready` and repeat the request. The Service remains while stopped. The `lifecycle/` overlays are CPU render examples, not patches for a live GPU lane.

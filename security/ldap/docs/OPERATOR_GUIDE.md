@@ -101,9 +101,10 @@ The operator does not route the Keycloak admin API (`/admin`) through the Gatewa
 kubectl -n kamiwaza port-forward svc/keycloak 8443:443
 ```
 
-Then apply:
+Use curl 7.84 or later. During an exclusive change window, create a new provider and save its removal receipt outside the checkout. Keep this directory until you complete the [teardown procedure](../keycloak-federation/).
 
 ```bash
+export FEDERATION_STATE="$(mktemp -d)/federation"
 (
   cd keycloak-federation || exit 1
   KEYCLOAK_INSECURE_TLS=1 bash apply-keycloak-ldap.sh

@@ -2,7 +2,7 @@
 # command: python3 -m unittest discover -s tests -p test_example_jobs.py
 # defect: operator/production-secure/policy-check.yaml:92 edit: wrong image field
 # exit: 1
-# digest: 5773d43434816f7a
+# digest: 0a9e7d5ea4a8436f
 FAIL  job-contracts. a planted defect made the check fail at operator/production-secure/policy-check.yaml:92: edit: wrong image field (exit 1)
 ...E
 ======================================================================
@@ -20,6 +20,6 @@ Traceback (most recent call last):
 KeyError: 'reference'
 
 ----------------------------------------------------------------------
-Ran 4 tests in 0.397s
+Ran 4 tests in 0.083s
 
 FAILED (errors=1)

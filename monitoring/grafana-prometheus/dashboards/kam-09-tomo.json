@@ -204,7 +204,7 @@
           "name": "tomo_db",
           "pluginId": "grafana-postgresql-datasource",
           "refresh": "onDashboardLoad",
-          "regex": "/^Tomo · ${extension}$/",
+          "regex": "/^Tomo · ${namespace}\\/${extension}$/",
           "current": {
             "text": "",
             "value": ""
@@ -505,7 +505,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "((count(max by (dependency) (kaizen_dependency_up{extension=\"$extension\"}) == 0) or vector(0)) and on () (max(up{job=\"tomo\", extension=\"$extension\", component=\"api-backend\"}) == 1)) or on () vector(-2)",
+                        "expr": "((count(max by (dependency) (kaizen_dependency_up{namespace=\"$namespace\", extension=\"$extension\"}) == 0) or vector(0)) and on () (max(up{job=\"tomo\", namespace=\"$namespace\", extension=\"$extension\", component=\"api-backend\"}) == 1)) or on () vector(-2)",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -774,7 +774,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "(100 * sum(increase(kaizen_llm_request_total{extension=\"$extension\", outcome!=\"ok\"}[1h])) / sum(increase(kaizen_llm_request_total{extension=\"$extension\"}[1h]))) or on () (vector(-1) and on () ((max(up{job=\"tomo\", extension=\"$extension\", component=\"api-backend\"}) == 1) and on () (max(up{job=\"tomo\", extension=\"$extension\", component=\"background-worker\"}) == 1))) or on () vector(-2)",
+                        "expr": "(100 * sum(increase(kaizen_llm_request_total{namespace=\"$namespace\", extension=\"$extension\", outcome!=\"ok\"}[1h])) / sum(increase(kaizen_llm_request_total{namespace=\"$namespace\", extension=\"$extension\"}[1h]))) or on () (vector(-1) and on () ((max(up{job=\"tomo\", namespace=\"$namespace\", extension=\"$extension\", component=\"api-backend\"}) == 1) and on () (max(up{job=\"tomo\", namespace=\"$namespace\", extension=\"$extension\", component=\"background-worker\"}) == 1))) or on () vector(-2)",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -883,7 +883,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "((round(sum(increase(tool_run_total{extension=\"$extension\", outcome=~\"error|raised|timeout|abandoned\"}[1h]))) or vector(0)) and on () ((max(up{job=\"tomo\", extension=\"$extension\", component=\"api-backend\"}) == 1) and on () (max(up{job=\"tomo\", extension=\"$extension\", component=\"background-worker\"}) == 1))) or on () vector(-2)",
+                        "expr": "((round(sum(increase(tool_run_total{namespace=\"$namespace\", extension=\"$extension\", outcome=~\"error|raised|timeout|abandoned\"}[1h]))) or vector(0)) and on () ((max(up{job=\"tomo\", namespace=\"$namespace\", extension=\"$extension\", component=\"api-backend\"}) == 1) and on () (max(up{job=\"tomo\", namespace=\"$namespace\", extension=\"$extension\", component=\"background-worker\"}) == 1))) or on () vector(-2)",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -1515,7 +1515,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum by (route, failure) (rate(kaizen_llm_request_total{extension=\"$extension\", outcome!=\"ok\"}[$__rate_interval])) > 0",
+                        "expr": "sum by (route, failure) (rate(kaizen_llm_request_total{namespace=\"$namespace\", extension=\"$extension\", outcome!=\"ok\"}[$__rate_interval])) > 0",
                         "legendFormat": "{{route}} · {{failure}}"
                       }
                     },
@@ -2251,7 +2251,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "round(sum by (tool, capability, outcome) (increase(tool_run_total{extension=\"$extension\"}[$__range]))) > 0",
+                        "expr": "round(sum by (tool, capability, outcome) (increase(tool_run_total{namespace=\"$namespace\", extension=\"$extension\"}[$__range]))) > 0",
                         "legendFormat": "",
                         "instant": true,
                         "range": false,
@@ -2559,7 +2559,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum by (tool) (rate(tool_run_total{extension=\"$extension\"}[$__rate_interval])) > 0",
+                        "expr": "sum by (tool) (rate(tool_run_total{namespace=\"$namespace\", extension=\"$extension\"}[$__rate_interval])) > 0",
                         "legendFormat": "{{tool}}"
                       }
                     },
@@ -2646,7 +2646,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum by (tool, outcome) (rate(tool_run_total{extension=\"$extension\", outcome=~\"error|raised|timeout|abandoned\"}[$__rate_interval])) > 0",
+                        "expr": "sum by (tool, outcome) (rate(tool_run_total{namespace=\"$namespace\", extension=\"$extension\", outcome=~\"error|raised|timeout|abandoned\"}[$__rate_interval])) > 0",
                         "legendFormat": "{{tool}} · {{outcome}}"
                       }
                     },
@@ -2947,7 +2947,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum by (surface) (rate(kaizen_member_request_total{extension=\"$extension\", outcome=\"server_error\"}[$__rate_interval])) / sum by (surface) (rate(kaizen_member_request_total{extension=\"$extension\"}[$__rate_interval])) > 0",
+                        "expr": "sum by (surface) (rate(kaizen_member_request_total{namespace=\"$namespace\", extension=\"$extension\", outcome=\"server_error\"}[$__rate_interval])) / sum by (surface) (rate(kaizen_member_request_total{namespace=\"$namespace\", extension=\"$extension\"}[$__rate_interval])) > 0",
                         "legendFormat": "{{surface}}"
                       }
                     },
@@ -3048,7 +3048,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "histogram_quantile(0.95, sum by (le, surface) (rate(kaizen_member_request_latency_seconds_bucket{extension=\"$extension\"}[$__rate_interval])))",
+                        "expr": "histogram_quantile(0.95, sum by (le, surface) (rate(kaizen_member_request_latency_seconds_bucket{namespace=\"$namespace\", extension=\"$extension\"}[$__rate_interval])))",
                         "legendFormat": "{{surface}}"
                       }
                     },
@@ -3135,7 +3135,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum by (outcome) (rate(kaizen_retrieval_request_total{extension=\"$extension\"}[$__rate_interval])) > 0",
+                        "expr": "sum by (outcome) (rate(kaizen_retrieval_request_total{namespace=\"$namespace\", extension=\"$extension\"}[$__rate_interval])) > 0",
                         "legendFormat": "{{outcome}}"
                       }
                     },
@@ -3292,7 +3292,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "((max(worker_queue_depth{extension=\"$extension\"}) or vector(0)) and on () (max(up{job=\"tomo\", extension=\"$extension\", component=\"background-worker\"}) == 1)) or on () vector(-2)",
+                        "expr": "((max(worker_queue_depth{namespace=\"$namespace\", extension=\"$extension\"}) or vector(0)) and on () (max(up{job=\"tomo\", namespace=\"$namespace\", extension=\"$extension\", component=\"background-worker\"}) == 1)) or on () vector(-2)",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -3389,7 +3389,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "((sum(max by (state) (sandbox_workers{extension=\"$extension\", state=\"busy\"})) or vector(0)) and on () (max(up{job=\"tomo\", extension=\"$extension\", component=\"background-worker\"}) == 1)) or on () vector(-2)",
+                        "expr": "((sum(max by (state) (sandbox_workers{namespace=\"$namespace\", extension=\"$extension\", state=\"busy\"})) or vector(0)) and on () (max(up{job=\"tomo\", namespace=\"$namespace\", extension=\"$extension\", component=\"background-worker\"}) == 1)) or on () vector(-2)",
                         "legendFormat": "busy",
                         "instant": true,
                         "range": false
@@ -3410,7 +3410,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "((sum(max by (state) (sandbox_workers{extension=\"$extension\"})) or vector(0)) and on () (max(up{job=\"tomo\", extension=\"$extension\", component=\"background-worker\"}) == 1)) or on () vector(-2)",
+                        "expr": "((sum(max by (state) (sandbox_workers{namespace=\"$namespace\", extension=\"$extension\"})) or vector(0)) and on () (max(up{job=\"tomo\", namespace=\"$namespace\", extension=\"$extension\", component=\"background-worker\"}) == 1)) or on () vector(-2)",
                         "legendFormat": "pool",
                         "instant": true,
                         "range": false
@@ -3492,7 +3492,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "((max(kaizen_task_oldest_pending_seconds{extension=\"$extension\"}) or vector(0)) and on () (max(up{job=\"tomo\", extension=\"$extension\", component=\"background-worker\"}) == 1)) or on () vector(-2)",
+                        "expr": "((max(kaizen_task_oldest_pending_seconds{namespace=\"$namespace\", extension=\"$extension\"}) or vector(0)) and on () (max(up{job=\"tomo\", namespace=\"$namespace\", extension=\"$extension\", component=\"background-worker\"}) == 1)) or on () vector(-2)",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -3590,7 +3590,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum by (status) (increase(kaizen_task_runs_total{extension=\"$extension\"}[$__rate_interval])) > 0",
+                        "expr": "sum by (status) (increase(kaizen_task_runs_total{namespace=\"$namespace\", extension=\"$extension\"}[$__rate_interval])) > 0",
                         "legendFormat": "{{status}}"
                       }
                     },
@@ -3677,7 +3677,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum by (outcome) (increase(sandbox_run_total{extension=\"$extension\"}[$__rate_interval])) > 0",
+                        "expr": "sum by (outcome) (increase(sandbox_run_total{namespace=\"$namespace\", extension=\"$extension\"}[$__rate_interval])) > 0",
                         "legendFormat": "{{outcome}}"
                       }
                     },
@@ -4419,7 +4419,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum by (name) (label_replace(up{job=\"tomo\"}, \"name\", \"$1\", \"extension\", \"(.*)\"))",
+                        "expr": "sum by (name) (label_replace(up{job=\"tomo\", namespace=\"$namespace\"}, \"name\", \"$1\", \"extension\", \"(.*)\"))",
                         "legendFormat": "",
                         "instant": true,
                         "range": false,

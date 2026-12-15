@@ -50,7 +50,7 @@ class JobTest(unittest.TestCase):
         job = "scheduling/multi-zone/service-continuity-check.yaml"
         with self.assertRaisesRegex(SystemExit, "sample 2: 503"):
             run_check(job, [response({}), response({}, 503)])
-        output, _ = run_check(job, [response({}) for _ in range(300)])
+        output, _ = run_check(job, [response({}, 204) for _ in range(300)])
         self.assertEqual(output.splitlines()[:-1], [f"healthy {n}" for n in range(1, 301)])
 
     def test_only_new_telemetry_counts(self):
@@ -78,9 +78,12 @@ class JobTest(unittest.TestCase):
             run_check(job, [missing, response(task), response(task)])
         old = {"metadata": {"name": "worker", "uid": "old"}}
         new = {"metadata": {"uid": "new"}, "status": {"conditions": [{"type": "Ready", "status": "True"}]}}
+        old["status"] = new["status"]
+        with self.assertRaisesRegex(SystemExit, "stable Ready worker"):
+            run_check(job, [missing, response(task, 201), response(task), response({"items": [old, new]})])
         output, calls = run_check(job, [
             missing, response(task, 201), response(task), response({"items": [old]}),
-            response({}), response({"items": [new]}), response(task),
+            response({}), response({"items": [old, new]}), response({"items": [new]}), response(task),
         ])
         self.assertIn("survived worker replacement", output)
         self.assertEqual(calls[-1].args[0].selector, "/tasks/fresh")

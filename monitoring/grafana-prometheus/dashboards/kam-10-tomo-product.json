@@ -163,7 +163,7 @@
           "name": "tomo_db",
           "pluginId": "grafana-postgresql-datasource",
           "refresh": "onDashboardLoad",
-          "regex": "/^Tomo · ${extension}$/",
+          "regex": "/^Tomo · ${namespace}\\/${extension}$/",
           "current": {
             "text": "",
             "value": ""
@@ -3751,7 +3751,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "round(sum(increase(kaizen_member_request_total{extension=\"$extension\", outcome=\"server_error\"}[$__range]))) or vector(0)",
+                        "expr": "round(sum(increase(kaizen_member_request_total{namespace=\"$namespace\", extension=\"$extension\", outcome=\"server_error\"}[$__range]))) or vector(0)",
                         "legendFormat": "",
                         "instant": true,
                         "range": false

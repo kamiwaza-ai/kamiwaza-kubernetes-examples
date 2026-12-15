@@ -80,17 +80,29 @@ The controller deletes the worker 15 seconds after the call.
 4. Apply the scenario.
 
    ```bash
-   kubectl diff --server-side --field-manager=extension-owner -k .
+   rc=0
+   kubectl diff --server-side --field-manager=extension-owner -k . || rc=$?
+   if ((rc > 1)); then echo 'Preview failed' >&2; exit "$rc"; fi
+   ```
+
+   Review differences (exit 1) or confirm no change (exit 0). Stop on errors. Apply separately after approval.
+
+   ```bash
    kubectl apply --server-side --field-manager=extension-owner -k .
    kubectl -n kw-tool-sandbox wait --for=condition=Available sandboxpool/kamiwaza-sandbox --timeout=5m
    kubectl -n kw-tool-sandbox wait --for=condition=Ready extension/isolated-tool --timeout=10m
    ```
 
-5. Run the check Job.
+5. Create the check resources. Stop on a collision. Before repeating, remove only the previous check resources after matching their creation receipts.
 
    ```bash
-   kubectl apply --server-side --field-manager=extension-owner -f tool-check.yaml
+   set -euo pipefail
+   receipt=$(kubectl create -f tool-check.yaml -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}')
+   printf '%s\n' "$receipt"
+   job_uid=$(awk '$1=="Job" && $2=="tool-check" {print $3}' <<<"$receipt")
+   test -n "$job_uid"
    kubectl -n kw-tool-sandbox wait --for=condition=Complete job/tool-check --timeout=5m
+   test "${job_uid:?}" = "$(kubectl -n kw-tool-sandbox get job/tool-check -o jsonpath='{.metadata.uid}')"
    ```
 
 ## Verification
@@ -128,7 +140,7 @@ Use a disposable cluster.
 Check `helm history` against both recorded revisions. Roll back only with administrator approval while this run's revision is still the latest deployed revision with no later revision. Otherwise review the current policy and remove only unused test entries. Never overwrite a later change. Remove the test resources below before narrowing the watch scope.
 
 ```bash
-kubectl delete -f tool-check.yaml
+kubectl delete -f tool-check.yaml --ignore-not-found
 kubectl -n kw-tool-sandbox delete extension isolated-tool
 kubectl -n kw-tool-sandbox delete sandboxpool/kamiwaza-sandbox configmap/extension-bundle-249445067415 --wait=true --timeout=5m
 

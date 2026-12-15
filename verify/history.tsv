@@ -49,3 +49,13 @@ ts	id	event	commit	hash	note	result
 2026-12-15T13:09:10Z	ldap-write	run	8e567e4	92f1b8df75d7c554	exit 0, 0.4 s	holds
 2026-12-15T13:09:10Z	webhook-recovery	run	8e567e4	9eefc9694a3a4a9d	exit 0, 0.5 s	holds
 2026-12-15T13:09:11Z	job-contracts	run	8e567e4	4558ef0b08e5ef9a	exit 0, 0.6 s	holds
+2026-12-15T14:01:26Z	workstation	add	43b1859	9612bf973d481717	Failed reads never authorize cleanup or a green report. Source namespaces and directory receipts isolate independent installs.	unchecked
+2026-12-15T14:02:40Z	inventory	run	43b1859	299c1f486ddb9241	exit 0, 0.1 s	holds
+2026-12-15T14:02:40Z	inventory	sync	43b1859	299c1f486ddb9241	Reject empty visible results and prerequisites in the revised guides	holds
+2026-12-15T14:02:42Z	inventory	mutate	43b1859	299c1f486ddb9241	killed 11, survived 0, invalid 0. 11 planted. Report in verify/mutation/inventory.txt	killed 11 of 11
+2026-12-15T14:02:42Z	job-contracts	run	43b1859	525778af5717657c	exit 0, 0.2 s	holds
+2026-12-15T14:02:42Z	job-contracts	sync	43b1859	525778af5717657c	Require a sole stable worker and allow successful 2xx probes	holds
+2026-12-15T14:02:44Z	job-contracts	mutate	43b1859	525778af5717657c	killed 5, survived 0, invalid 0. 5 planted. Report in verify/mutation/job-contracts.txt	killed 5 of 5
+2026-12-15T14:02:44Z	workstation	run	43b1859	9612bf973d481717	exit 0, 0.4 s	holds
+2026-12-15T14:02:45Z	workstation	sync	43b1859	9612bf973d481717	Read failure, namespace collision, diagnostics and ownership refusal in offline clients	holds
+2026-12-15T14:02:47Z	workstation	mutate	43b1859	9612bf973d481717	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/workstation.txt	killed 3 of 3

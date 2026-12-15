@@ -73,7 +73,14 @@ Run a two-component extension. The `api` component depends on the `worker` compo
 4. Apply the scenario.
 
    ```bash
-   kubectl diff --server-side --field-manager=extension-owner -k .
+   rc=0
+   kubectl diff --server-side --field-manager=extension-owner -k . || rc=$?
+   if ((rc > 1)); then echo 'Preview failed' >&2; exit "$rc"; fi
+   ```
+
+   Review differences (exit 1) or confirm no change (exit 0). Stop on errors. Apply separately after approval.
+
+   ```bash
    kubectl apply --server-side --field-manager=extension-owner -k .
    kubectl -n kw-persistent-extension wait --for=condition=Ready extension/persistent-workflow --timeout=15m
    ```

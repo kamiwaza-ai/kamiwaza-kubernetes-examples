@@ -62,7 +62,14 @@ The first Secret configures the registry. The second is the target-local credent
 ## Preview and apply
 
 ```bash
-kubectl diff --server-side -f registry.local.yaml
+rc=0
+kubectl diff --server-side -f registry.local.yaml || rc=$?
+if ((rc > 1)); then echo 'Preview failed' >&2; exit "$rc"; fi
+```
+
+Review differences (exit 1) or confirm no change (exit 0). Stop on errors. Apply separately after approval.
+
+```bash
 kubectl apply --server-side \
   --field-manager=kamiwaza-registry-admin \
   -f registry.local.yaml
@@ -130,20 +137,13 @@ adminPolicy:
 ```
 
 The admin policy is immutable. A changed policy needs a new `revision`.
-Upgrade the shared operator release with the quickstart values and this
-overlay, in that order:
+Record the installed revision and verify its chart and namespace. Build a private overlay with only the approved `adminPolicy.modelRegistry` settings and a new revision. Review the rendered change against the installed values, including image pins, pull Secrets and watch lists. Stop if another revision intervenes or an existing artifact store would be displaced.
 
 ```bash
-helm upgrade kamiwaza-platform-operator \
-  "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  "${chart_version_args[@]}" \
-  --namespace kamiwaza-examples-system \
-  --values ../quickstart/operator-values.local.yaml \
-  --values operator-values.yaml \
-  --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
-  --set-json 'image.pullSecrets=["kamiwaza-image-pull"]' \
-  --rollback-on-failure \
-  --timeout=10m
+helm upgrade kamiwaza-platform-operator "${OPERATOR_CHART:?Use the exact installed chart}" \
+  --namespace kamiwaza-examples-system --reuse-values \
+  --values "${REGISTRY_VALUES:?Set the reviewed registry overlay path}" \
+  --rollback-on-failure --timeout=10m
 ```
 
 The operator gives Core the endpoint and the credential Secret. Core waits
@@ -165,8 +165,7 @@ kubectl -n kamiwaza-examples get configmap core-config \
 
 ## Cleanup
 
-First upgrade the operator release without this overlay and with a new
-`adminPolicy.revision`, so that no platform uses the registry. Then remove the
+Review the latest release values. Remove only this run's registry settings from that full configuration and upgrade with a new revision. Omitting an overlay under `--reuse-values` does not remove existing settings. Verify no consumer uses the registry before removing its owned
 Deployment, Service, ConfigMap, and ServiceAccount. PVC and Secret deletion are
 separate administrator decisions:
 

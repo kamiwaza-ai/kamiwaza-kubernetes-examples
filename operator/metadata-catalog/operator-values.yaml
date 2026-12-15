@@ -1,3 +1,4 @@
+# Dedicated disposable manager only. These lists replace existing targets.
 manager:
   watchNamespaces:
     - kw-metadata-catalog

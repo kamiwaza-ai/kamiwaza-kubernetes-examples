@@ -14,7 +14,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=/dev/null
 source "${ROOT}/keycloak-declarative-common.sh"
 
-kc_decl_load_env apply
+kc_decl_load_env validate
 
 require_cmd curl
 require_cmd jq
@@ -70,7 +70,7 @@ fi
 echo ""
 echo "== Provider is read-only federation"
 LDAP_JSON="$(kc_curl -sS -f "$(kc_admin_api)/realms/$(realm_name)/components/${LDAP_CID}" \
-  -H "Authorization: Bearer ${TOKEN}")"
+  -H @<(printf 'Authorization: Bearer %s\n' "$TOKEN"))"
 edit_mode="$(echo "$LDAP_JSON" | jq -r '(.config.editMode // [])[0] // empty')"
 sync_registrations="$(echo "$LDAP_JSON" | jq -r '(.config.syncRegistrations // [])[0] // empty')"
 bind_dn="$(echo "$LDAP_JSON" | jq -r '(.config.bindDn // [])[0] // empty')"
@@ -123,21 +123,21 @@ fi
 
 echo ""
 echo "== Federated user sample (alice — demo user from examples)"
-USERS_JSON="$(kc_curl -sS -G "$(kc_admin_api)/realms/$(realm_name)/users" \
-  -H "Authorization: Bearer ${TOKEN}" \
+USERS_JSON="$(kc_curl -fsS -G "$(kc_admin_api)/realms/$(realm_name)/users" \
+  -H @<(printf 'Authorization: Bearer %s\n' "$TOKEN") \
   --data-urlencode "username=alice" \
   --data-urlencode "exact=true")"
 cnt="$(echo "$USERS_JSON" | jq 'length')"
 if [[ $cnt -ge 1 ]]; then
   echo "OK: user 'alice' present in realm ($(echo "$USERS_JSON" | jq -r '.[0].id'))"
   fed="$(echo "$USERS_JSON" | jq -r '.[0].federationLink // empty')"
-  if [[ -n $fed ]]; then
-    echo "OK: alice has federationLink=${fed}"
-  else
-    echo "WARN: alice has no federationLink (may be local user or different Keycloak version shape)" >&2
+  if [[ $fed != "$LDAP_CID" ]]; then
+    echo "FAIL: alice does not belong to this provider" >&2
+    fail=1
   fi
 else
-  echo "WARN: user 'alice' not found — ensure the ldap-bootstrap-import Job finished, then run a Keycloak user sync" >&2
+  echo "FAIL: the expected federated user is absent" >&2
+  fail=1
 fi
 
 echo ""

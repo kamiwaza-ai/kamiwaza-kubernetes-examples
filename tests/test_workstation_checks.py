@@ -1,0 +1,94 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+import yaml
+
+
+ROOT = Path(__file__).resolve().parents[1]
+TOMO = ROOT / 'monitoring/grafana-prometheus/tomo/connect-tomo.sh'
+LDAP = ROOT / 'security/ldap/keycloak-federation'
+DIAG = ROOT / 'troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh'
+
+
+def run(script, commands, *args, **env):
+    return subprocess.run(
+        ['bash', '-c', commands + '\nsource "$0" "$@"', str(script), *args],
+        capture_output=True, text=True, timeout=10,
+        env=dict(PATH='/usr/bin:/bin', KUBECONFIG='/dev/null', **env),
+    )
+
+
+class WorkstationChecks(unittest.TestCase):
+    def test_discovery_failure_never_prunes(self):
+        result = run(TOMO, '''
+kubectl() {
+  case "$*" in
+    *'get extensions.'*) return 1;;
+    *' get '*) echo installed;;
+    *) echo "unexpected mutation: $*" >&2; return 1;;
+  esac
+}''')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn('unexpected mutation', result.stderr)
+
+    def test_same_extension_in_two_namespaces(self):
+        names = set()
+        for namespace in ('one', 'two'):
+            with tempfile.TemporaryDirectory() as tmp:
+                capture = Path(tmp) / 'scrape.yaml'
+                result = run(TOMO, '''
+kubectl() {
+  case "$*" in
+    *'get extensions.'*) echo shared;;
+    *'get pods'*) return 0;;
+    'apply -f -') cat > "$CAPTURE";;
+    *) return 1;;
+  esac
+}''', '--namespace', namespace, CAPTURE=str(capture))
+                self.assertEqual(result.returncode, 3, result.stderr)
+                policy, monitor = yaml.safe_load_all(capture.read_text())
+                self.assertEqual(policy['metadata']['namespace'], namespace)
+                self.assertEqual(monitor['spec']['namespaceSelector']['matchNames'], [namespace])
+                names.add(monitor['metadata']['name'])
+        self.assertEqual(len(names), 2)
+
+    def test_unavailable_manager_and_denied_discovery(self):
+        result = run(DIAG, '''
+kubectl() {
+  case "$*" in
+    *'get deployment'*jsonpath*) echo 0/2;;
+    *'get modeldeployments.'*|*'get pods'*) return 1;;
+    *'get endpointslices.'*) echo endpoint;;
+  esac
+}''', KAMIWAZA_PLATFORM='lab')
+        self.assertNotEqual(result.returncode, 0)
+        for check in ('kamiwaza-platform-operator ready 0/2', 'cannot list Pods', 'cannot list ModelDeployments'):
+            self.assertIn('[FAIL] ' + check, result.stdout)
+        self.assertNotIn('[OK] no ModelDeployments', result.stdout)
+
+    def test_provider_collision_and_changed_receipt_stop_before_writes(self):
+        commands = '''
+curl() {
+  case "$*" in
+    *'/protocol/openid-connect/token'*) echo '{"access_token":"offline"}';;
+    *'-X '*) echo 'unexpected write' >&2; return 1;;
+    *'/components'*) echo '[{"name":"Enterprise LDAP","id":"other"}]';;
+    *) echo '{"id":"realm"}';;
+  esac
+}'''
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / 'run'
+            for action in ('apply', 'revert'):
+                if action == 'revert':
+                    state.mkdir()
+                    (state / 'provider').write_text(json.dumps(dict(url='https://localhost:8443', realm='realm', provider='first')))
+                    (state / 'grants').write_text('{"group":"g","role":"r"}\n')
+                result = run(LDAP / f'{action}-keycloak-ldap.sh', commands, FEDERATION_STATE=str(state),
+                             KEYCLOAK_ADMIN_PASSWORD='offline', LDAP_BIND_PASSWORD='offline')
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('Provider', result.stderr)
+                self.assertNotIn('unexpected write', result.stderr)

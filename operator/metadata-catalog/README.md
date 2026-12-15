@@ -19,14 +19,13 @@ The only provider in this release is DataHub (`adminPolicy.metadataCatalog.provi
 - A verified DNS and TLS path to the operator-owned edge for the catalog platform domain. Use the [Gateway passthrough example](../../networking/gateway-api-external-access/) if it matches your infrastructure.
 - Apply `base/namespace.yaml` before installing the dedicated manager. Use the matching `platformTransport` pins for a source chart.
 - Pull Secret `registry-pull`, the [registry credential](../registry/) `kamiwaza-registry-credentials` (keys `username`, `password`) in the target namespace, and every Secret under `spec.secrets.existing` in `base/platform.yaml`.
-- Shared manager installed through the [operator quickstart](../quickstart/) with this scenario's `operator-values.yaml`. The values set `adminPolicy.extensions.platformNamespace` and `runtimeNamespace` to `kw-metadata-catalog`, because the chart requires the extension sandbox namespace to be a watched namespace.
+- A dedicated disposable manager installed through the [operator quickstart](../quickstart/) with this scenario's `operator-values.yaml`. The values set `adminPolicy.extensions.platformNamespace` and `runtimeNamespace` to `kw-metadata-catalog`, because the chart requires the extension sandbox namespace to be a watched namespace.
 
 Replace `catalog.example.invalid` and all environment-specific names. Runtime entities, lineage, identities, and grants are application data. Do not model them as Kubernetes custom resources.
 
 ## Enable and ingest
 
-Install the manager with this scenario's `operator-values.yaml`, then wait
-for rollout. Apply `base` on this disposable installation only.
+Confirm the dedicated manager release and namespace against the installation record before using these replacement lists. Never apply them to a shared release. Wait for the dedicated manager rollout. Apply `base` on this disposable installation only.
 
 ```bash
 kubectl apply --server-side --field-manager=platform-operator-user -k base

@@ -76,7 +76,8 @@ class ScenarioInventoryTest(unittest.TestCase):
             self.assertIn(f"]({target})", guide, path)
             content = body.split("\n## ", 1)[0]
             evidence, _, limit = content.replace("**Scope:**", "**Still requires:**").partition("**Still requires:**")
-            self.assertTrue(evidence.strip(), path)
-            if require_limit:
-                self.assertTrue(limit.strip(), path)
+            for text in (evidence, limit) if require_limit else (evidence,):
+                text = re.sub(r"\*\*[^*\n]+:\*\*", "", text)
+                text = re.sub(r"<[^>]*>|&nbsp;", "", text)
+                self.assertRegex(text, r"\w", path)
         return paths

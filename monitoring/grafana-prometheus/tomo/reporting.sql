@@ -14,7 +14,7 @@
 
 SET client_min_messages = warning;
 
-CREATE SCHEMA IF NOT EXISTS tomo_reporting;
+-- connect-tomo.sh creates or verifies the role and schema in this transaction.
 REVOKE ALL ON SCHEMA tomo_reporting FROM PUBLIC;
 
 CREATE TABLE IF NOT EXISTS tomo_reporting.member_key_secret (

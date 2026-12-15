@@ -29,7 +29,7 @@ spec:
 
               for sample in range(1, 301):
                   with urllib.request.urlopen("http://core-api:7777/healthz", timeout=3) as response:
-                      if response.status != 200:
+                      if not 200 <= response.status < 300:
                           raise SystemExit(f"health failed at sample {sample}: {response.status}")
                   print("healthy", sample, flush=True)
                   time.sleep(1)

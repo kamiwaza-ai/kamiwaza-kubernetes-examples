@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Apply declarative LDAP user federation to Keycloak (idempotent).
+# Apply declarative LDAP user federation to Keycloak (create only).
 #
 # Requires: bash, curl, jq
 #
@@ -59,28 +59,25 @@ LDAP_NAME="$(ldap_provider_name)"
 LDAP_CID="$(find_ldap_component_id "$TOKEN" "$RID")"
 
 if [[ -n $LDAP_CID ]]; then
-  echo "  updating LDAP provider: ${LDAP_NAME} (${LDAP_CID})"
-  EXISTING="$(kc_curl -sS -f "$(kc_admin_api)/realms/$(realm_name)/components/${LDAP_CID}" \
-    -H "Authorization: Bearer ${TOKEN}")"
-  PW="$(ldap_bind_password)"
-  MERGED="$(merge_ldap_config "$EXISTING" "$PW")"
-  kc_curl -sS -f -X PUT "$(kc_admin_api)/realms/$(realm_name)/components/${LDAP_CID}" \
-    -H "Authorization: Bearer ${TOKEN}" \
-    -H "Content-Type: application/json" \
-    -d "$MERGED" >/dev/null
-else
-  echo "  creating LDAP provider: ${LDAP_NAME}"
-  BODY="$(build_ldap_component_body "$RID")"
-  kc_curl -sS -f -X POST "$(kc_admin_api)/realms/$(realm_name)/components" \
-    -H "Authorization: Bearer ${TOKEN}" \
-    -H "Content-Type: application/json" \
-    -d "$BODY" >/dev/null
-  LDAP_CID="$(find_ldap_component_id "$TOKEN" "$RID")"
-  [[ -n $LDAP_CID ]] || {
-    echo "error: LDAP provider created but component id not found" >&2
-    exit 1
-  }
+  echo 'Provider already exists. No changes made.' >&2
+  exit 1
 fi
+umask 077
+mkdir "${FEDERATION_STATE:?Set a new private receipt directory outside the checkout}"
+: >"$FEDERATION_STATE/grants"
+# Only the creation response identifies the provider created by this request.
+BODY=$(build_ldap_component_body "$RID")
+location=$(kc_curl -fsS -X POST "$(kc_admin_api)/realms/$(realm_name)/components" \
+  -H @<(printf 'Authorization: Bearer %s\n' "$TOKEN") -H 'Content-Type: application/json' \
+  --data-binary @- -o /dev/null -w '%header{location}' <<<"$BODY")
+unset BODY
+LDAP_CID=${location##*/}
+[[ $LDAP_CID =~ ^[a-zA-Z0-9_-]+$ ]] || {
+  echo 'Missing creation ID. Inspect the realm before continuing.' >&2
+  exit 1
+}
+federation_identity >"$FEDERATION_STATE/provider"
+[[ $(find_ldap_component_id "$TOKEN" "$RID") == "$LDAP_CID" ]] || exit 1
 
 ensure_top_level_groups_from_manifest "$TOKEN"
 
@@ -91,15 +88,6 @@ while IFS= read -r row; do
   f="$(echo "$row" | jq -r .file)"
   apply_mapper "$TOKEN" "$LDAP_CID" "$f"
 done < <(jq -c '.mappers[]' "$_MNF")
-
-# One-time cleanup: earlier declarative versions created a duplicate firstName mapper
-# named "ldap-attribute-givenName". Keep only the canonical "first name" mapper.
-LEGACY_GIVEN_NAME_MAPPER_ID="$(find_mapper_component_id "$TOKEN" "$LDAP_CID" "ldap-attribute-givenName")"
-if [[ -n $LEGACY_GIVEN_NAME_MAPPER_ID ]]; then
-  kc_curl -sS -f -X DELETE "$(kc_admin_api)/realms/$(realm_name)/components/${LEGACY_GIVEN_NAME_MAPPER_ID}" \
-    -H "Authorization: Bearer ${TOKEN}" >/dev/null
-  echo "  removed legacy mapper: ldap-attribute-givenName"
-fi
 
 verify_federation_mappers_present "$TOKEN" "$LDAP_CID" || exit 1
 

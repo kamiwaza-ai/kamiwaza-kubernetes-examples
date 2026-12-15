@@ -53,7 +53,11 @@ section "Operator"
 if kubectl -n "$OPERATOR_NAMESPACE" get deployment kamiwaza-platform-operator >/dev/null 2>&1; then
   READY=$(kubectl -n "$OPERATOR_NAMESPACE" get deployment kamiwaza-platform-operator \
     -o jsonpath='{.status.readyReplicas}/{.spec.replicas}')
-  pass "kamiwaza-platform-operator ready $READY"
+  if [[ ${READY%/*} =~ ^[1-9][0-9]*$ && ${READY%/*} == "${READY#*/}" ]]; then
+    pass "kamiwaza-platform-operator ready $READY"
+  else
+    fail "kamiwaza-platform-operator ready $READY"
+  fi
   ERRS=$(kubectl -n "$OPERATOR_NAMESPACE" logs deployment/kamiwaza-platform-operator -c manager --tail=200 2>/dev/null |
     grep -c '"level":"error"' || true)
   [ "$ERRS" -eq 0 ] || warn "$ERRS error line(s) in the last 200 manager log lines"
@@ -101,20 +105,24 @@ fi
 # ---------------------------------------------------------------
 section "Pods"
 # ---------------------------------------------------------------
-BAD=$(kubectl -n "$NAMESPACE" get pods --no-headers 2>/dev/null | grep -v -E 'Running|Completed' || true)
-if [ -z "$BAD" ]; then
-  pass "all Pods Running or Completed"
-else
-  warn "Pods not Running or Completed:"
+if ! PODS=$(kubectl -n "$NAMESPACE" get pods -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.phase}{" "}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}'); then
+  fail "cannot list Pods"
+elif [[ -z $PODS ]]; then
+  fail "no platform Pods found"
+elif BAD=$(awk '$2 != "Succeeded" && ($2 != "Running" || $3 != "True")' <<<"$PODS") && [[ -n $BAD ]]; then
+  fail "Pods not Ready or Succeeded:"
   echo "$BAD" | indent
+else
+  pass "all Pods Ready or Succeeded"
 fi
-RESTARTS=$(kubectl -n "$NAMESPACE" get pods \
+if ! RESTARTS=$(kubectl -n "$NAMESPACE" get pods \
   -o jsonpath='{range .items[*]}{.metadata.name}{" "}{range .status.containerStatuses[*]}{.restartCount}{" "}{end}{"\n"}{end}' |
-  awk '{t=0; for(i=2;i<=NF;i++) t+=$i; if(t>0) print $1" ("t" restarts)"}')
-[ -z "$RESTARTS" ] || {
+  awk '{t=0; for(i=2;i<=NF;i++) t+=$i; if(t>0) print $1" ("t" restarts)"}'); then
+  fail "cannot read Pod restarts"
+elif [[ -n $RESTARTS ]]; then
   warn "Pods with restarts:"
   echo "$RESTARTS" | indent
-}
+fi
 
 # ---------------------------------------------------------------
 section "Stateful services"
@@ -137,10 +145,11 @@ done
 # ---------------------------------------------------------------
 section "Model deployments"
 # ---------------------------------------------------------------
-MODELS=$(kubectl -n "$NAMESPACE" get modeldeployments.serving.kamiwaza.io \
+if ! MODELS=$(kubectl -n "$NAMESPACE" get modeldeployments.serving.kamiwaza.io \
   -o custom-columns='NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,REASON:.status.conditions[?(@.type=="Ready")].reason,PHASE:.status.phase' \
-  --no-headers 2>/dev/null || true)
-if [ -z "$MODELS" ]; then
+  --no-headers); then
+  fail "cannot list ModelDeployments"
+elif [ -z "$MODELS" ]; then
   pass "no ModelDeployments"
 else
   echo "$MODELS" | indent

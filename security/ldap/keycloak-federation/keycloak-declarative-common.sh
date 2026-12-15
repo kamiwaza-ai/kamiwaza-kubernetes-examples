@@ -39,7 +39,7 @@ kc_curl() {
   case "${KEYCLOAK_INSECURE_TLS:-}" in
   1 | true | TRUE | yes | YES) insecure=(-k) ;;
   esac
-  curl "${insecure[@]}" "$@"
+  curl -q --connect-timeout 5 --max-time 120 "${insecure[@]}" "$@"
 }
 
 # Defaults for an operator-managed platform in namespace kamiwaza. Override by
@@ -100,14 +100,13 @@ get_access_token() {
   resp="$(kc_curl -sS -X POST "$(kc_token_url)" \
     -H "Content-Type: application/x-www-form-urlencoded" \
     -d "client_id=admin-cli" \
-    -d "username=${user}" \
-    -d "password=${pass}" \
+    --data-urlencode "username=${user}" \
+    --data-urlencode password@<(printf '%s' "$pass") \
     -d "grant_type=password")"
   local tok
   tok="$(echo "$resp" | jq -r '.access_token // empty')"
   [[ -n $tok && $tok != "null" ]] || {
     echo "error: failed to obtain admin access_token (check URL, realm, and credentials)" >&2
-    echo "$resp" | jq . >&2 2>/dev/null || echo "$resp" >&2
     exit 1
   }
   echo "$tok"
@@ -120,7 +119,7 @@ realm_name() {
 realm_internal_id() {
   local token="$1"
   kc_curl -sS -f "$(kc_admin_api)/realms/$(realm_name)" \
-    -H "Authorization: Bearer ${token}" | jq -r .id
+    -H @<(printf 'Authorization: Bearer %s\n' "$token") | jq -er '.id | strings | select(length > 0)'
 }
 
 ldap_provider_name() {
@@ -136,7 +135,7 @@ find_ldap_component_id() {
   local name
   name="$(ldap_provider_name)"
   kc_curl -sS -f -G "$(kc_admin_api)/realms/$(realm_name)/components" \
-    -H "Authorization: Bearer ${token}" \
+    -H @<(printf 'Authorization: Bearer %s\n' "$token") \
     --data-urlencode "parent=${realm_id}" \
     --data-urlencode "type=$(ldap_provider_type)" |
     jq -r --arg n "$name" '.[] | select(.name == $n) | .id' | head -1
@@ -145,7 +144,7 @@ find_ldap_component_id() {
 find_mapper_component_id() {
   local token="$1" ldap_cid="$2" mname="$3"
   kc_curl -sS -f -G "$(kc_admin_api)/realms/$(realm_name)/components" \
-    -H "Authorization: Bearer ${token}" \
+    -H @<(printf 'Authorization: Bearer %s\n' "$token") \
     --data-urlencode "parent=${ldap_cid}" \
     --data-urlencode "type=org.keycloak.storage.ldap.mappers.LDAPStorageMapper" |
     jq -r --arg n "$mname" '.[] | select(.name == $n) | .id' | head -1
@@ -170,19 +169,14 @@ build_ldap_component_body() {
   }
   local pw
   pw="$(ldap_bind_password)"
-  jq --arg pid "$realm_id" --arg pw "$pw" \
+  jq --arg pid "$realm_id" --rawfile pw <(printf '%s' "$pw") \
     '. + {parentId: $pid} | .config += {bindCredential: [$pw]}' \
     "$cfg_file"
 }
 
-merge_ldap_config() {
-  local existing_json="$1"
-  local pw="$2"
-  local cfg_file
-  cfg_file="${DECL_ROOT}/$(jq -r '.ldap_provider.config_file' "$_MNF")"
-  local desired_cfg
-  desired_cfg="$(jq --arg pw "$pw" '.config += {bindCredential: [$pw]} | .config' "$cfg_file")"
-  echo "$existing_json" | jq --argjson dc "$desired_cfg" '.config = $dc'
+federation_identity() {
+  jq -nc --arg url "$(kc_admin_base)" --arg realm "$RID" --arg provider "${LDAP_CID:?}" \
+    '{url:$url,realm:$realm,provider:$provider}'
 }
 
 verify_federation_mappers_present() {
@@ -219,19 +213,19 @@ apply_mapper() {
   if [[ -n $existing_id ]]; then
     local current merged
     current="$(kc_curl -sS -f "$(kc_admin_api)/realms/$(realm_name)/components/${existing_id}" \
-      -H "Authorization: Bearer ${token}")"
+      -H @<(printf 'Authorization: Bearer %s\n' "$token"))"
     merged="$(echo "$current" | jq --argjson d "$body" \
       '.name = $d.name | .providerId = $d.providerId | .providerType = $d.providerType | .parentId = $d.parentId | .config = $d.config')"
     kc_curl -sS -f -X PUT "$(kc_admin_api)/realms/$(realm_name)/components/${existing_id}" \
-      -H "Authorization: Bearer ${token}" \
+      -H @<(printf 'Authorization: Bearer %s\n' "$token") \
       -H "Content-Type: application/json" \
-      -d "$merged" >/dev/null
+      --data-binary @- <<<"$merged" >/dev/null
     echo "  updated mapper: ${mname}"
   else
     kc_curl -sS -f -X POST "$(kc_admin_api)/realms/$(realm_name)/components" \
-      -H "Authorization: Bearer ${token}" \
+      -H @<(printf 'Authorization: Bearer %s\n' "$token") \
       -H "Content-Type: application/json" \
-      -d "$body" >/dev/null
+      --data-binary @- <<<"$body" >/dev/null
     echo "  created mapper: ${mname}"
   fi
 }
@@ -242,7 +236,7 @@ run_full_sync() {
   action="$(mnf '.apply.sync_action // "triggerFullSync"')"
   kc_curl -sS -f -X POST \
     "$(kc_admin_api)/realms/$(realm_name)/user-storage/${ldap_cid}/sync?action=${action}" \
-    -H "Authorization: Bearer ${token}" \
+    -H @<(printf 'Authorization: Bearer %s\n' "$token") \
     -H "Content-Type: application/json" \
     -d '{}'
 }
@@ -266,7 +260,7 @@ find_group_id_by_path() {
   enc="$(jq -rn --arg v "$group_path" '$v|@uri')"
   local resp
   resp="$(kc_curl -sS "$(kc_admin_api)/realms/$(realm_name)/group-by-path/${enc}" \
-    -H "Authorization: Bearer ${token}" || true)"
+    -H @<(printf 'Authorization: Bearer %s\n' "$token") || true)"
   echo "$resp" | jq -r '.id // empty' 2>/dev/null || true
 }
 
@@ -281,7 +275,7 @@ ensure_top_level_group() {
   fi
   echo "  creating realm group: ${gpath} (required for LDAP mappers / group_role_mappings)"
   kc_curl -sS -f -X POST "$(kc_admin_api)/realms/$(realm_name)/groups" \
-    -H "Authorization: Bearer ${token}" \
+    -H @<(printf 'Authorization: Bearer %s\n' "$token") \
     -H "Content-Type: application/json" \
     -d "$(jq -nc --arg n "$gname" '{name: $n}')" >/dev/null
 }
@@ -302,7 +296,7 @@ find_realm_role_representation_by_name() {
   enc="$(jq -rn --arg v "$role_name" '$v|@uri')"
   local resp
   resp="$(kc_curl -sS "$(kc_admin_api)/realms/$(realm_name)/roles/${enc}" \
-    -H "Authorization: Bearer ${token}" || true)"
+    -H @<(printf 'Authorization: Bearer %s\n' "$token") || true)"
   if [[ "$(echo "$resp" | jq -r '.name // empty' 2>/dev/null || true)" == "$role_name" ]]; then
     echo "$resp"
   fi
@@ -324,44 +318,18 @@ ensure_group_has_realm_role() {
     return 1
   }
   has_role="$(kc_curl -sS -f "$(kc_admin_api)/realms/$(realm_name)/groups/${gid}/role-mappings/realm" \
-    -H "Authorization: Bearer ${token}" | jq -r --arg rn "$role_name" 'any(.[]; .name == $rn)')"
+    -H @<(printf 'Authorization: Bearer %s\n' "$token") | jq -r --arg rn "$role_name" 'any(.[]; .name == $rn)')"
   if [[ $has_role == "true" ]]; then
     echo "  role mapping already present: ${group_name} -> ${role_name}"
     return 0
   fi
   kc_curl -sS -f -X POST "$(kc_admin_api)/realms/$(realm_name)/groups/${gid}/role-mappings/realm" \
-    -H "Authorization: Bearer ${token}" \
+    -H @<(printf 'Authorization: Bearer %s\n' "$token") \
     -H "Content-Type: application/json" \
     -d "[${role_rep}]" >/dev/null
+  jq -nc --arg group "$gid" --arg role "$role_id" --arg name "$role_name" \
+    '{group:$group,role:$role,name:$name}' >>"$FEDERATION_STATE/grants"
   echo "  added role mapping: ${group_name} -> ${role_name}"
-}
-
-remove_group_realm_role_mapping_if_present() {
-  local token="$1" group_name="$2" role_name="$3"
-  local gpath gid role_rep role_id has_role
-  gpath="$(group_path_from_name "$group_name")"
-  gid="$(find_group_id_by_path "$token" "$gpath")"
-  [[ -n $gid ]] || {
-    echo "  group not present while removing mapping: ${group_name} (path ${gpath})"
-    return 0
-  }
-  role_rep="$(find_realm_role_representation_by_name "$token" "$role_name")"
-  role_id="$(echo "$role_rep" | jq -r '.id // empty')"
-  [[ -n $role_id ]] || {
-    echo "  role not present while removing mapping: ${role_name}"
-    return 0
-  }
-  has_role="$(kc_curl -sS -f "$(kc_admin_api)/realms/$(realm_name)/groups/${gid}/role-mappings/realm" \
-    -H "Authorization: Bearer ${token}" | jq -r --arg rn "$role_name" 'any(.[]; .name == $rn)')"
-  [[ $has_role == "true" ]] || {
-    echo "  role mapping not present: ${group_name} -> ${role_name}"
-    return 0
-  }
-  kc_curl -sS -f -X DELETE "$(kc_admin_api)/realms/$(realm_name)/groups/${gid}/role-mappings/realm" \
-    -H "Authorization: Bearer ${token}" \
-    -H "Content-Type: application/json" \
-    -d "[${role_rep}]" >/dev/null
-  echo "  removed role mapping: ${group_name} -> ${role_name}"
 }
 
 apply_declared_group_role_mappings() {
@@ -396,7 +364,7 @@ verify_declared_group_role_mappings() {
       continue
     fi
     has_role="$(kc_curl -sS -f "$(kc_admin_api)/realms/$(realm_name)/groups/${gid}/role-mappings/realm" \
-      -H "Authorization: Bearer ${token}" | jq -r --arg rn "$rname" 'any(.[]; .name == $rn)')"
+      -H @<(printf 'Authorization: Bearer %s\n' "$token") | jq -r --arg rn "$rname" 'any(.[]; .name == $rn)')"
     if [[ $has_role != "true" ]]; then
       echo "error: verify failed, mapping missing: ${gname} -> ${rname}" >&2
       missing=1
@@ -405,17 +373,16 @@ verify_declared_group_role_mappings() {
   return "$missing"
 }
 
-remove_declared_group_role_mappings() {
-  local token="$1"
-  manifest_has_group_role_mappings || {
-    echo "  no group->realm role mappings declared in manifest"
-    return 0
-  }
-  local row gname rname
+remove_recorded_grants() {
+  local token="$1" row gid role body
   while IFS= read -r row; do
-    [[ -z $row ]] && continue
-    gname="$(echo "$row" | jq -r '.group_name')"
-    rname="$(echo "$row" | jq -r '.realm_role_name')"
-    remove_group_realm_role_mapping_if_present "$token" "$gname" "$rname"
-  done < <(jq -c '.group_role_mappings[]' "$_MNF")
+    gid=$(jq -er '.group' <<<"$row")
+    role=$(jq -er '.role' <<<"$row")
+    body=$(kc_curl -fsS "$(kc_admin_api)/realms/$(realm_name)/groups/${gid}/role-mappings/realm" \
+      -H @<(printf 'Authorization: Bearer %s\n' "$token") | jq -c --arg id "$role" '[.[] | select(.id == $id)]')
+    [[ $body != '[]' ]] || continue
+    kc_curl -fsS -X DELETE "$(kc_admin_api)/realms/$(realm_name)/groups/${gid}/role-mappings/realm" \
+      -H @<(printf 'Authorization: Bearer %s\n' "$token") -H 'Content-Type: application/json' \
+      --data-binary @- <<<"$body" >/dev/null
+  done <"$FEDERATION_STATE/grants"
 }

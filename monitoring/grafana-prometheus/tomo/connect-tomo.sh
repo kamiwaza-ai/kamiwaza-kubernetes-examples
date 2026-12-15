@@ -19,13 +19,12 @@
 #
 # Every install is independent: one that is still starting, or has failed,
 # gets its scrape and is reported, and the rest are connected regardless.
-# Connection objects left behind by an install that no longer exists are
-# deleted. Every run rotates each role's password, so it is safe to repeat;
-# run it after installing, reinstalling, or removing Tomo.
+# Reconnection preserves the existing database credential. Only explicit
+# removal withdraws a connection. Database objects stay with the DBA.
 #
 # Usage:
 #   connect-tomo.sh [--extension NAME] [--namespace NS] [--monitoring-namespace NS]
-#   connect-tomo.sh --remove [--extension NAME] ...
+#   connect-tomo.sh --remove --extension NAME ...
 set -euo pipefail
 
 NAMESPACE=kamiwaza
@@ -35,12 +34,8 @@ REMOVE=false
 READER=grafana_reader
 REPORTING_SQL="$(dirname "$0")/reporting.sql"
 # Marks every object this script creates, and names the install it serves.
-MARK=app.kubernetes.io/name=tomo-connection
-# Marks a datasource tombstone: removing a provisioning file does not remove
-# the datasource from Grafana, so a disconnected install's file is replaced by
-# one that deletes it, and the next run removes the tombstone.
-RETIRED=app.kubernetes.io/name=tomo-connection-retired
 INSTALL_LABEL=monitoring.kamiwaza.ai/extension
+SOURCE_LABEL=monitoring.kamiwaza.ai/source
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -78,13 +73,8 @@ installed() {
     -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}'
 }
 
-connected() {
-  {
-    kubectl -n "$NAMESPACE" get networkpolicies,services -l "$MARK" \
-      -o jsonpath="{range .items[*]}{.metadata.labels.monitoring\.kamiwaza\.ai/extension}{\"\n\"}{end}"
-    kubectl -n "$MONITORING_NAMESPACE" get podmonitors,secrets -l "$MARK" \
-      -o jsonpath="{range .items[*]}{.metadata.labels.monitoring\.kamiwaza\.ai/extension}{\"\n\"}{end}"
-  } | sort -u
+connection_key() {
+  printf '%s/%s' "$NAMESPACE" "$1" | sha256sum | cut -c1-24
 }
 
 running_db_pod() {
@@ -100,55 +90,51 @@ psql_superuser() {
 }
 
 disconnect() {
-  local ext="$1" db
-  kubectl -n "$MONITORING_NAMESPACE" delete podmonitors,secrets -l "$MARK,$INSTALL_LABEL=$ext" --ignore-not-found
-  kubectl -n "$NAMESPACE" delete networkpolicies,services -l "$MARK,$INSTALL_LABEL=$ext" --ignore-not-found
-  kubectl apply -f - >/dev/null <<YAML
+  local ext="$1" key="$2" selector secret
+  selector="app.kubernetes.io/name=tomo-connection,$SOURCE_LABEL=$NAMESPACE,$INSTALL_LABEL=$ext"
+  secret=$(kubectl -n "$MONITORING_NAMESPACE" get secret -l "$selector" -o name)
+  if [[ -n $secret ]]; then
+    [[ $secret == "secret/tomo-datasource-$key" ]] || {
+      echo 'Unexpected datasource selection' >&2
+      exit 1
+    }
+    # Keep the deletion instruction until an administrator verifies Grafana.
+    local version
+    version=$(kubectl -n "$MONITORING_NAMESPACE" get secret -l "$selector" -o jsonpath='{.items[0].metadata.resourceVersion}')
+    kubectl -n "$MONITORING_NAMESPACE" replace -f - >/dev/null <<YAML
 apiVersion: v1
 kind: Secret
 metadata:
-  name: tomo-datasource-$ext
-  namespace: $MONITORING_NAMESPACE
+  name: tomo-datasource-$key
+  resourceVersion: "${version:?}"
   labels:
     grafana_datasource: "1"
     app.kubernetes.io/name: tomo-connection-retired
-    app.kubernetes.io/part-of: kamiwaza
-    app.kubernetes.io/component: monitoring
-    $INSTALL_LABEL: $ext
-type: Opaque
+    $SOURCE_LABEL: "$NAMESPACE"
+    $INSTALL_LABEL: "$ext"
 stringData:
-  tomo-datasource-$ext.yaml: |
+  tomo-datasource-$key.yaml: |
     apiVersion: 1
     deleteDatasources:
-      - name: Tomo · $ext
+      - name: Tomo · $NAMESPACE/$ext
         orgId: 1
 YAML
-  db=$(running_db_pod "$ext")
-  if [ -n "$db" ]; then
-    psql_superuser "$db" <<SQL
-SET client_min_messages = warning;
-SELECT format('REVOKE ALL ON ALL TABLES IN SCHEMA public FROM %I', '$READER')
- WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '$READER') \gexec
-SELECT format('REVOKE ALL ON SCHEMA public FROM %I', '$READER')
- WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '$READER') \gexec
-SELECT format('REVOKE ALL ON DATABASE %I FROM %I', current_database(), '$READER')
- WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '$READER') \gexec
-DROP SCHEMA IF EXISTS tomo_reporting CASCADE;
-DROP ROLE IF EXISTS $READER;
-SQL
   fi
-  echo "$ext: disconnected"
+  kubectl -n "$MONITORING_NAMESPACE" delete podmonitors -l "$selector" --ignore-not-found
+  kubectl -n "$NAMESPACE" delete networkpolicies,services -l "$selector" --ignore-not-found
+  echo "$NAMESPACE/$ext: monitoring withdrawn. DBA must review reader access and schema retention."
 }
 
 labels() {
   printf '    app.kubernetes.io/name: tomo-connection\n'
   printf '    app.kubernetes.io/part-of: kamiwaza\n'
   printf '    app.kubernetes.io/component: monitoring\n'
-  printf '    %s: %s\n' "$INSTALL_LABEL" "$1"
+  printf '    %s: "%s"\n' "$INSTALL_LABEL" "$1"
+  printf '    %s: "%s"\n' "$SOURCE_LABEL" "$NAMESPACE"
 }
 
 connect_scrape() {
-  local ext="$1"
+  local ext="$1" key="$2"
   kubectl apply -f - >/dev/null <<YAML
 # Admit the Prometheus pods, and nothing else, to Tomo's metrics ports. Port
 # 8000 also serves Tomo's member API, which still authenticates every request.
@@ -186,7 +172,7 @@ spec:
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
-  name: tomo-$ext
+  name: tomo-$key
   namespace: $MONITORING_NAMESPACE
   labels:
 $(labels "$ext")
@@ -216,13 +202,21 @@ YAML
 }
 
 grant_reader() {
-  local db="$1" password="$2"
+  local db="$1" password="$2" owner="$3"
+  # Both markers must match the provisioning Secret. Never adopt a partial pair.
   {
     cat <<SQL
+BEGIN;
+\set owner '$owner'
+SELECT NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '$READER')
+   AND to_regnamespace('tomo_reporting') IS NULL AS fresh \gset
+\if :fresh
 \set pw '$password'
-SELECT 'CREATE ROLE $READER LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '$READER') \gexec
-ALTER ROLE $READER WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS
+CREATE ROLE $READER LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS
   CONNECTION LIMIT 6 PASSWORD :'pw';
+CREATE SCHEMA tomo_reporting;
+COMMENT ON ROLE $READER IS :'owner';
+COMMENT ON SCHEMA tomo_reporting IS :'owner';
 ALTER ROLE $READER SET default_transaction_read_only = on;
 ALTER ROLE $READER SET statement_timeout = '15s';
 ALTER ROLE $READER SET idle_in_transaction_session_timeout = '30s';
@@ -231,14 +225,23 @@ SELECT format('GRANT CONNECT ON DATABASE %I TO %I', current_database(), '$READER
 -- The role reads nothing directly; it only calls the functions in reporting.sql.
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM $READER;
 REVOKE ALL ON SCHEMA public FROM $READER;
+\else
+SELECT (coalesce(shobj_description(to_regrole('$READER'), 'pg_authid'), '') = :'owner'
+    AND coalesce(obj_description(to_regnamespace('tomo_reporting'), 'pg_namespace'), '') = :'owner') AS owned \gset
+\if :owned
+\else
+DO \$\$ BEGIN RAISE EXCEPTION 'Unowned reporting role or schema'; END \$\$;
+\endif
+\endif
 SQL
-    cat "$REPORTING_SQL"
+    cat "$REPORTING_SQL" || return 1
+    echo 'COMMIT;'
   } | psql_superuser "$db"
 }
 
 connect_database() {
-  local ext="$1" db tables password database
-  db=$(running_db_pod "$ext")
+  local ext="$1" key="$2" db tables database
+  db=$(running_db_pod "$ext") || return 1
   if [ -z "$db" ]; then
     echo "$ext: scraped; database not running yet, run again once it is"
     return 1
@@ -253,14 +256,9 @@ SQL
     echo "$ext: scraped; tables not created yet, run again once its API is ready"
     return 1
   fi
-  password=$(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 40)
-  # This function runs as the left side of ||, where errexit is off, so each
-  # step that can fail says so and stops this install only.
-  grant_reader "$db" "$password" || {
-    echo "$ext: scraped; granting the reader role failed"
-    return 1
-  }
   database=$(kubectl -n "$NAMESPACE" exec "$db" -- printenv POSTGRES_DB) || return 1
+  [[ $database =~ ^[A-Za-z0-9_-]+$ ]] || return 1
+  provision_reader "$ext" "$key" "$db" "$database" || return 1
   kubectl apply -f - >/dev/null <<YAML || return 1
 # Admit the Grafana pods, and nothing else, to this install's database.
 apiVersion: networking.k8s.io/v1
@@ -306,29 +304,39 @@ spec:
       port: 5432
       targetPort: 5432
       protocol: TCP
----
+YAML
+  echo "$NAMESPACE/$ext: monitoring resources applied; verify the datasource in Grafana"
+}
+
+provision_reader() {
+  local ext="$1" key="$2" db="$3" database="$4" receipt uid password version
+  local secret="tomo-datasource-$key" file="tomo-datasource-$key.yaml"
+  receipt=$(kubectl -n "$MONITORING_NAMESPACE" get secret "$secret" --ignore-not-found -o json) || return 1
+  if [[ -z $receipt ]]; then
+    password=$(openssl rand -hex 32) || return 1
+    receipt=$(
+      kubectl -n "$MONITORING_NAMESPACE" create -f - -o json <<YAML
 apiVersion: v1
 kind: Secret
 metadata:
-  name: tomo-datasource-$ext
+  name: tomo-datasource-$key
   namespace: $MONITORING_NAMESPACE
   labels:
-    grafana_datasource: "1"
 $(labels "$ext")
 type: Opaque
 stringData:
-  tomo-datasource-$ext.yaml: |
+  tomo-datasource-$key.yaml: |
     apiVersion: 1
     datasources:
-      - name: Tomo · $ext
-        uid: tomo-db-$ext
+      - name: Tomo · $NAMESPACE/$ext
+        uid: tomo-db-$key
         type: grafana-postgresql-datasource
         access: proxy
         url: $ext-reporting-db.$NAMESPACE.svc.cluster.local:5432
         user: $READER
         editable: false
         jsonData:
-          database: $database
+          database: "$database"
           sslmode: disable
           postgresVersion: 1800
           maxOpenConns: 4
@@ -337,52 +345,61 @@ stringData:
         secureJsonData:
           password: $password
 YAML
-  echo "$ext: connected; Grafana provisions the \"Tomo · $ext\" datasource within a minute"
+    ) || return 1
+  fi
+  uid=$(jq -er --arg ns "$NAMESPACE" --arg ext "$ext" '
+    select(.metadata.labels["app.kubernetes.io/name"] == "tomo-connection" and
+           .metadata.labels["monitoring.kamiwaza.ai/source"] == $ns and
+           .metadata.labels["monitoring.kamiwaza.ai/extension"] == $ext) | .metadata.uid' <<<"$receipt") || return 1
+  [[ $uid =~ ^[a-zA-Z0-9-]+$ ]] || return 1
+  version=$(jq -er '.metadata.resourceVersion' <<<"$receipt") || return 1
+  password=$(jq -er --arg file "$file" --arg database "$database" '
+    .data[$file] | @base64d | select(contains("database: "+($database|tojson)+"\n")) |
+    capture("\n      password: (?<pw>[0-9a-f]{64})\n?$").pw' <<<"$receipt") || return 1
+  [[ $password =~ ^[a-f0-9]{64}$ ]] || return 1
+  grant_reader "$db" "$password" "tomo:$key:$uid" || return 1
+  kubectl -n "$MONITORING_NAMESPACE" label secret "$secret" grafana_datasource=1 --overwrite --resource-version="$version" >/dev/null || return 1
 }
 
-# Grafana applied the previous run's tombstones long ago.
-kubectl -n "$MONITORING_NAMESPACE" delete secrets -l "$RETIRED" --ignore-not-found >/dev/null
-
-mapfile -t installs < <(installed)
-if [ -n "$ONLY" ]; then
-  installs=("$ONLY")
-fi
-
-if [ "$REMOVE" = true ]; then
-  if [ -n "$ONLY" ]; then
-    targets=("$ONLY")
-  else
-    mapfile -t targets < <(connected)
-  fi
-  for ext in "${targets[@]}"; do
-    [ -n "$ext" ] && disconnect "$ext"
-  done
+for namespace in "$NAMESPACE" "$MONITORING_NAMESPACE"; do
+  [[ $namespace =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || exit 2
+done
+if [[ $REMOVE == true ]]; then
+  [[ -n $ONLY ]] || {
+    echo '--remove requires --extension' >&2
+    exit 2
+  }
+  [[ $ONLY =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || exit 2
+  disconnect "$ONLY" "$(connection_key "$ONLY")"
   exit 0
 fi
 
-# An install that no longer exists leaves a scrape of nothing and a datasource
-# that cannot connect; its database, and the role in it, went with it.
-if [ -z "$ONLY" ]; then
-  while read -r ext; do
-    [ -n "$ext" ] || continue
-    printf '%s\n' "${installs[@]}" | grep -qx "$ext" || disconnect "$ext"
-  done < <(connected)
+names=$(installed) || {
+  echo 'Cannot discover Tomo installations' >&2
+  exit 1
+}
+if [[ -n $ONLY ]]; then
+  grep -Fxq -- "$ONLY" <<<"$names" || {
+    echo 'Tomo installation not found' >&2
+    exit 1
+  }
+  names=$ONLY
 fi
-
-if [ "${#installs[@]}" -eq 0 ]; then
-  echo "No Tomo install in namespace $NAMESPACE."
+if [[ -z $names ]]; then
+  echo "No Tomo install in namespace $NAMESPACE. Existing connections unchanged."
   exit 0
 fi
-
+mapfile -t installs <<<"$names"
 pending=0
 for ext in "${installs[@]}"; do
   # Scrape first: it needs nothing from the database, so a starting or failed
   # install still reports what its running processes can.
-  connect_scrape "$ext" || {
+  key=$(connection_key "$ext")
+  connect_scrape "$ext" "$key" || {
     echo "$ext: applying the scrape failed"
     pending=$((pending + 1))
     continue
   }
-  connect_database "$ext" || pending=$((pending + 1))
+  connect_database "$ext" "$key" || pending=$((pending + 1))
 done
 [ "$pending" -eq 0 ] || exit 3
