@@ -87,45 +87,13 @@ A chart version change follows [chart upgrades](../../operator/chart-upgrades/).
 
 ## 4. Reinstall the platform
 
-Uninstall the platform release, wait for the finalizer, then install it again. The
-quickstart sets `deletionPolicy: RetainData`, so volumes and generated
-credentials stay, and the new platform adopts them.
+Follow [deletion and retention](../../operator/deletion/) instead of uninstalling from the quickstart defaults. Before removing the platform, confirm the live UID, cluster ID, release revisions and `RetainData` policy against your installation record. Stop on any mismatch. Capture the retained resources, database identities and a tested [backup](../backup-restore/).
 
-```bash
-helm uninstall kamiwaza --namespace kamiwaza-examples
-kubectl -n kamiwaza-examples wait --for=delete \
-  kamiwazaplatform/kamiwaza --timeout=15m
-kubectl -n kamiwaza-examples get pvc
-
-helm upgrade --install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  "${chart_version_args[@]}" \
-  --namespace kamiwaza-examples \
-  --values ../../operator/quickstart/platform-values.local.yaml \
-  --timeout=5m
-helm test kamiwaza --namespace kamiwaza-examples --timeout 35m
-```
-
-The platform is unavailable from the uninstall until `helm test` passes. For
-the full retention checks, see
-[deletion and retention](../../operator/deletion/).
+For recovery, use the recorded chart version and **all** the effective platform values, including the step 2 overlay. Store those inputs securely outside the checkout. The platform remains unavailable until the current-generation Helm test passes. Compare the retained identities and check sign-in before accepting recovery.
 
 ## 5. Uninstall
 
-Uninstall in reverse order. Wait for the platform finalizer before you remove
-the operator release.
-
-```bash
-helm uninstall kamiwaza --namespace kamiwaza-examples
-kubectl -n kamiwaza-examples wait --for=delete \
-  kamiwazaplatform/kamiwaza --timeout=15m
-helm uninstall kamiwaza-platform-operator --namespace kamiwaza-examples-system
-```
-
-The operator release keeps its CRDs and every custom resource. Retained PVCs and Secrets
-stay until you delete them.
-
-**Warning:** Deleting a retained PVC permanently deletes its data. Take a
-[backup](../backup-restore/) first.
+For permanent removal, use the same [guarded procedure](../../operator/deletion/) through the retention checks. Stop before reinstalling. Leave the manager running until every finalizer completes. Remove it only if no other installation depends on it. Do not remove the namespace, retained claims or Secrets as part of this procedure.
 
 ## Extensions
 

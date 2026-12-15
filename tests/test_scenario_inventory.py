@@ -7,6 +7,11 @@ ROOT = Path(__file__).resolve().parents[1]
 LINK = re.compile(r"\[[^]]+\]\(([^)#]+)\)")
 
 
+def visible(path):
+    text = re.sub(r"<!--.*?(?:-->|\Z)", "", path.read_text(), flags=re.S)
+    return re.sub(r"^```.*?^```[ \t]*$", "", text, flags=re.S | re.M)
+
+
 def column_links(text, column):
     for line in text.splitlines():
         if line.startswith("|"):
@@ -16,13 +21,26 @@ def column_links(text, column):
 
 class ScenarioInventoryTest(unittest.TestCase):
     def test_every_guide_is_accounted_for_once(self):
-        index = (ROOT / "README.md").read_text()
-        report = (ROOT / "VERIFICATION.md").read_text()
-        anchors = set(re.findall(r'<a id="([^"]+)">', report))
+        index = visible(ROOT / "README.md")
+        report = visible(ROOT / "VERIFICATION.md")
         self.assertIn("VERIFICATION.md", LINK.findall(index))
-        for fragment in re.findall(r"\]\(VERIFICATION\.md#([^)]+)\)", index):
-            self.assertIn(fragment, anchors)
-        scenarios, supporting = report.split("## Supporting guides")
+        for source, text in (("README.md", index), ("VERIFICATION.md", report)):
+            for link in re.findall(r"\]\(([^)]+)\)", text):
+                if link.startswith(("https://", "http://", "mailto:")):
+                    continue
+                name, _, fragment = link.partition("#")
+                path = ROOT / (name or source)
+                if path.is_dir():
+                    path /= "README.md"
+                self.assertTrue(path.is_file(), link)
+                if fragment:
+                    target = visible(path)
+                    anchors = set(re.findall(r'<a id="([^"]+)">', target))
+                    for heading in re.findall(r"^#+ (.+)$", target, re.M):
+                        anchors.add(re.sub(r"[^\w -]", "", heading.lower()).replace(" ", "-"))
+                    self.assertIn(fragment, anchors, link)
+        index = index.split("## Scenario index\n")[1].split("## Scenario practices used here")[0]
+        scenarios, supporting = report.split("## Platform and lifecycle\n")[1].split("## Supporting guides")
         guides = [
             path.relative_to(ROOT)
             for path in ROOT.glob("*/*/**/*.md")

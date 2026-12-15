@@ -72,6 +72,7 @@ spec:
                       result = json.load(response)
                   if result["idempotencyKey"] != key:
                       raise SystemExit("Wrong event key")
+                  print("receiver records:", result["total"])
                   return result["accepted"]
 
 

@@ -2,7 +2,7 @@
 
 Deploy a native `Extension` with a signed receiver path. The operator verifies the bundle digest and publishes `/hooks` through the platform Envoy edge. Envoy requires platform authorization before the connector validates the webhook signature. A caller that can send only a signature cannot call this protected route.
 
-**Verification:** The protected route rejected missing authorization and invalid signatures. A queued event survived connector replacement while the receiver was down. The [live check](../../VERIFICATION.md) used a loopback client instead of the check Job.
+**Verification:** The protected route rejected missing authorization and invalid signatures. A queued event survived connector replacement while the receiver was down. The [live check](../../VERIFICATION.md) used a loopback client before the queue staging fix. It did not exercise the revised bundle or check Job together.
 
 ## Prerequisites
 
@@ -26,7 +26,7 @@ kubectl create -f namespace.yaml
 )
 kubectl -n kw-webhook annotate secret webhook-signing \
   extensions.kamiwaza.ai/bound-extension=webhook-connector \
-  extensions.kamiwaza.ai/bound-package-digest=sha256:7c0dc9e0ee7fa8cedb06df3325f52830a4a963c76d8cbec3de7b40ae96f60b44
+  extensions.kamiwaza.ai/bound-package-digest=sha256:6c0cd7812c6615c780448827a0c9569dd5bdcc2bbbf87a3da97f816404c01bc1
 kubectl -n kw-webhook create secret generic webhook-check-credential \
   --from-file=token="${WEBHOOK_TOKEN_FILE:?Set the authorized lab token file}"
 kubectl -n kw-webhook create configmap edge-ca \
@@ -35,7 +35,7 @@ kubectl -n kw-webhook create configmap edge-ca \
 
 ## 2. Install the policy and extension
 
-Copy [operator-values.yaml](operator-values.yaml). Retain the existing watch namespaces, allowed extension namespaces, trust destinations, image prefixes, and domain settings. Add the entries in the fragment and use a new admin policy revision. Use the same reviewed chart and image pins. If the platform hostname differs from the quickstart default, update `PLATFORM_DOMAIN` in the probe Job. If the namespace differs, update `EDGE_ADDRESS` too.
+Copy [operator-values.yaml](operator-values.yaml). Retain the existing watch namespaces, allowed extension namespaces, trust destinations, image prefixes, and domain settings. Merge the `runAsUserByImage` entry for the exact Python digest (UID 65532). Preserve the installed issuer settings, merge lists rather than replacing them and use a new policy revision. Use the same reviewed chart and image pins. If the platform hostname differs from the quickstart default, update `PLATFORM_DOMAIN` in the probe Job. If the namespace differs, update `EDGE_ADDRESS` too.
 
 ```bash
 helm upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
@@ -86,7 +86,7 @@ kubectl -n kw-webhook rollout status deployment/webhook-receiver --timeout=5m
 check_delivery after "$key"
 ```
 
-Require one stored record and an empty connector queue. The receiver deduplicates by key. One stored record does not prove a single network attempt.
+Wait for an empty connector queue, then run `check_delivery after "$key"` again. With no other senders and the same append-only receiver volume, require the final `receiver records` total to exceed the `before` total by exactly one. The new key must account for that record. This rules out additional stored keys, not repeated network attempts.
 
 ## Cleanup
 

@@ -31,12 +31,12 @@ Use a valid client certificate and key from the approved client CA. Use the sepa
 
 ```bash
 url="https://${PLATFORM_DOMAIN:?Set the public platform domain}/.well-known/openid-configuration"
-curl --fail --silent --show-error --cacert "${PLATFORM_CA_FILE:?Set the server CA file}" \
+curl --connect-timeout 5 --max-time 20 --fail --silent --show-error --cacert "${PLATFORM_CA_FILE:?Set the server CA file}" \
   --cert "${CLIENT_CERT_FILE:?Set the client certificate}" --key "${CLIENT_KEY_FILE:?Set the client key}" \
   "$url"
 ```
 
-Repeat without a client certificate and with a certificate from an untrusted CA. Require a TLS rejection in both cases, not an HTTP error or a DNS failure. Compare with the successful request to the same hostname. TLS client acceptance does not grant application permissions or sign in a user.
+Repeat without a client certificate and with a certificate from an untrusted CA. Require a TLS rejection in both cases, not a timeout, HTTP error or DNS failure. Compare with the successful request to the same hostname. TLS client acceptance does not grant application permissions or sign in a user.
 
 The operator policy loader must reject [the collision fixture](edge-client-authority-collision-refused.yaml): the public edge client CA cannot use the server trust bundle's ConfigMap name. Use offline policy validation for the fixture. Do not install it.
 

@@ -50,27 +50,38 @@ The steps call `core-api` through a port-forward. You can use the public origin 
 2. **Get an administrator token:**
 
    ```bash
-   API=http://localhost:7777/api
+   set -euo pipefail
+   umask 077
+   API=http://127.0.0.1:7777/api
    TOKEN="$(kubectl -n kamiwaza get secret kamiwaza-user-admin -o jsonpath='{.data.password}' | base64 -d |
-     curl -sS -X POST "${API}/auth/token" -d username=admin --data-urlencode password@- -d grant_type=password |
-     jq -r .access_token)"
+     curl -fsS --max-time 15 "${API}/auth/token" -d username=admin --data-urlencode password@- -d grant_type=password |
+     jq -er '.access_token | strings | select(length > 0)')"
+   settings() {
+     printf 'Authorization: Bearer %s\n' "$TOKEN" |
+       curl -fsS --max-time 15 -H @- "$@" "${API}/security/admin/config"
+   }
+   read_settings() {
+     settings | jq -Se --slurpfile example security/consent-banner/security-config.json '
+       del(.markings_enabled, .marking_top, .marking_bottom)
+       | select(keys == ($example[0] | keys))
+       | select((.consent_enabled | type) == "boolean" and (.banner_enabled | type) == "boolean")'
+   }
    ```
 
-   The password arrives on standard input, so it stays out of your shell history and the process table.
-
-3. **Save the current settings, then write the new ones:**
+3. **Save before writing.** Run from the repository root during an exclusive change window. The API replaces the whole document and does not offer a conditional write. Keep the protected recovery directory until you verify restoration.
 
    ```bash
-   curl -sS -H "Authorization: Bearer ${TOKEN}" "${API}/security/admin/config" |
-     jq 'del(.markings_enabled, .marking_top, .marking_bottom)' > /tmp/security-config.previous.json
-
-   jq --rawfile html security/consent-banner/consent.html '.consent_content = $html' \
-     security/consent-banner/security-config.json |
-     curl -sS -X PUT -H "Authorization: Bearer ${TOKEN}" -H 'Content-Type: application/json' \
-       --data-binary @- "${API}/security/admin/config" | jq '{consent_enabled, banner_enabled, banner_top_text}'
+   recovery=$(mktemp -d "${RECOVERY_ROOT:?set a protected persistent directory}/consent.XXXXXXXX")
+   printf 'Recovery directory: %s\n' "$recovery"
+   read_settings > "$recovery/original.json"
+   jq -Se --rawfile html security/consent-banner/consent.html '.consent_content = $html' \
+     security/consent-banner/security-config.json > "$recovery/request.json"
+   settings -X PUT -H 'Content-Type: application/json' --data-binary "@$recovery/request.json" >/dev/null
+   read_settings > "$recovery/applied.json"
+   cmp "$recovery/request.json" "$recovery/applied.json"
    ```
 
-   The response is the stored document. A `422` names the field that failed validation.
+   Stop on any error. After an interrupted write, inspect the live settings and compare them to both saved documents before deciding whether to restore. Do not overwrite another administrator's change.
 
 ## Verification
 
@@ -92,19 +103,23 @@ The earlier version of this example mounted a ConfigMap through Helmfile values.
 
 ## Cleanup
 
-Restore the settings saved in step 3:
+Keep the exclusive window through restoration. If necessary, repeat step 2 and select the recorded recovery directory, not a new one. Stop on any failed request or comparison. A mismatch needs administrator review.
 
 ```bash
-curl -sS -X PUT -H "Authorization: Bearer ${TOKEN}" -H 'Content-Type: application/json' \
-  --data-binary @/tmp/security-config.previous.json "${API}/security/admin/config" >/dev/null
-rm /tmp/security-config.previous.json
+read_settings > "$recovery/current.json"
+cmp "$recovery/request.json" "$recovery/current.json"
+settings -X PUT -H 'Content-Type: application/json' --data-binary "@$recovery/original.json" >/dev/null
+read_settings > "$recovery/restored.json"
+cmp "$recovery/original.json" "$recovery/restored.json"
 unset TOKEN
 ```
 
+Only after the final comparison succeeds, retire the protected copies under your site's retention policy.
+
 ## How this example was validated
 
-| Item                                         | Validated with                                                                                                                                                                                                                                      |
-| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Step 2, the save in step 3, and Verification | Run as written against an operator-managed platform through a `core-api` port-forward: token issued, saved document has exactly the fields `PUT` accepts, public config and `embed.js` returned `200`. The `PUT` was not run on the shared install. |
-| `security-config.json`                       | Field names, limits, and hex format checked against the Core `develop` request schema `SecurityConfigUpdate`, which forbids extra fields.                                                                                                           |
-| Operator gap                                 | Searched the operator source, CRDs, and charts: no consent or banner setting is projected. Core `develop` reads the overrides in `kamiwaza/services/security/config.py`.                                                                            |
+| Item                                         | Validated with                                                                                                                                                           |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Step 2, the save in step 3, and Verification | Authenticated read, public configuration and script retrieval succeeded. The revised write and restore procedure was not run on the shared installation.                 |
+| `security-config.json`                       | Field names, limits, and hex format checked against the Core `develop` request schema `SecurityConfigUpdate`, which forbids extra fields.                                |
+| Operator gap                                 | Searched the operator source, CRDs, and charts: no consent or banner setting is projected. Core `develop` reads the overrides in `kamiwaza/services/security/config.py`. |

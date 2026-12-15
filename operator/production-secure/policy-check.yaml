@@ -60,7 +60,7 @@ spec:
             - -c
           args:
             - |
-              import json, os, ssl, time, urllib.request
+              import json, re, ssl, time, urllib.request
 
               token = open("/var/run/secrets/kubernetes.io/serviceaccount/token").read()
               ca = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
@@ -84,13 +84,15 @@ spec:
                       raise SystemExit(("platform not current and Ready", ready))
                   time.sleep(min(1 + attempt // 5, 10))
               spec = platform["spec"]
-              assert spec["deletionPolicy"] == "RetainData"
-              assert spec["observability"] == {
-                  "mode": "External",
-                  "sinkRef": {"name": "production-otel"},
-              }
-              assert all("@sha256:" in pin["reference"] for pin in spec["images"]["pinned"])
-              assert spec["components"]["identityAndAccess"]["profileRef"]["name"] == "production"
+              if spec["deletionPolicy"] != "RetainData":
+                  raise SystemExit("Expected RetainData")
+              if spec["observability"] != {"mode": "Disabled"}:
+                  raise SystemExit("Expected disabled telemetry")
+              pins = spec["images"]["pinned"]
+              if not pins or not all(re.fullmatch(r".+@sha256:[0-9a-f]{64}", pin["ref"]) for pin in pins):
+                  raise SystemExit("Expected digest-pinned images")
+              if spec["components"]["identityAndAccess"]["profileRef"]["name"] != "production":
+                  raise SystemExit("Expected production identity profile")
               print(
                   json.dumps(
                       {

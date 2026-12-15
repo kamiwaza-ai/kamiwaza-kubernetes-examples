@@ -18,9 +18,9 @@ In another terminal, set `PLATFORM_DOMAIN` from `spec.domain`. Point curl at the
 ```bash
 host=${PLATFORM_DOMAIN:?Set the platform domain}
 ca=${PLATFORM_CA_FILE:?Set the approved server CA file}
-curl --fail --silent --show-error --cacert "$ca" \
+curl --connect-timeout 5 --max-time 20 --fail --silent --show-error --cacert "$ca" \
   --connect-to "$host:443:127.0.0.1:8443" "https://$host/" >/dev/null
-curl --fail --silent --show-error --cacert "$ca" \
+curl --connect-timeout 5 --max-time 20 --fail --silent --show-error --cacert "$ca" \
   --connect-to "$host:443:127.0.0.1:8443" "https://$host/.well-known/openid-configuration" |
   jq -e --arg origin "https://$host" '.issuer | startswith($origin + "/")'
 ```

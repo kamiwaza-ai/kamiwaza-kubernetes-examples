@@ -4,7 +4,8 @@ metadata:
   name: telemetry-check
   namespace: kamiwaza-examples
 spec:
-  backoffLimit: 2
+  backoffLimit: 0
+  activeDeadlineSeconds: 540
   ttlSecondsAfterFinished: 600
   template:
     spec:
@@ -27,20 +28,31 @@ spec:
               import re, time, urllib.request
 
               pattern = re.compile(
-                  r"otelcol_receiver_accepted_(?:spans|metric_points|log_records)(?:_total)?(?:{[^}]*})? ([1-9][0-9]*(?:\.[0-9]+)?)"
+                  r"^(otelcol_receiver_accepted_(?:spans|metric_points|log_records)(?:_total)?(?:{[^}]*})?) ([0-9.eE+-]+)$",
+                  re.MULTILINE,
               )
+
+
+              def scrape():
+                  with urllib.request.urlopen("http://otel-collector:8888/metrics", timeout=5) as response:
+                      text = response.read().decode()
+                  if not re.search(r"^otelcol_\w+", text, re.MULTILINE):
+                      raise SystemExit("Expected collector metrics")
+                  return {name: float(value) for name, value in pattern.findall(text)}
+
+
+              baseline = scrape()
+              print("baseline captured", flush=True)
               for attempt in range(60):
-                  text = (
-                      urllib.request.urlopen("http://otel-collector:8888/metrics", timeout=5)
-                      .read()
-                      .decode()
-                  )
-                  if pattern.search(text):
-                      print("collector accepted platform telemetry")
+                  time.sleep(min(1 + attempt // 5, 5))
+                  current = scrape()
+                  if any(current.get(name, 0) < value for name, value in baseline.items()):
+                      raise SystemExit("Collector counters reset; repeat with a stable collector")
+                  if any(value > baseline.get(name, 0) for name, value in current.items()):
+                      print("collector accepted new telemetry")
                       break
-                  if attempt == 59:
-                      raise SystemExit("no accepted OTLP signal")
-                  time.sleep(min(1 + attempt // 5, 10))
+              else:
+                  raise SystemExit("no new accepted OTLP signal")
           resources:
             requests:
               cpu: 25m

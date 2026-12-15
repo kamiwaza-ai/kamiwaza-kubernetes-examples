@@ -1,7 +1,7 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: extension-bundle-7c0dc9e0ee7f
+  name: extension-bundle-6c0cd7812c66
   namespace: kw-webhook
 data:
   bundle.yaml: |
@@ -14,7 +14,7 @@ data:
       - -c
       args:
       - |
-        import hashlib, hmac, http.client, json, os, random, re, threading, time
+        import hashlib, hmac, http.client, json, os, random, re, tempfile, threading, time
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
         queue = "/state/queue"
@@ -68,9 +68,9 @@ data:
                     return
                 path = os.path.join(queue, key)
                 if not os.path.exists(path):
-                    tmp = path + ".tmp"
-                    open(tmp, "wb").write(body)
-                    os.replace(tmp, path)
+                    with tempfile.NamedTemporaryFile(dir="/state", delete=False) as tmp:
+                        tmp.write(body)
+                    os.replace(tmp.name, path)
                 self.send_response(202)
                 self.end_headers()
 
@@ -112,7 +112,7 @@ spec:
   # Use the installed platform domain. The Envoy edge authorizes this path.
   domain: kamiwaza-examples.example.com
   package:
-    digest: sha256:7c0dc9e0ee7fa8cedb06df3325f52830a4a963c76d8cbec3de7b40ae96f60b44
+    digest: sha256:6c0cd7812c6615c780448827a0c9569dd5bdcc2bbbf87a3da97f816404c01bc1
   state: running
   secrets:
     existing:

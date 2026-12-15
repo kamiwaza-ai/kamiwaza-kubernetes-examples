@@ -36,7 +36,7 @@ infrastructure, not a production backend.
 | [collector.yaml](collector.yaml)             | Tester        | Bounded OpenTelemetry Collector with a debug exporter     |
 | [telemetry-check.yaml](telemetry-check.yaml) | Tester        | Job that waits for accepted OTLP signals at the collector |
 | [dashboard.yaml](dashboard.yaml)             | Administrator | Grafana dashboard for the operator metrics                |
-| [kustomization.yaml](kustomization.yaml)     | Tester        | Applies the collector, the dashboard, and the check       |
+| [kustomization.yaml](kustomization.yaml)     | Tester        | Applies the collector and dashboard, not the timed check  |
 
 ## 1. Start the collector
 
@@ -82,11 +82,25 @@ kubectl -n kamiwaza-examples wait --for=condition=Ready \
 ## 4. Check the telemetry
 
 ```bash
-kubectl -n kamiwaza-examples delete job/telemetry-check --ignore-not-found
-kubectl apply --server-side --field-manager=platform-operator-user -f telemetry-check.yaml
+set -euo pipefail
+collector_id() {
+  kubectl -n kamiwaza-examples get pods -l app.kubernetes.io/name=otel-collector -o json |
+    jq -er 'select(.items | length == 1) | .items[0] | select(.status.containerStatuses[0].ready) |
+      [.metadata.uid, .status.containerStatuses[0].restartCount] | @tsv'
+}
+before=$(collector_id)
+kubectl create -f telemetry-check.yaml
+kubectl -n kamiwaza-examples logs -f job/telemetry-check --pod-running-timeout=2m
+```
+
+When `baseline captured` appears, list deployments through the signed-in platform in another window. Use a dedicated sink with no other senders. The increase proves fresh traffic, not attribution to a specific request.
+
+```bash
 kubectl -n kamiwaza-examples wait --for=condition=complete job/telemetry-check --timeout=10m
-kubectl -n kamiwaza-examples logs job/telemetry-check
+after=$(collector_id)
+test "$before" = "$after"
 kubectl -n kamiwaza-examples logs deployment/otel-collector --tail=50
+kubectl -n kamiwaza-examples delete job/telemetry-check
 ```
 
 ## Verification
@@ -97,8 +111,8 @@ kubectl -n kamiwaza-examples get kamiwazaplatform kamiwaza \
 ```
 
 - The command prints `ExternalTelemetryReady`.
-- The check log prints `collector accepted platform telemetry`.
-- The collector log shows platform resource attributes. A Secret value, a
+- The check log prints `collector accepted new telemetry`.
+- The basic exporter reports counts, not resource attributes. A Secret value, a
   token, an endpoint credential, a prompt, or user content in the log is a
   failure.
 
@@ -115,17 +129,27 @@ namespace that your Grafana sidecar watches.
 
 ## Sink outage
 
-Scale the collector to zero, then back to one:
+Record the original identity. Keep the recovery commands available in a separate terminal even if an outage check fails.
 
 ```bash
+original=$(collector_id)
 kubectl -n kamiwaza-examples scale deployment/otel-collector --replicas=0
-kubectl -n kamiwaza-examples get kamiwazaplatform kamiwaza \
-  -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}{"\n"}'
-kubectl -n kamiwaza-examples scale deployment/otel-collector --replicas=1
+kubectl -n kamiwaza-examples rollout status deployment/otel-collector --timeout=2m
+kubectl -n kamiwaza-examples get endpointslices -l kubernetes.io/service-name=otel-collector -o json |
+  jq -e '[.items[].endpoints[]?] | length == 0'
+kubectl -n kamiwaza-examples wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=30s
 ```
 
-The platform must stay `Ready=True`. The operator does not probe the sink, so
-the status does not change. A failed `telemetry-check` is the outage signal.
+While there are no endpoints, require an authenticated deployment list to succeed. Readiness alone does not measure export. Restore the collector even on failure:
+
+```bash
+kubectl -n kamiwaza-examples scale deployment/otel-collector --replicas=1
+kubectl -n kamiwaza-examples rollout status deployment/otel-collector --timeout=5m
+replacement=$(collector_id)
+test "${original%%$'\t'*}" != "${replacement%%$'\t'*}"
+```
+
+Repeat step 4 on the replacement. Require a new counter increase, not a previous Job's status.
 
 ## Disable export
 

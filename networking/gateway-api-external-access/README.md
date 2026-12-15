@@ -30,10 +30,11 @@ helm upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-o
 Copy [gateway.yaml](gateway.yaml) to `gateway.local.yaml`. Set the GatewayClass, namespace, and hostname. The sample places both resources in the platform namespace, so a cross-namespace backend grant is not needed.
 
 ```bash
-kubectl apply --server-side --dry-run=server --validate=strict -f gateway.local.yaml
-kubectl apply --server-side --field-manager=platform-administrator -f gateway.local.yaml
-kubectl -n kamiwaza-examples wait --for=condition=Programmed gateway/kamiwaza-gateway --timeout=10m
-kubectl -n kamiwaza-examples describe tlsroute kamiwaza-platform
+NS=${PLATFORM_NAMESPACE:?Set the platform namespace}
+kubectl -n "$NS" apply --server-side --dry-run=server --validate=strict -f gateway.local.yaml
+kubectl -n "$NS" apply --server-side --field-manager=platform-administrator -f gateway.local.yaml
+kubectl -n "$NS" wait --for=condition=Programmed gateway/kamiwaza-gateway --timeout=10m
+kubectl -n "$NS" describe tlsroute kamiwaza-platform
 ```
 
 Require `Accepted=True` and `ResolvedRefs=True` for the route at its current generation. Point DNS to the programmed address. The backend is the `ingress` port (`9443`) on `kamiwaza-envoy`. Do not route to Core or Keycloak directly. This path does not use `HTTPRoute`, `BackendTLSPolicy`, or a Gateway TLS Secret.
@@ -44,8 +45,8 @@ Set `PLATFORM_DOMAIN` to the platform hostname. Verify HTTPS and confirm discove
 
 ```bash
 base="https://${PLATFORM_DOMAIN:?Set the platform domain}"
-curl --fail --silent --show-error --cacert "${PLATFORM_CA_FILE:?Set the server CA file}" "$base/" >/dev/null
-curl --fail --silent --show-error --cacert "$PLATFORM_CA_FILE" "$base/.well-known/openid-configuration" |
+curl --connect-timeout 5 --max-time 20 --fail --silent --show-error --cacert "${PLATFORM_CA_FILE:?Set the server CA file}" "$base/" >/dev/null
+curl --connect-timeout 5 --max-time 20 --fail --silent --show-error --cacert "$PLATFORM_CA_FILE" "$base/.well-known/openid-configuration" |
   jq -e --arg base "$base" '.issuer | startswith($base + "/")'
 ```
 

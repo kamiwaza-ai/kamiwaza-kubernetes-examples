@@ -92,7 +92,7 @@ Expected:
 - One PVC exists for the worker state volume.
 - The final `kubectl diff` reports no change.
 
-`workflow001` is processed once. A repeated request returns the stored result. The Job uses the Eviction API for one bounded disruption. It does not delete a controller, finalizer, PVC, or Extension.
+The Job checks that a fresh workflow ID is absent, then requires creation (201), replay (200) and the identical stored result after replacement. The Job uses the Eviction API for one bounded disruption. It does not delete a controller, finalizer, PVC, or Extension.
 
 ## Failure and recovery
 

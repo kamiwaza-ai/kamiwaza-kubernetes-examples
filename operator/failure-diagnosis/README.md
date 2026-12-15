@@ -215,6 +215,8 @@ Require the same parent and a new generation. Both conditions must refer to that
 
 ### identity-dependency-outage
 
+Use only a dedicated manager and disposable platform for this case. The supplied overlay replaces authentication and egress lists and selects `PlatformIssued`. Do not use it where other profiles, destinations or an existing issuer must survive. Inspect the rendered diff and record the two previous revisions before any change.
+
 This case selects a brokered OIDC profile whose issuer host does not resolve. It needs a new admin policy revision in the operator release and a profile selection in the platform release. The overlay declares `adminPolicy.transport`, so the operator release must also set `rbac.transportManager.enabled=true`; the chart refuses to render otherwise.
 
 **Operator gap.** The admin policy schema accepts `BrokeredOIDC` methods, but the identity component has no runtime configurator for them. Any enabled method other than `BuiltInKeycloak` makes `identityAndAccess` report `Blocked` with reason `ProviderIntentUntranslatable` and the message `authentication method type "BrokeredOIDC" has no installed runtime configurator`. That happens before any contact with the issuer. This is not an issuer outage test on this build. Once a configurator exists, verify that restoring the issuer clears the dependency failure without changing the platform spec. Do not infer a retry class from a missing field.
