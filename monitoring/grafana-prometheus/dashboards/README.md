@@ -46,6 +46,8 @@ These rules follow Grafana's [dashboard best practices](https://grafana.com/docs
 10. **One place per fact.** kam-01 holds every capability's state and history, and marks the operator's warning events on its time axis. A detail dashboard shows at most the one capability it is about, then the signals behind it. Each component has one name on every dashboard.
 11. **Refresh every minute.** Prometheus scrapes every 30 seconds, so refreshing faster only adds load. kam-10 is the exception: it reads Tomo's database, its numbers move by the day, and it refreshes every 15 minutes over the last 30 days.
 
+On kam-05 select the **Manager namespace** independently of the platform and Extension namespaces. Require that label on the operator scrape and log streams. A missing series is not a zero. On kam-06 a zero log failure rate requires log observations for the selected namespace in the last five minutes. Verify Loki collection separately. The offline Prometheus checks do not execute LogQL.
+
 ## Grafana features in use
 
 - **Tabs** on the dashboards that cover two unrelated components (kam-05, kam-08). The single-subject dashboards stay on one page.

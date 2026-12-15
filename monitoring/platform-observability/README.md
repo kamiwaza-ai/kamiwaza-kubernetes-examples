@@ -76,32 +76,6 @@ helm --kube-context "$EXPECTED_CONTEXT" upgrade kamiwaza-platform-operator "${OP
 Only change a dedicated test platform with export disabled. Preserve all other release values.
 
 ```bash
-NS=kamiwaza-examples
-client=(kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS")
-platform_target() {
-  local ns_uid platform_uid
-  test "$(kubectl config current-context)" = "$EXPECTED_CONTEXT"
-  ns_uid=$("${client[@]}" --request-timeout=15s get namespace "$NS" -o jsonpath='{.metadata.uid}')
-  platform_uid=$("${client[@]}" --request-timeout=15s get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')
-  jq -e --arg c "$EXPECTED_CONTEXT" --arg n "$NS" --arg uid "${ns_uid:?}" --arg p "${platform_uid:?}" '
-    .context==$c and .namespace==$n and .namespaceUID==$uid and .platformUID==$p' "${INSTALLATION_RECORD:?}" >/dev/null
-}
-platform_target
-helm --kube-context "$EXPECTED_CONTEXT" -n "$NS" history kamiwaza --max 1 -o json |
-  jq -e --arg v "${EXPECTED_REVISION:?Use the independently approved platform revision}" 'length==1 and .[0].status=="deployed" and (.[0].revision|tostring)==$v'
-helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza "${PLATFORM_CHART:?Set the installed platform chart path}" \
-  --namespace kamiwaza-examples --reuse-values --values platform-values.yaml \
-  --rollback-on-failure --timeout=10m
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples wait --for=condition=Ready \
-  kamiwazaplatform/kamiwaza --timeout=30m
-```
-
-## 4. Check the telemetry
-
-A stream timeout leaves the check incomplete. A deletion timeout leaves cleanup unconfirmed. Preserve the original receipts and reconcile before any retry.
-
-```bash
-set -euo pipefail
 COLLECTOR_UID=$(awk '$1=="Deployment" && $2=="otel-collector" {print $3}' "${collector_receipts:?}")
 SERVICE_UID=$(awk '$1=="Service" && $2=="otel-collector" {print $3}' "$collector_receipts")
 collector_client=(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples)
@@ -124,7 +98,40 @@ collector_id() {
   jq -er '[.metadata.uid,.status.containerStatuses[0].restartCount] | @tsv' <<<"$pod"
 }
 shopt -s inherit_errexit
+NS=kamiwaza-examples
+client=(kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS")
+platform_target() {
+  local ns_uid platform_uid
+  test "$(kubectl config current-context)" = "$EXPECTED_CONTEXT"
+  ns_uid=$("${client[@]}" --request-timeout=15s get namespace "$NS" -o jsonpath='{.metadata.uid}')
+  platform_uid=$("${client[@]}" --request-timeout=15s get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')
+  jq -e --arg c "$EXPECTED_CONTEXT" --arg n "$NS" --arg uid "${ns_uid:?}" --arg p "${platform_uid:?}" '
+    .context==$c and .namespace==$n and .namespaceUID==$uid and .platformUID==$p' "${INSTALLATION_RECORD:?}" >/dev/null
+}
+platform_target
+helm --kube-context "$EXPECTED_CONTEXT" -n "$NS" history kamiwaza --max 1 -o json |
+  jq -e --arg v "${EXPECTED_REVISION:?Use the independently approved platform revision}" 'length==1 and .[0].status=="deployed" and (.[0].revision|tostring)==$v'
+original_uid=$(jq -er .platformUID "$INSTALLATION_RECORD")
+"${client[@]}" --request-timeout=15s get kamiwazaplatform kamiwaza -o json |
+  jq -e --arg uid "$original_uid" '.metadata.uid==$uid and .metadata.deletionTimestamp==null and
+    .status.observedGeneration==.metadata.generation and .spec.observability.mode=="Disabled" and
+    .spec.observability.sinkRef==null and any(.status.components[]?; .reason=="TelemetryDisabled")'
+recipient=$(collector_id)
+helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza "${PLATFORM_CHART:?Set the installed platform chart path}" \
+  --namespace kamiwaza-examples --reuse-values --values platform-values.yaml \
+  --rollback-on-failure --timeout=10m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples wait --for=condition=Ready \
+  kamiwazaplatform/kamiwaza --timeout=30m
+```
+
+## 4. Check the telemetry
+
+A stream timeout leaves the check incomplete. A deletion timeout leaves cleanup unconfirmed. Preserve the original receipts and reconcile before any retry.
+
+```bash
+set -euo pipefail
 before=$(collector_id)
+test "$before" = "${recipient:?}"
 probe_uid=$(kubectl --context "${EXPECTED_CONTEXT:?}" create -f telemetry-check.yaml -o jsonpath='{.metadata.uid}')
 printf 'Recorded telemetry Job UID: %s\n' "${probe_uid:?}"
 timeout -k 5s 10m kubectl --context "$EXPECTED_CONTEXT" -n kamiwaza-examples logs -f job/telemetry-check --pod-running-timeout=2m || {

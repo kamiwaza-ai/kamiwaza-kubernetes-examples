@@ -228,6 +228,9 @@ immutable admin policy. The Helm release namespace places the manager.
 Preview the rendered release, then install it. For the [controlled outbound scenario](../../networking/controlled-outbound-access/) only, set `EGRESS_OVERLAY` to its reviewed absolute values path before preview. Leave it unset for the standard installation:
 
 ```bash
+umask 077
+record=$(mktemp -d)
+printf 'Private installation record: %s\n' "$record"
 operator_overlay=()
 if [[ -n ${EGRESS_OVERLAY:-} ]]; then operator_overlay=(--values "$EGRESS_OVERLAY"); fi
 helm template kamiwaza-platform-operator \
@@ -237,7 +240,7 @@ helm template kamiwaza-platform-operator \
   --values operator-values.local.yaml "${operator_overlay[@]}" \
   --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
   --set-json 'image.pullSecrets=["kamiwaza-image-pull"]' \
-  >/tmp/kamiwaza-platform-operator.yaml
+  >"$record/operator.yaml"
 ```
 
 Before installing, compare the rendered manager digest and all three
@@ -279,7 +282,7 @@ helm template kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
   "${chart_version_args[@]}" \
   --namespace kamiwaza-examples \
   --values platform-values.local.yaml \
-  >/tmp/kamiwaza-platform.yaml
+  >"$record/platform.yaml"
 ```
 
 Before installing, check `spec.version` and `spec.images.pinned` in the
@@ -345,7 +348,7 @@ context=$(kubectl config current-context)
 test "$context" = "${EXPECTED_CONTEXT:?Set the independently approved context}"
 helm test kamiwaza --namespace kamiwaza-examples --timeout 35m
 KAMIWAZA_NAMESPACE=kamiwaza-examples KAMIWAZA_MANAGER_NAMESPACE=kamiwaza-examples-system KAMIWAZA_PLATFORM_NAME=kamiwaza ./verify.sh
-record=$(mktemp -d /tmp/kamiwaza-install.XXXXXXXX)
+test -d "${record:?Use the original private preview directory}"
 test "$(kubectl --request-timeout=15s get namespace kamiwaza-examples-system -o jsonpath='{.metadata.uid}')" = "${manager_ns_uid:?}"
 test "$(kubectl --request-timeout=15s -n kamiwaza-examples-system get deployment kamiwaza-platform-operator -o jsonpath='{.metadata.uid}')" = "${manager_uid:?}"
 test "$(kubectl --request-timeout=15s get namespace kamiwaza-examples -o jsonpath='{.metadata.uid}')" = "${platform_ns_uid:?}"

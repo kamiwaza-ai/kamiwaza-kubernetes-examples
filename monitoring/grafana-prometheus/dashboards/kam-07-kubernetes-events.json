@@ -240,8 +240,8 @@
         "kind": "Panel",
         "spec": {
           "id": 2,
-          "title": "OOM kills (1h)",
-          "description": "Containers restarted after an out-of-memory kill in the last hour",
+          "title": "Restarted containers: last exit OOM (1h)",
+          "description": "Containers with a restart in the last hour and OOMKilled as their latest recorded termination. Repeated restarts count once. A later exit can hide an earlier OOM.",
           "links": [],
           "data": {
             "kind": "QueryGroup",

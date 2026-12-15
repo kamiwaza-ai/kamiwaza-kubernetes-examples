@@ -222,7 +222,18 @@ The admin policy is immutable. A changed policy needs a new `revision`.
 Record the installed revision and verify its chart and namespace. Build a private overlay with only the approved `adminPolicy.modelRegistry` settings and a new revision. Review the rendered change against the installed values, including image pins, pull Secrets and watch lists. Stop if another revision intervenes or an existing artifact store would be displaced.
 
 ```bash
-helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza-platform-operator "${OPERATOR_CHART:?Use the exact installed chart}" \
+set -euo pipefail
+# Use the original quickstart manager.json and independently approved current revision.
+ns=kamiwaza-examples-system
+operator=kamiwaza-platform-operator
+admin=(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$ns")
+ns_uid=$("${admin[@]}" get namespace "$ns" -o jsonpath='{.metadata.uid}')
+uid=$("${admin[@]}" get deployment "$operator" -o jsonpath='{.metadata.uid}')
+jq -e --arg c "$EXPECTED_CONTEXT" --arg n "$ns" --arg r "$operator" --arg ns "${ns_uid:?}" --arg uid "${uid:?}" '
+  .context==$c and .namespace==$n and .release==$r and .namespaceUID==$ns and .deploymentUID==$uid' "${MANAGER_RECORD:?}"
+helm --kube-context "$EXPECTED_CONTEXT" -n "$ns" history "$operator" --max 1 -o json |
+  jq -e --arg v "${MANAGER_REVISION:?}" 'length==1 and .[0].status=="deployed" and (.[0].revision|tostring)==$v'
+helm --kube-context "$EXPECTED_CONTEXT" upgrade kamiwaza-platform-operator "${OPERATOR_CHART:?Use the exact installed chart}" \
   --namespace kamiwaza-examples-system --reuse-values \
   --values "${REGISTRY_VALUES:?Set the reviewed registry overlay path}" \
   --rollback-on-failure --timeout=10m

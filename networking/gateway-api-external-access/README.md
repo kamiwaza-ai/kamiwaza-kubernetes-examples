@@ -46,6 +46,20 @@ umask 077
 # For an existing Gateway first set GATEWAY_NAME and GATEWAY_UID from its owner’s approved record.
 NS=${PLATFORM_NAMESPACE:?Set the platform namespace}
 route_client=(kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS")
+# Require INSTALLATION_RECORD and ENVOY_SERVICE_UID from the approved installation.
+exposure_target() {
+  local ns_uid platform_uid
+  ns_uid=$("${route_client[@]}" --request-timeout=15s get namespace "$NS" -o jsonpath='{.metadata.uid}') || return 1
+  platform_uid=$("${route_client[@]}" --request-timeout=15s get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}') || return 1
+  jq -e --arg c "$EXPECTED_CONTEXT" --arg ns "$NS" --arg n "${ns_uid:?}" --arg p "${platform_uid:?}" '
+    .context==$c and .namespace==$ns and .namespaceUID==$n and .platformUID==$p' "${INSTALLATION_RECORD:?}" >/dev/null || return 1
+  "${route_client[@]}" --request-timeout=15s get service kamiwaza-envoy -o json |
+    jq -e --arg uid "${ENVOY_SERVICE_UID:?}" --arg p "$platform_uid" '
+      .metadata.uid==$uid and .metadata.deletionTimestamp==null and
+      any(.metadata.ownerReferences[]; .controller and .kind=="KamiwazaPlatform" and .uid==$p) and
+      any(.spec.ports[]; .name=="ingress" and .port==9443)' >/dev/null
+}
+exposure_target
 route_receipt=$(mktemp -d)
 printf 'Private routing receipts: %s\n' "$route_receipt"
 resources=(Gateway TLSRoute)
@@ -71,6 +85,12 @@ if [[ $GATEWAY_MODE == existing ]]; then
   jq -e --arg name "$GATEWAY_NAME" --arg ns "$NS" '.spec.parentRefs | length==1 and .[0].name==$name and (.[0].namespace // $ns)==$ns' "$route_receipt/TLSRoute.json"
 fi
 for kind in "${resources[@]}"; do
+  exposure_target
+  if [[ $kind == TLSRoute ]]; then
+    jq -e '.spec.rules | length>0 and all(.[]; (.backendRefs|length)>0 and all(.backendRefs[];
+      .name=="kamiwaza-envoy" and (.kind // "Service")=="Service" and (.group // "")=="" and
+      .namespace==null and .port==9443))' "$route_receipt/$kind.json"
+  fi
   "${route_client[@]}" --request-timeout=30s create --field-manager=platform-administrator -f "$route_receipt/$kind.json" -o json |
     jq -er '[.metadata.name,.metadata.uid] | @tsv' >"$route_receipt/$kind.uid"
 done

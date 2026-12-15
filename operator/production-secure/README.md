@@ -95,13 +95,18 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-production-secure wait --for=con
 # Prepare only the reviewed namespaced check permissions on this dedicated installation.
 checks=$(kubectl --context "${EXPECTED_CONTEXT:?}" create --dry-run=client -f policy-check.yaml -o json |
   jq -s '[.[] | if .kind == "List" then .items[] else . end]')
-jq '{apiVersion:"v1",kind:"List",items:map(select(.kind != "Job"))}' <<<"$checks" |
-  kubectl --context "${EXPECTED_CONTEXT:?}" create --field-manager=policy-check-admin -f -
+for kind in ServiceAccount Role RoleBinding; do
+  jq -e --arg kind "$kind" '.[] | select(.kind==$kind)' <<<"$checks" |
+    kubectl --context "$EXPECTED_CONTEXT" --request-timeout=30s create --field-manager=policy-check-admin -f - \
+      -o jsonpath='{.metadata.uid}' >"$secure_record/$kind"
+  test -s "$secure_record/$kind"
+done
 platform_uid=$(<"$secure_record/platform")
 job=$(jq --arg uid "${platform_uid:?}" '.[] | select(.kind == "Job") |
   .spec.template.spec.containers[0].env=[{name:"PLATFORM_UID",value:$uid}]' <<<"$checks" | kubectl --context "${EXPECTED_CONTEXT:?}" create -f - -o json)
 name=$(jq -er .metadata.name <<<"$job")
 uid=$(jq -er .metadata.uid <<<"$job")
+printf '%s\t%s\n' "$name" "$uid" >"$secure_record/job"
 kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-production-secure wait --for=condition=complete "job/$name" --timeout=30m
 result=$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-production-secure logs "job/$name")
 test "$uid" = "$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-production-secure get job "$name" -o jsonpath='{.metadata.uid}')"
@@ -136,7 +141,32 @@ blocked. Do not patch status or remove finalizers to bypass the condition.
 ## Cleanup
 
 ```bash
-# The generated check Job expires automatically. Keep approved RBAC until all checks finish.
+# Withdraw these grants even after a partial installation. Keep application data.
+set -euo pipefail
+secure_target
+check_client=(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kw-production-secure)
+"${check_client[@]}" get jobs -o json |
+  jq -e 'all(.items[]; .spec.template.spec.serviceAccountName!="platform-policy-check")'
+"${check_client[@]}" get pods -o json |
+  jq -e 'all(.items[]; .spec.serviceAccountName!="platform-policy-check")'
+for kind in RoleBinding Role ServiceAccount; do
+  case $kind in
+    RoleBinding) base=apis/rbac.authorization.k8s.io/v1; resource=rolebindings ;;
+    Role) base=apis/rbac.authorization.k8s.io/v1; resource=roles ;;
+    ServiceAccount) base=api/v1; resource=serviceaccounts ;;
+  esac
+  live=$("${check_client[@]}" get "$resource" platform-policy-check --ignore-not-found -o json)
+  if [[ -z $live ]]; then continue; fi
+  uid=$(<"$secure_record/$kind")
+  jq -e --arg uid "${uid:?}" '.metadata.uid==$uid' <<<"$live"
+  jq -n --arg uid "$uid" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
+    "${check_client[@]}" delete --raw "/$base/namespaces/kw-production-secure/$resource/platform-policy-check" -f - >/dev/null
+done
+```
+
+Wait for the Job TTL and Pod removal before this withdrawal. On an uncertain create, missing receipt for a live grant or identity conflict, stop for administrator reconciliation. After withdrawing access, remove the recorded platform only if this run created it:
+
+```bash
 set -euo pipefail
 secure_target
 platform_uid=$(<"$secure_record/platform")

@@ -12,7 +12,7 @@ DASHBOARDS = Path(__file__).resolve().parents[1] / "monitoring/grafana-prometheu
 
 def check(dashboard, panel, series, expected):
     query = dashboard[panel]["spec"]["data"]["spec"]["queries"][0]["spec"]["query"]["spec"]["expr"]
-    query = query.replace("$extension_namespace", "work")
+    query = query.replace("$manager_namespace", "system").replace("$extension_namespace", "work")
     query = query.replace("$namespace", "lab").replace("$extension", "sample")
     query = query.replace("$__range", "2m").replace("$__rate_interval", "2m")
     return {
@@ -34,6 +34,7 @@ def main():
     for text in [picker["definition"], picker["query"]["spec"]["query"]]:
         if text.replace("$extension_namespace", "work").replace("$namespace", "lab") != inventory:
             raise ValueError("Named Extension picker does not use the workload namespace")
+    auth = json.loads((DASHBOARDS / "kam-06-auth-identity.json").read_text())["spec"]["elements"]
     events = json.loads((DASHBOARDS / "kam-07-kubernetes-events.json").read_text())["spec"]["elements"]
     readiness = json.loads((DASHBOARDS / "kam-09-tomo.json").read_text())["spec"]["elements"]
     pg = {}
@@ -90,6 +91,26 @@ def main():
         reason = 'kube_pod_container_status_last_terminated_reason{' + labels + ',reason="OOMKilled"}'
         tests.append(check(events, panel, {counter: "0+0x2"}, 0))
         tests.append(check(events, panel, {counter: "0 0 1", reason: "1+0x2"}, 1))
+    tests.append(check(events, "oom", {counter: "0 1 3", reason: "1+0x2"}, 1))
+    tests.append(check(events, "oom", {counter: "0 1 3", reason: "1 1 0"}, None))
+    auth_ok = 'grpc_server_handled_total{job="monitoring/authorization",namespace="lab",grpc_code="OK"}'
+    auth_failure = auth_ok.replace('"OK"', '"Internal"')
+    tests.extend([
+        check(auth, "authz-errors", {}, None),
+        check(auth, "authz-errors", {auth_ok: "0+0x2"}, None),
+        check(auth, "authz-errors", {auth_ok: "0+60x2"}, 0),
+        check(auth, "authz-errors", {auth_ok: "0+60x2", auth_failure: "0+60x2"}, 0.5),
+    ])
+    for panel, metric in [
+        ("op-replicas", 'kube_deployment_status_replicas_ready{namespace="system",deployment="kamiwaza-platform-operator"}'),
+        ("op-leader", 'leader_election_master_status{namespace="system",name="kamiwaza-platform-operator"}'),
+    ]:
+        other = metric.replace('"system"', '"other"')
+        for value in [None, 0, 1]:
+            series = {other: "1+0x2"}
+            if value is not None:
+                series[metric] = f"{value}+0x2"
+            tests.append(check(extensions["elements"], panel, series, value))
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "queries.yaml"
         path.write_text(yaml.safe_dump({"tests": tests}))

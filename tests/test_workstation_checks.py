@@ -471,13 +471,13 @@ kubectl() {
 timeout() { return 1; }
 kubectl() {
   case "$*" in
-    *'get deployment'*jsonpath*) echo 0/2;;
+    *'get deployment '*) echo '{"metadata":{"generation":2},"spec":{"replicas":2},"status":{"observedGeneration":1,"availableReplicas":2,"readyReplicas":2}}';;
     *'get modeldeployments.'*|*'get pods'*) return 1;;
     *'get endpointslices.'*) echo endpoint;;
   esac
 }''', KAMIWAZA_PLATFORM='lab')
         self.assertNotEqual(result.returncode, 0)
-        for check in ('kamiwaza-platform-operator ready 0/2', 'cannot list Pods', 'cannot list ModelDeployments'):
+        for check in ('kamiwaza-platform-operator capacity is missing, stale or unavailable', 'cannot list Pods', 'cannot list ModelDeployments'):
             self.assertIn('[FAIL] ' + check, result.stdout)
         self.assertNotIn('[OK] no ModelDeployments', result.stdout)
 
@@ -488,7 +488,7 @@ kubectl() {
 timeout() { return 0; }
 kubectl() {
   case "$*" in
-    *'get deployment '*) echo 1/1;;
+    *'get deployment '*) echo '{"metadata":{"generation":2},"spec":{"replicas":1},"status":{"observedGeneration":2,"readyReplicas":1,"availableReplicas":1}}';;
     *'get kamiwazaplatform '*) echo '{"metadata":{"generation":1},"status":{"observedGeneration":1,"conditions":[{"type":"Ready","status":"True","observedGeneration":1}],"components":[{"name":"applicationAPI","state":"Ready"},{"name":"durableData","state":"Ready"},{"name":"identityAndAccess","state":"Ready"}]}}';;
     *'get pods '*restartCount*) echo 'app 0';;
     *'get pods '*) echo 'app Running True';;
@@ -575,7 +575,7 @@ kubectl() {
 timeout() { return 0; }
 kubectl() {
   case "$*" in
-    *'get deployment'*) echo 2/2;;
+    *'get deployment'*) echo '{"metadata":{"generation":2},"spec":{"replicas":2},"status":{"observedGeneration":2,"readyReplicas":2,"availableReplicas":2}}';;
     *' logs '*|*'get events'*) return 1;;
   esac
 }""", KAMIWAZA_PLATFORM='lab')

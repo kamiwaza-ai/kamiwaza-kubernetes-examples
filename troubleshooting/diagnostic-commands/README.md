@@ -114,14 +114,16 @@ kubectl -n "${NS}" port-forward svc/core-raycluster-head-svc 8265:8265
 
 ### PostgreSQL
 
+For the database and etcd probes below, GNU `timeout` bounds each full command. Exit 124 means timeout; 137 can indicate forced termination. Neither proves dependency health.
+
 The Core database is StatefulSet `core-postgres`, user `core`, database `kamiwaza`. Keycloak has its own StatefulSet, `keycloak-postgres`.
 
 ```bash
 kubectl -n "${NS}" get pods -l 'app.kubernetes.io/name in (core-postgres,keycloak-postgres)'
-kubectl -n "${NS}" exec core-postgres-0 -c postgres -- pg_isready -U core -d kamiwaza
+timeout -k 5s 20s kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "${NS}" exec core-postgres-0 -c postgres -- pg_isready -U core -d kamiwaza
 
 # Long-running queries.
-kubectl -n "${NS}" exec core-postgres-0 -c postgres -- psql -U core -d kamiwaza -c \
+timeout -k 5s 20s kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "${NS}" exec core-postgres-0 -c postgres -- psql -U core -d kamiwaza -c \
   "SELECT pid, now() - query_start AS duration, left(query, 80) FROM pg_stat_activity WHERE state = 'active' AND query NOT LIKE '%pg_stat%' ORDER BY duration DESC LIMIT 5;"
 ```
 
@@ -130,9 +132,9 @@ kubectl -n "${NS}" exec core-postgres-0 -c postgres -- psql -U core -d kamiwaza 
 etcd uses mutual TLS. The container sets `ETCDCTL_ENDPOINTS`, `ETCDCTL_CACERT`, `ETCDCTL_CERT`, and `ETCDCTL_KEY`, so `etcdctl` works without flags.
 
 ```bash
-kubectl -n "${NS}" exec core-etcd-0 -c etcd -- etcdctl endpoint health
-kubectl -n "${NS}" exec core-etcd-0 -c etcd -- etcdctl endpoint status --cluster --write-out=table
-kubectl -n "${NS}" exec core-etcd-0 -c etcd -- etcdctl member list --write-out=table
+timeout -k 5s 20s kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "${NS}" exec core-etcd-0 -c etcd -- etcdctl endpoint health
+timeout -k 5s 20s kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "${NS}" exec core-etcd-0 -c etcd -- etcdctl endpoint status --cluster --write-out=table
+timeout -k 5s 20s kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "${NS}" exec core-etcd-0 -c etcd -- etcdctl member list --write-out=table
 ```
 
 ### Keycloak

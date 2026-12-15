@@ -23,7 +23,7 @@ Of 63 previous entries, 12 were retired, not passed:
 
 ## Independent review record
 
-On 2026-12-15 the independent reviewer declined `71f5daf`. The following corrections were included in the local `9fa7193` snapshot. A fresh review of `9fa7193` also declined it. The most recent independent decision before these edits was **not ready to ship** on `009fbc8`. Later corrections do not inherit approval. No new live qualification occurred.
+On 2026-12-15 the independent reviewer declined `71f5daf`. The following corrections were included in the local `9fa7193` snapshot. A fresh review of `9fa7193` also declined it. The most recent independent decision before these edits was **not ready to ship** on `ee06016`. Later corrections do not inherit approval. No new live qualification occurred.
 
 | Prior finding | Correction checked offline at `9fa7193`                                           | Still needs live evidence  |
 | ------------- | --------------------------------------------------------------------------------- | -------------------------- |
@@ -40,6 +40,19 @@ On 2026-12-15 the independent reviewer declined `71f5daf`. The following correct
 | F11           | EndpointSlice checks distinguished ready, empty and denied reads.                 | Site diagnostics           |
 | F12           | Probe patch preview checked original identity and rejected stale readiness.       | Owned rollout              |
 | F13           | A timed-out probe collected status and failed.                                    | Failure rehearsal          |
+
+### Subsequent decisions
+
+Each row names the snapshot judged, not a verdict on the following changes. All findings were accepted. The corrected snapshots through `ee06016` received another independent review. The last row describes this revision, pending independent review. The checks below used local fixtures, not new cluster operations.
+
+| Reviewed snapshot | Independent decision | Corrections and offline check                                                                                                                                                       | Remaining live prerequisite                                     |
+| ----------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `9fa7193`         | No, 11 findings      | `b5464f0`: checked original exporter and worker identities, policy deletion, readiness, catalog HTTP and `promtool` queries.                                                        | Native rollout, exporter retirement and catalog                 |
+| `b5464f0`         | No, 9 findings       | `295d81d`: refused replacement managers and platforms, tested both probe patch variants, hosted credentials and disruption ownership.                                               | Image pull, hosted provider and multi-zone disruption           |
+| `295d81d`         | No, 11 findings      | `e939c60`: exercised First chat handoff, model timeouts, resumed exporter withdrawal, bounded Jobs and missing telemetry.                                                           | Inference, monitoring integration and Job completion            |
+| `e939c60`         | No, 8 findings       | `009fbc8`: checked policy guards, conditional egress cleanup, installation identity and authentication conflicts. Retired obsolete waivers.                                         | Approved administrator changes and strict identity              |
+| `009fbc8`         | No, 10 findings      | `ee06016`: checked route creation, collector and manager inputs, proxy keys, incident counts, renderer diagnostics and terminal Jobs. Added the secure manifest to the Job receipt. | Route exposure, collector traffic and incident capture          |
+| `ee06016`         | No, 11 findings      | Current changes: check service and collector identities before exposure, manager readiness, grant withdrawal, private previews and scoped telemetry.                                | Live routing, sink activation, Loki and fresh dashboard imports |
 
 ## Offline receipt revisions
 
@@ -321,7 +334,7 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 
 ### [Grafana and Prometheus](monitoring/grafana-prometheus/)
 
-**Runtime (native):** Standalone Grafana accepted earlier resources (receipt recorded at `647ddb7`). The current `kam-01`, `kam-04`, `kam-05`, `kam-07`, `kam-09` and `kam-10` bodies have not been imported. **Offline:** Monitoring manifests and chart values.
+**Runtime (native):** Standalone Grafana accepted earlier resources (receipt recorded at `647ddb7`). The current `kam-01`, `kam-04`, `kam-05`, `kam-06`, `kam-07`, `kam-09` and `kam-10` bodies have not been imported. **Offline:** Monitoring manifests and chart values.
 
 **Still requires:** Monitoring CRDs, stack rollout, target health, TLS, RBAC and real series.
 
@@ -347,7 +360,7 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 
 ### [Grafana dashboards](monitoring/grafana-prometheus/dashboards/)
 
-**Runtime (native):** The receipt at `647ddb7` records that Grafana 13.2.2 created and returned all ten then-tested v2 resources (201 and 200). Titles and 191 element identifiers matched. No visual, datasource or disabled-component checks. **Offline:** Current JSON parses, including revised `kam-01`, `kam-04`, `kam-05`, `kam-07`, `kam-09` and `kam-10`. **Still requires:** Reimport every resource without an exact byte match to the tested import inputs, compare returned content and run the queries.
+**Runtime (native):** The receipt at `647ddb7` records that Grafana 13.2.2 created and returned all ten then-tested v2 resources (201 and 200). Titles and 191 element identifiers matched. No visual, datasource or disabled-component checks. **Offline:** Current JSON parses, including revised `kam-01`, `kam-04`, `kam-05`, `kam-06`, `kam-07`, `kam-09` and `kam-10`. **Still requires:** Reimport every resource without an exact byte match to the tested import inputs, compare returned content and run the queries.
 
 ### [Tomo monitoring](monitoring/grafana-prometheus/tomo/)
 

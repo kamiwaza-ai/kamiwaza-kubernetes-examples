@@ -57,12 +57,13 @@ indent() { sed 's/^/    /'; }
 # ---------------------------------------------------------------
 section "Operator"
 # ---------------------------------------------------------------
-if READY=$(kubectl --request-timeout=15s -n "$OPERATOR_NAMESPACE" get deployment kamiwaza-platform-operator \
-  -o jsonpath='{.status.readyReplicas}/{.spec.replicas}'); then
-  if [[ ${READY%/*} =~ ^[1-9][0-9]*$ && ${READY%/*} == "${READY#*/}" ]]; then
-    pass "kamiwaza-platform-operator ready $READY"
+if manager=$(kubectl --request-timeout=15s -n "$OPERATOR_NAMESPACE" get deployment kamiwaza-platform-operator -o json); then
+  if jq -e '.spec.replicas > 0 and .metadata.generation != null and
+    .status.observedGeneration == .metadata.generation and
+    .status.readyReplicas == .spec.replicas and .status.availableReplicas == .spec.replicas' <<<"$manager" >/dev/null; then
+    pass "kamiwaza-platform-operator current and available"
   else
-    fail "kamiwaza-platform-operator ready $READY"
+    fail "kamiwaza-platform-operator capacity is missing, stale or unavailable"
   fi
   if ERRS=$(kubectl --request-timeout=15s -n "$OPERATOR_NAMESPACE" logs deployment/kamiwaza-platform-operator -c manager --tail=200 2>/dev/null |
     awk '/"level":"error"/ {n++} END {print n+0}'); then
