@@ -68,11 +68,11 @@ kubectl -n kamiwaza-examples-system create configmap proxy-conformance \
 
 ## 2. Install the operator with the egress policy
 
-Install release 1 as the quickstart shows, with this overlay after the
+Use a fresh dedicated installation only. Stop if the release already exists. Install release 1 with this overlay after the
 quickstart values:
 
 ```bash
-helm upgrade --install kamiwaza-platform-operator \
+helm install kamiwaza-platform-operator \
   "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
   "${chart_version_args[@]}" \
   --namespace kamiwaza-examples-system \
@@ -80,7 +80,6 @@ helm upgrade --install kamiwaza-platform-operator \
   --values operator-values.yaml \
   --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
   --set-json 'image.pullSecrets=["kamiwaza-image-pull"]' \
-  --rollback-on-failure \
   --timeout=10m
 ```
 
@@ -101,7 +100,7 @@ kubectl -n kamiwaza-examples create secret generic extension-egress \
   kubectl annotate --local -f - -o yaml \
     extensions.kamiwaza.ai/bound-extension=outbound-client \
     extensions.kamiwaza.ai/bound-package-digest="${DIGEST}" |
-  kubectl apply --server-side -f -
+  kubectl create -f -
 ```
 
 ## 4. Apply the extension and run the check
@@ -110,16 +109,12 @@ kubectl -n kamiwaza-examples create secret generic extension-egress \
 kubectl apply --server-side --field-manager=platform-operator-user -f extension.yaml
 kubectl -n kamiwaza-examples wait --for=condition=Ready \
   extension.extensions.kamiwaza.io/outbound-client --timeout=10m
-kubectl -n kamiwaza-examples delete job/egress-check --ignore-not-found
-kubectl apply --server-side --field-manager=platform-operator-user -f egress-checks.yaml
+kubectl create -f egress-checks.yaml
 kubectl -n kamiwaza-examples wait --for=condition=complete job/egress-check --timeout=5m
 kubectl -n kamiwaza-examples logs job/egress-check
 ```
 
-The check sends only a class name to the extension. The extension sends one
-request through the proxy, which must return the marker. Four probes must
-fail: an unlisted public host, a direct request that skips the proxy, an IP
-literal, and `169.254.169.254`.
+The Job checks only the approved echo marker. Require a matching proxy allow record. For the four negative cases, use the administrator’s isolated conformance fixtures and time-correlated policy records: CNI refusal for direct egress and proxy or CNI refusal for unlisted, IP-literal and link-local destinations. Never contact real metadata endpoints. A timeout, TLS failure or HTTP error alone is inconclusive. Without a specific deny record for each fixture, enforcement remains unverified.
 
 ## Verification
 
@@ -134,7 +129,17 @@ kubectl -n kamiwaza-examples get deployment -l kamiwaza.ai/extension=outbound-cl
 
 - The extension reports `Ready=True`.
 - The container has `HTTPS_PROXY` and `NO_PROXY` from the operator.
-- The check log prints `approved proxy path passed; four bypass paths denied`.
+- The Job reports the marker. Review all five control records independently.
+
+Verify the Extension container runs with the mapped numeric UID. Require at least one live matching container.
+
+```bash
+kubectl -n kamiwaza-examples get pods -l kamiwaza.ai/extension=outbound-client -o json |
+  jq -e --arg image "docker.io/library/python@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1" '
+    [.items[] | select(.metadata.deletionTimestamp == null) | .spec as $pod | $pod.containers[] |
+      select(.image == $image) | (.securityContext.runAsUser // $pod.securityContext.runAsUser)] |
+    length > 0 and all(.[]; . == 65532)'
+```
 
 ## Failure modes
 

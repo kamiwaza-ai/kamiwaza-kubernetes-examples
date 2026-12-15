@@ -70,6 +70,32 @@ kubectl() {
             self.assertIn('[FAIL] ' + check, result.stdout)
         self.assertNotIn('[OK] no ModelDeployments', result.stdout)
 
+    def test_missing_database_is_not_a_disabled_component(self):
+        result = run(DIAG, """
+kubectl() {
+  case "$*" in
+    *'get pod '*) return 1;;
+    *'identityAndAccess'*) echo DisabledByPlan;;
+    *'durableData'*) echo Ready;;
+  esac
+}""", KAMIWAZA_PLATFORM='lab')
+        self.assertIn('missing or unreadable database Pod: core-postgres-0', result.stdout)
+        self.assertIn('disabled by plan; skipping keycloak-postgres-0', result.stdout)
+
+    def test_explicit_false_and_invalid_federation_actions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'manifest.json'
+            for value in (False, True, 'false', None):
+                path.write_text(json.dumps({'apply': {'sync_after_apply': value},
+                                            'revert': {'remove_imported_users_before_delete': value}}))
+                result = run(LDAP / 'keycloak-declarative-common.sh', """
+trap 'DECL_ROOT=$TEST_ROOT; load_manifest; echo "$sync_enabled $removal_enabled"' EXIT
+""", TEST_ROOT=tmp)
+                if isinstance(value, bool):
+                    self.assertEqual(result.stdout.strip(), f'{value} {value}'.lower())
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+
     def test_provider_collision_and_changed_receipt_stop_before_writes(self):
         commands = '''
 curl() {

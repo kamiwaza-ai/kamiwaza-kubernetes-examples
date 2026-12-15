@@ -5,10 +5,8 @@
 # The Job is idempotent: an entry that already exists is skipped, and the
 # reader and demo-user passwords are set on every run.
 #
-# It finishes by proving the claim the example makes: the federation bind
-# account can read the user branch and cannot write to it. If a write
-# succeeds, the Job fails rather than report a read-only federation it does
-# not have.
+# Check the three fixture users and require LDAP result 50 for the attempt
+# to replace Alice's description. This tests one operation and attribute.
 apiVersion: batch/v1
 kind: Job
 metadata:

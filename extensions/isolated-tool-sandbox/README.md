@@ -26,7 +26,7 @@ The install uses the `ExtensionManaged` sandbox provider:
   - It admits traffic between the extension Pods and worker Pods labeled `kamiwaza.io/sandbox: "true"` and `kamiwaza.io/parent-extension: <deployment id>`. The deployment ID is the Extension name unless an annotation overrides it.
 - `SandboxPool` has one field, `workerImage`, which must be pinned by digest. `spec.sandbox.poolRef` on the Extension must equal `adminPolicy.extensions.sandboxPoolRef`. The default is `kamiwaza-sandbox`. Under `ExtensionManaged`, the pool reports `Available=True` with reason `CapacityDelegated`.
 
-The bundle in `extension.yaml` is `extension-bundle-249445067415`. Its bytes hash to `sha256:24944506741553611b27c7668f8a0d8b1f93ded93ad56c333a7fb77482dd1030`. The same digest is in `operator-values.yaml`. If you change one byte, update the ConfigMap name, `spec.package.digest`, and the approved digest.
+The bundle in `extension.yaml` is `extension-bundle-9480ee4d3095`. Its bytes hash to `sha256:9480ee4d30952aa89077fa335b633626eb9e232fd1013e733fb9631f54ea41ac`. The same digest is in `operator-values.yaml`. If you change one byte, update the ConfigMap name, `spec.package.digest`, and the approved digest.
 
 The example controller sets the isolation of each worker itself:
 
@@ -35,7 +35,7 @@ The example controller sets the isolation of each worker itself:
 - No token.
 - `activeDeadlineSeconds: 120`.
 
-The controller deletes the worker 15 seconds after the call.
+The controller requests deletion after 15 seconds. On restart and every 15 seconds it also removes terminal workers for the same parent by UID. Check that the dedicated sandbox controller can list its worker Pods. The deadline alone does not delete Pod objects.
 
 ## Prerequisites
 
@@ -93,13 +93,16 @@ The controller deletes the worker 15 seconds after the call.
    kubectl -n kw-tool-sandbox wait --for=condition=Ready extension/isolated-tool --timeout=10m
    ```
 
-5. Create the check resources. Stop on a collision. Before repeating, remove only the previous check resources after matching their creation receipts.
+5. Create the check resources. On failure, keep the file and compare each successful UID before removing that resource. Do not run whole-file cleanup after partial creation. Before repeating, remove only the previous check resources after matching their creation receipts.
 
    ```bash
    set -euo pipefail
-   receipt=$(kubectl create -f tool-check.yaml -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}')
-   printf '%s\n' "$receipt"
-   job_uid=$(awk '$1=="Job" && $2=="tool-check" {print $3}' <<<"$receipt")
+   umask 077
+   receipt=$(mktemp)
+   printf 'Creation receipts: %s\n' "$receipt"
+   kubectl create -f tool-check.yaml -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' >"$receipt"
+   cat "$receipt"
+   job_uid=$(awk '$1=="Job" && $2=="tool-check" {print $3}' "$receipt")
    test -n "$job_uid"
    kubectl -n kw-tool-sandbox wait --for=condition=Complete job/tool-check --timeout=5m
    test "${job_uid:?}" = "$(kubectl -n kw-tool-sandbox get job/tool-check -o jsonpath='{.metadata.uid}')"
@@ -121,9 +124,19 @@ Expected:
 
 The check calls the tool and reads the worker Pod. It verifies the labels, the `sandbox-runner` account, the disabled token, the 120-second deadline, and the absence of host namespaces and privilege. Then it waits for the worker to be deleted.
 
+Verify the Extension container runs with the mapped numeric UID. Require at least one live matching container.
+
+```bash
+kubectl -n kw-tool-sandbox get pods -l kamiwaza.ai/extension=isolated-tool -o json |
+  jq -e --arg image "docker.io/library/python@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1" '
+    [.items[] | select(.metadata.deletionTimestamp == null) | .spec as $pod | $pod.containers[] |
+      select(.image == $image) | (.securityContext.runAsUser // $pod.securityContext.runAsUser)] |
+    length > 0 and all(.[]; . == 65532)'
+```
+
 ## Negative checks
 
-Use a disposable cluster.
+Use a disposable cluster. In a separate run, restart the controller after the worker is created but before the 15-second cleanup. Record its UID, wait for the replacement controller, and require the old worker to disappear within five minutes. Inspect controller logs on failure. This restart case has not run on the native installation.
 
 - Remove the digest from `managedSandboxPackageDigests` and upgrade. The controller loses its sandbox account, and the tool request fails. Restore the digest. The extension converges without recreation.
 - Set `spec.sandbox.poolRef` on the Extension to a name other than `sandboxPoolRef`. Expect `Ready=False` with a message that the pool is outside administrator policy.
@@ -142,7 +155,7 @@ Check `helm history` against both recorded revisions. Roll back only with admini
 ```bash
 kubectl delete -f tool-check.yaml --ignore-not-found
 kubectl -n kw-tool-sandbox delete extension isolated-tool
-kubectl -n kw-tool-sandbox delete sandboxpool/kamiwaza-sandbox configmap/extension-bundle-249445067415 --wait=true --timeout=5m
+kubectl -n kw-tool-sandbox delete sandboxpool/kamiwaza-sandbox configmap/extension-bundle-9480ee4d3095 --wait=true --timeout=5m
 
 ```
 

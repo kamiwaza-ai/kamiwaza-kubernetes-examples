@@ -67,7 +67,7 @@ Of 63 previous entries, 12 were retired, not passed:
 
 ### [Drift repair](operator/drift-repair/)
 
-**Runtime (lab):** Frontend replacement changed its UID and restored HTTPS 200. Generation, storage, Secrets, Jobs and model and extension roots did not change.
+**Runtime (lab):** Frontend replacement changed its UID and restored HTTPS 200. Generation, storage, Secrets, Jobs, model roots and legacy extension roots did not change. The baseline did not include native Extension roots.
 
 **Still requires:** Repeat stateless frontend replacement on the native build. See [retention and recovery](#retention-and-recovery) for stateful data.
 

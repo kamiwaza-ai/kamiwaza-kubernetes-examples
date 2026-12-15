@@ -19,6 +19,10 @@ load_manifest() {
     exit 1
   }
   export _MNF="$mf"
+  jq -e '(.apply | if has("sync_after_apply") then (.sync_after_apply | type == "boolean") else true end) and
+    (.revert | if has("remove_imported_users_before_delete") then (.remove_imported_users_before_delete | type == "boolean") else true end)' "$mf" >/dev/null
+  sync_enabled=$(mnf '.apply | if has("sync_after_apply") then .sync_after_apply else true end')
+  removal_enabled=$(mnf '.revert | if has("remove_imported_users_before_delete") then .remove_imported_users_before_delete else true end')
 }
 
 mnf() {

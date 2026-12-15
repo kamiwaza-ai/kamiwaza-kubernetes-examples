@@ -86,10 +86,13 @@ else
   echo "FAIL: syncRegistrations='${sync_registrations}' (expected false)" >&2
   fail=1
 fi
-case "$bind_dn" in
-cn=federation-reader,*) echo "OK: bindDn is the read-only federation account" ;;
-*) echo "WARN: bindDn='${bind_dn}' is not the read-only federation account" >&2 ;;
-esac
+expected_dn=$(jq -er '.config.bindDn[0] | strings | select(length > 0)' "$DECL_ROOT/$(mnf '.ldap_provider.config_file')")
+if [[ $bind_dn == "$expected_dn" ]]; then
+  echo "OK: bindDn matches the configured federation reader"
+else
+  echo "FAIL: bindDn differs from the configured federation reader" >&2
+  fail=1
+fi
 
 echo ""
 echo "== Synchronization is bounded"

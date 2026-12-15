@@ -41,7 +41,11 @@ infrastructure, not a production backend.
 ## 1. Start the collector
 
 ```bash
-kubectl apply --server-side --field-manager=platform-operator-user -f collector.yaml
+set -euo pipefail
+umask 077
+collector_receipts=$(mktemp)
+printf 'Collector receipts: %s\n' "$collector_receipts"
+kubectl create -f collector.yaml -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' >"$collector_receipts"
 kubectl -n kamiwaza-examples rollout status deployment/otel-collector --timeout=5m
 ```
 
@@ -125,7 +129,7 @@ kubectl -n kamiwaza-examples get kamiwazaplatform kamiwaza \
 `kamiwaza_operator_blocked_platforms`, and
 `kamiwaza_operator_unavailable_extensions`. To scrape the endpoint, see
 [grafana-prometheus](../grafana-prometheus/). Apply the dashboard in the
-namespace that your Grafana sidecar watches.
+namespace that your Grafana sidecar watches. If you opt in, use `kubectl create -n "$DASHBOARD_NS" -f dashboard.yaml -o jsonpath='{.metadata.uid}'` and save the namespace and created UID. Stop on a collision.
 
 ## Sink outage
 
@@ -159,13 +163,29 @@ Core gets `OTEL_SDK_DISABLED=true`.
 
 ## Cleanup
 
+Disable export first and confirm the disabled state. Review the creation receipts. Remove only the recorded collector objects:
+
 ```bash
-kubectl delete -k .
+while read -r kind name uid; do
+  case "$kind" in
+    Deployment) resource=apis/apps/v1/namespaces/kamiwaza-examples/deployments ;;
+    ConfigMap) resource=api/v1/namespaces/kamiwaza-examples/configmaps ;;
+    Service) resource=api/v1/namespaces/kamiwaza-examples/services ;;
+    *) exit 1 ;;
+  esac
+  jq -n --arg uid "${uid:?}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
+    kubectl delete --raw "/$resource/$name" -f - >/dev/null
+done <"${collector_receipts:?}"
 ```
 
-Then upgrade release 2 without `platform-values.yaml`. Keep release 1 as it
-is, or upgrade it without `operator-values.yaml`. An unused approved sink is
-harmless.
+Only if you created the optional dashboard, use its original receipt separately:
+
+```bash
+jq -n --arg uid "${DASHBOARD_UID:?Set the original dashboard UID}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
+  kubectl delete --raw "/api/v1/namespaces/${DASHBOARD_NS:?}/configmaps/kamiwaza-platform-dashboard" -f - >/dev/null
+```
+
+Remove the temporary sink approval from the latest administrator policy only if no other consumer uses it.
 
 ## Known operator gaps
 

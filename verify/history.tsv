@@ -59,3 +59,13 @@ ts	id	event	commit	hash	note	result
 2026-12-15T14:02:44Z	workstation	run	43b1859	9612bf973d481717	exit 0, 0.4 s	holds
 2026-12-15T14:02:45Z	workstation	sync	43b1859	9612bf973d481717	Read failure, namespace collision, diagnostics and ownership refusal in offline clients	holds
 2026-12-15T14:02:47Z	workstation	mutate	43b1859	9612bf973d481717	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/workstation.txt	killed 3 of 3
+2026-12-15T14:24:14Z	workstation	amend	7bce3eb	d849a097efcb4720	was {"property":"Failed reads never authorize cleanup or a green report. Source namespaces and directory receipts isolate independent installs.","covers":"tests/test_workstation_checks.py,monitoring/grafana-prometheus/tomo/connect-tomo.sh,monitoring/grafana-prometheus/tomo/reporting.sql,security/ldap/keycloak-federation/keycloak-declarative-common.sh,security/ldap/keycloak-federation/apply-keycloak-ldap.sh,security/ldap/keycloak-federation/validate-keycloak-ldap.sh,security/ldap/keycloak-federation/revert-keycloak-ldap.sh,troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh","command":"python3 -m unittest discover -s tests -p test_workstation_checks.py","level":"sampled"} evidence: Round 7: added missing database and manifest controls.	unchecked
+2026-12-15T14:24:14Z	inventory	run	7bce3eb	a0bf8931f2bd84c2	exit 0, 0.1 s	holds
+2026-12-15T14:24:15Z	inventory	sync	7bce3eb	a0bf8931f2bd84c2	HTML entities and both fenced code delimiters must not count as visible evidence	holds
+2026-12-15T14:24:16Z	inventory	mutate	7bce3eb	a0bf8931f2bd84c2	killed 13, survived 0, invalid 0. 13 planted. Report in verify/mutation/inventory.txt	killed 13 of 13
+2026-12-15T14:24:16Z	workstation	run	7bce3eb	d849a097efcb4720	exit 0, 0.3 s	holds
+2026-12-15T14:24:17Z	workstation	sync	7bce3eb	d849a097efcb4720	Missing database fails, disabled component is reported, false and invalid manifest settings checked	holds
+2026-12-15T14:24:18Z	workstation	mutate	7bce3eb	d849a097efcb4720	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/workstation.txt	killed 3 of 3
+2026-12-15T14:24:25Z	ldap-write	run	7bce3eb	e8f451b7cff84088	exit 0, 0.1 s	holds
+2026-12-15T14:24:25Z	ldap-write	sync	7bce3eb	e8f451b7cff84088	Reworded Job claim to match the specific description write refusal	holds
+2026-12-15T14:24:25Z	ldap-write	mutate	7bce3eb	e8f451b7cff84088	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/ldap-write.txt	killed 1 of 1

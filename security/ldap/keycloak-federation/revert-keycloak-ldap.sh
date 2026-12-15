@@ -64,7 +64,7 @@ done
 
 if [[ ${REVERT_SKIP_REMOVE_IMPORTED_USERS:-} == "1" ]]; then
   echo "  skipping remove-imported-users (REVERT_SKIP_REMOVE_IMPORTED_USERS=1)"
-elif [[ "$(mnf '.revert.remove_imported_users_before_delete // true')" == "true" ]]; then
+elif [[ $removal_enabled == true ]]; then
   echo "  removing users imported from this provider..."
   if ! kc_curl -sS -f -X POST \
     "$(kc_admin_api)/realms/$(realm_name)/user-storage/${LDAP_CID}/remove-imported-users" \

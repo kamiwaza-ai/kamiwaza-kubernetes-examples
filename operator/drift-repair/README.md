@@ -19,7 +19,9 @@ Deleting a Deployment is a test action, not an operating procedure. Normal confi
 ## 1. Capture the stable baseline
 
 ```bash
+set -euo pipefail
 NS=kamiwaza-examples
+proof=$(mktemp -d)
 kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
   -o custom-columns=GENERATION:.metadata.generation,OBSERVED:.status.observedGeneration,CURRENT:.status.currentVersion,READY:'.status.conditions[?(@.type=="Ready")].status'
 kubectl -n "${NS}" get deployments \
@@ -28,14 +30,14 @@ kubectl -n "${NS}" get deployments \
 kubectl -n "${NS}" get jobs \
   -l app.kubernetes.io/managed-by=kamiwaza-platform-operator \
   -o custom-columns=NAME:.metadata.name,UID:.metadata.uid,COMPLETIONS:.status.succeeded \
-  > /tmp/drift-jobs-before.txt
+  > "$proof"/drift-jobs-before.txt
 kubectl -n "${NS}" get secrets \
   -l platform.kamiwaza.ai/cluster-id \
   -o custom-columns=NAME:.metadata.name,UID:.metadata.uid,VERSION:.metadata.resourceVersion \
-  > /tmp/drift-secrets-before.txt
-kubectl get kamiwazaextensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io \
+  > "$proof"/drift-secrets-before.txt
+kubectl get kamiwazaextensions.extensions.kamiwaza.io,extensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io \
   -n "${NS}" -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid,GENERATION:.metadata.generation \
-  > /tmp/drift-roots-before.txt
+  > "$proof"/drift-roots-before.txt
 ```
 
 The Secret command prints names and metadata only.
@@ -47,7 +49,8 @@ Choose a stateless Deployment from the list. `frontend` is a good choice: it hol
 ```bash
 TARGET_DEPLOYMENT=frontend
 OLD_UID="$(kubectl -n "${NS}" get deployment "${TARGET_DEPLOYMENT}" -o jsonpath='{.metadata.uid}')"
-kubectl -n "${NS}" delete deployment "${TARGET_DEPLOYMENT}"
+jq -n --arg uid "${OLD_UID:?}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
+  kubectl delete --raw "/apis/apps/v1/namespaces/$NS/deployments/$TARGET_DEPLOYMENT" -f - >/dev/null
 ```
 
 ## 3. Observe recovery
@@ -71,16 +74,16 @@ Run the baseline commands again into `*-after.txt` files, then compare:
 ```bash
 kubectl -n "${NS}" get jobs -l app.kubernetes.io/managed-by=kamiwaza-platform-operator \
   -o custom-columns=NAME:.metadata.name,UID:.metadata.uid,COMPLETIONS:.status.succeeded \
-  > /tmp/drift-jobs-after.txt
+  > "$proof"/drift-jobs-after.txt
 kubectl -n "${NS}" get secrets -l platform.kamiwaza.ai/cluster-id \
   -o custom-columns=NAME:.metadata.name,UID:.metadata.uid,VERSION:.metadata.resourceVersion \
-  > /tmp/drift-secrets-after.txt
-kubectl get kamiwazaextensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io \
+  > "$proof"/drift-secrets-after.txt
+kubectl get kamiwazaextensions.extensions.kamiwaza.io,extensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io \
   -n "${NS}" -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid,GENERATION:.metadata.generation \
-  > /tmp/drift-roots-after.txt
-diff /tmp/drift-jobs-before.txt /tmp/drift-jobs-after.txt
-diff /tmp/drift-secrets-before.txt /tmp/drift-secrets-after.txt
-diff /tmp/drift-roots-before.txt /tmp/drift-roots-after.txt
+  > "$proof"/drift-roots-after.txt
+diff "$proof"/drift-jobs-before.txt "$proof"/drift-jobs-after.txt
+diff "$proof"/drift-secrets-before.txt "$proof"/drift-secrets-after.txt
+diff "$proof"/drift-roots-before.txt "$proof"/drift-roots-after.txt
 ```
 
 Pass criteria:

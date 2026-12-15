@@ -31,6 +31,12 @@ For production, project credentials from the approved secret authority. For an i
 ```bash
 set -euo pipefail
 umask 077
+for secret in registry-htpasswd kamiwaza-registry-credentials; do
+  existing=$(kubectl -n kamiwaza-examples get secret "$secret" --ignore-not-found -o name)
+  if [[ -n $existing ]]; then echo 'Existing registry credentials: stop for review' >&2; exit 1; fi
+done
+secret_receipts=$(mktemp)
+printf 'Secret creation receipts: %s\n' "$secret_receipts"
 export REGISTRY_USERNAME=kamiwaza
 CREDENTIAL_DIR="$(mktemp -d)"
 chmod 0700 "${CREDENTIAL_DIR}"
@@ -45,17 +51,19 @@ printf '%s\n' "${REGISTRY_PASSWORD}" | \
 
 kubectl -n kamiwaza-examples create secret generic registry-htpasswd \
   --from-file=htpasswd="${CREDENTIAL_DIR}/htpasswd" \
-  --dry-run=client -o yaml | kubectl apply --server-side -f -
+  -o jsonpath='{.metadata.name}{" "}{.metadata.uid}{"\n"}' >>"$secret_receipts"
 
 kubectl -n kamiwaza-examples create secret generic kamiwaza-registry-credentials \
   --from-file=username="${CREDENTIAL_DIR}/username" \
   --from-file=password="${CREDENTIAL_DIR}/password" \
-  --dry-run=client -o yaml | kubectl apply --server-side -f -
+  -o jsonpath='{.metadata.name}{" "}{.metadata.uid}{"\n"}' >>"$secret_receipts"
 
 rm -rf "${CREDENTIAL_DIR}"
 unset REGISTRY_PASSWORD
 trap - EXIT
 ```
+
+On any failure stop. Preserve successful receipts. Review only the recorded UIDs with the administrator before retrying. Do not rotate or replace existing credentials.
 
 The first Secret configures the registry. The second is the target-local credential reference named by immutable admin policy. The operator references it but never owns or mutates its data.
 

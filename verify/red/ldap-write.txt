@@ -1,9 +1,9 @@
 # made by 100x verify mutate
 # command: python3 -m unittest discover -s tests -p test_ldap_bootstrap.py
-# defect: security/ldap/jobs/ldap-bootstrap-job.yaml:135 edit: accept network and bind failures as refusal
+# defect: security/ldap/jobs/ldap-bootstrap-job.yaml:133 edit: accept network and bind failures as refusal
 # exit: 1
-# digest: 2dd741a421452f2b
-FAIL  ldap-write. a planted defect made the check fail at security/ldap/jobs/ldap-bootstrap-job.yaml:135: edit: accept network and bind failures as refusal (exit 1)
+# digest: 8c0195d63117eb01
+FAIL  ldap-write. a planted defect made the check fail at security/ldap/jobs/ldap-bootstrap-job.yaml:133: edit: accept network and bind failures as refusal (exit 1)
 FFF
 ======================================================================
 FAIL: test_only_insufficient_access_proves_write_denial (test_ldap_bootstrap.BootstrapTest.test_only_insufficient_access_proves_write_denial) (entries='uid: alice\nuid: bob\nuid: carol', result=49)
@@ -33,6 +33,6 @@ Traceback (most recent call last):
 AssertionError: 0 != 1
 
 ----------------------------------------------------------------------
-Ran 1 test in 0.139s
+Ran 1 test in 0.056s
 
 FAILED (failures=3)

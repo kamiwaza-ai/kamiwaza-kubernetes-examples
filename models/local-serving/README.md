@@ -68,7 +68,9 @@ check_model() {
         .status.observedGeneration == .metadata.generation and
         (if $phase == "NoFit" then .status.phase == "NoFit" and .status.noFit.reason == "insufficient_capacity"
          elif $phase == "Ready" then .status.phase == "Ready" and any(.status.conditions[]; .type=="Ready" and .status=="True")
-         else .status.phase != "Ready" end))'
+         else .metadata.generation as $generation | any(.status.conditions[];
+             .type=="Ready" and .status=="False" and .observedGeneration==$generation and
+             .reason==(if $state=="paused" then "Paused" else "Stopped" end)) end))'
 }
 check_model running "$EXPECTED_PHASE" >/dev/null
 ```
@@ -140,15 +142,23 @@ transition() {
     check_model running "$EXPECTED_PHASE" >/dev/null
   else
     check_model "$state" inactive >/dev/null
+    kubectl -n "$NS" get deployment/smollm2 -o json |
+      jq -e --arg uid "$MODEL_UID" 'any(.metadata.ownerReferences[]; .controller and .uid==$uid) and
+        .status.observedGeneration==.metadata.generation and .spec.replicas==0 and
+        (.status.replicas // 0)==0 and (.status.readyReplicas // 0)==0'
   fi
 }
 transition paused running "$EXPECTED_PHASE"
 transition running paused inactive
-# Repeat the request now on a Ready lane, before stopping.
+```
+
+For `Ready`, repeat inference before continuing. For `NoFit`, check the capacity reason. Then stop the model separately:
+
+```bash
 transition stopped running "$EXPECTED_PHASE"
 ```
 
-For a deliberate insufficient-capacity check only, set `EXPECTED_PHASE=NoFit` before resuming and verify the capacity reason again. For a working lane, require `Ready` and repeat the request. The Service remains while stopped. The `lifecycle/` overlays are CPU render examples, not patches for a live GPU lane.
+The Service remains while stopped. The `lifecycle/` overlays are CPU render examples, not patches for a live GPU lane.
 
 ## Cleanup
 

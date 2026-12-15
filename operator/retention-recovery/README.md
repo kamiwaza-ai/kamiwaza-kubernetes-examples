@@ -95,12 +95,9 @@ retention from an empty inventory diff.
 
 ### 5. Recover
 
-A replacement platform refuses to take over an existing child that has no controller owner. It reports `exists without the expected controller owner`. Two recovery paths exist:
+A replacement platform refuses to take over an existing child that has no controller owner. It reports `exists without the expected controller owner`. The legacy adoption example does not apply to operator-created orphans. This procedure discards only approved stateless objects.
 
-- Transfer the orphaned objects with revision-bound adoption. The [adoption journey](../lifecycle-journeys/) shows the Preview and Explicit steps.
-- Discard the orphaned stateless objects and keep the data. This scenario uses this path.
-
-Inventory candidates without deleting them. Keep the UID and resource version of each object. Never discard a PVC, Secret, database, independent root or object with a new controller. If ownership or data retention is uncertain, use adoption instead.
+Inventory candidates without deleting them. Keep the UID and resource version of each object. Never discard a PVC, Secret, database, independent root or object with a new controller. If ownership or data retention is uncertain, stop and preserve the objects until the release administrator confirms a supported recovery path.
 
 ```bash
 set -euo pipefail

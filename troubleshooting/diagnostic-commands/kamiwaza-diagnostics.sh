@@ -134,7 +134,21 @@ else
 fi
 for db in core-postgres-0:core:kamiwaza keycloak-postgres-0::; do
   IFS=: read -r pod user name <<<"$db"
-  kubectl -n "$NAMESPACE" get pod "$pod" >/dev/null 2>&1 || continue
+  component=durableData
+  if [[ $pod == keycloak-* ]]; then component=identityAndAccess; fi
+  if ! state=$(kubectl -n "$NAMESPACE" get kamiwazaplatform "${PLATFORM:?}" \
+    -o jsonpath="{.status.components[?(@.name==\"$component\")].state}"); then
+    fail "cannot determine whether $pod is required"
+    continue
+  fi
+  if [[ $state == DisabledByPlan ]]; then
+    echo "  $component disabled by plan; skipping $pod"
+    continue
+  fi
+  if ! kubectl -n "$NAMESPACE" get pod "$pod" >/dev/null 2>&1; then
+    fail "missing or unreadable database Pod: $pod"
+    continue
+  fi
   if kubectl -n "$NAMESPACE" exec "$pod" -c postgres -- pg_isready ${user:+-U "$user"} ${name:+-d "$name"} >/dev/null 2>&1; then
     pass "$pod accepts connections"
   else

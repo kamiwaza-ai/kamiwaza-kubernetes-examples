@@ -95,7 +95,7 @@ echo "  applying declared group->realm role mappings..."
 apply_declared_group_role_mappings "$TOKEN"
 verify_declared_group_role_mappings "$TOKEN" || exit 1
 
-if [[ "$(mnf '.apply.sync_after_apply // true')" == "true" ]]; then
+if [[ $sync_enabled == true ]]; then
   echo "  running user sync ($(mnf '.apply.sync_action // "triggerFullSync"'))..."
   SYNC_JSON="$(run_full_sync "$TOKEN" "$LDAP_CID")"
   echo "$SYNC_JSON" | jq .

@@ -15,7 +15,7 @@ Run a two-component extension. The `api` component depends on the `worker` compo
 - The operator uses the Secret only when it carries both binding annotations: `extensions.kamiwaza.ai/bound-extension: <extension>` and `extensions.kamiwaza.ai/bound-package-digest: <digest>`.
 - Pod labels are `kamiwaza.ai/extension` and `kamiwaza.ai/component`. The component NetworkPolicy admits only Pods of the same extension.
 
-`extension.yaml` carries ConfigMap `extension-bundle-2a990e5260c7`. Its `bundle.yaml` bytes hash to `sha256:2a990e5260c71569d75d4f318e88201117a89511cf669eaafbccefdc823b0913`. If you change one byte, compute the new digest and change the ConfigMap name and `spec.package.digest`.
+`extension.yaml` carries ConfigMap `extension-bundle-2e5795d05fb8`. Its `bundle.yaml` bytes hash to `sha256:2e5795d05fb8a45aa3181ba08292e0244bf1694f77274386e54a42014dfaeb47`. If you change one byte, compute the new digest and change the ConfigMap name and `spec.package.digest`.
 
 ## Prerequisites
 
@@ -46,7 +46,7 @@ Run a two-component extension. The `api` component depends on the `worker` compo
    )
    kubectl -n kw-persistent-extension annotate secret workflow-signing \
      extensions.kamiwaza.ai/bound-extension=persistent-workflow \
-     extensions.kamiwaza.ai/bound-package-digest=sha256:2a990e5260c71569d75d4f318e88201117a89511cf669eaafbccefdc823b0913
+     extensions.kamiwaza.ai/bound-package-digest=sha256:2e5795d05fb8a45aa3181ba08292e0244bf1694f77274386e54a42014dfaeb47
    ```
 
 3. Merge the fragment into the operator release. This step changes the shared install.
@@ -85,13 +85,16 @@ Run a two-component extension. The `api` component depends on the `worker` compo
    kubectl -n kw-persistent-extension wait --for=condition=Ready extension/persistent-workflow --timeout=15m
    ```
 
-5. Create the check resources only after the Extension is Ready. Stop on any collision. For a repeat, verify ownership against the creation record and remove only the previous run’s resources in `workflow-check.yaml` first. Require a different Job UID.
+5. Create the check resources only after the Extension is Ready. On failure, keep the file and compare each successful UID before removing that resource. Do not run whole-file cleanup after partial creation. For a repeat, verify ownership against the creation record and remove only the previous run’s resources in `workflow-check.yaml` first. Require a different Job UID.
 
    ```bash
    set -euo pipefail
-   receipt=$(kubectl create -f workflow-check.yaml -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}')
-   printf '%s\n' "$receipt"
-   job_uid=$(awk '$1=="Job" && $2=="workflow-check" {print $3}' <<<"$receipt")
+   umask 077
+   receipt=$(mktemp)
+   printf 'Creation receipts: %s\n' "$receipt"
+   kubectl create -f workflow-check.yaml -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' >"$receipt"
+   cat "$receipt"
+   job_uid=$(awk '$1=="Job" && $2=="workflow-check" {print $3}' "$receipt")
    test -n "$job_uid"
    kubectl -n kw-persistent-extension wait --for=condition=Complete job/workflow-check --timeout=5m
    test "${job_uid:?}" = "$(kubectl -n kw-persistent-extension get job/workflow-check -o jsonpath='{.metadata.uid}')"
@@ -129,7 +132,7 @@ Check `helm history` against both recorded revisions. Roll back only with admini
 ```bash
 kubectl delete -f workflow-check.yaml --ignore-not-found
 kubectl -n kw-persistent-extension delete extension/persistent-workflow --wait=true
-kubectl -n kw-persistent-extension delete configmap/extension-bundle-2a990e5260c7
+kubectl -n kw-persistent-extension delete configmap/extension-bundle-2e5795d05fb8
 
 ```
 

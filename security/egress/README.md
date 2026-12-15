@@ -54,16 +54,12 @@ Three rules bite in practice:
 
 1. **Declare the authorities first.** Every `requiredAuthorities` entry has to name an authority the policy declares, or the manager refuses the whole policy with `EgressAuthorityMissing`. Anchors union, so a far side mid-rotation can be covered by two entries at once.
 
-2. **Apply the fragment** on top of your operator values, with a new revision:
+2. **Merge the approved changes** into the current installation. The fragment is a reference, not an upgrade input. Record the installed revision and exact chart. Prepare a private site overlay containing the new revision, approved egress entries and required trust additions only. Helm replaces lists. Preserve every existing authority, target namespace, hop and unrelated class. Keep the installed issuer, scope, pins and pull credentials unchanged. Review the effective difference and stop on drift or conflicting entries.
 
    ```bash
-   export CHART_REPOSITORY=oci://registry.example.com/kamiwaza   # as in the quickstart
-   helm upgrade kamiwaza-platform-operator \
-     "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-     --namespace kamiwaza-examples-system \
-     --values operator-values.local.yaml \
-     --values security/egress/transport-policy-fragment.yaml \
-     --set adminPolicy.revision=examples-egress-r1 \
+   helm upgrade kamiwaza-platform-operator "${OPERATOR_CHART:?Set the exact installed chart path}" \
+     --namespace kamiwaza-examples-system --reuse-values \
+     --values "${EGRESS_VALUES:?Set the reviewed site overlay path}" \
      --rollback-on-failure --timeout=10m
    ```
 

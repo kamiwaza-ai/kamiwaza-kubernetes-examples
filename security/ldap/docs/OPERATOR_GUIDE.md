@@ -76,7 +76,7 @@ The Job sets reader and demo-user passwords, not the directory manager or config
 3. creates `cn=federation-reader,ou=services,…`;
 4. grants that account **read** on the base DN, inserted ahead of the shipped catch-all rule. The password rule already ahead of it keeps `userPassword` unreadable, so the federation reads accounts and never their password hashes;
 5. sets the federation and lab-user credentials from the Secret; and
-6. **proves** the account can read the user branch and cannot write to it. If a write succeeds, the Job fails instead of reporting a read-only federation it does not have.
+6. checks that the account can read the three fixture users and that LDAP returns result 50 when it tries to replace Alice’s description. This does not establish denial for every operation or attribute.
 
 ```bash
 kubectl -n ldap wait --for=condition=complete job/ldap-bootstrap-import --timeout=300s

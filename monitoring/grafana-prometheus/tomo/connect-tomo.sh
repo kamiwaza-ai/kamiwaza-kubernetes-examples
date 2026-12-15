@@ -15,7 +15,7 @@
 #      cancelled after 15 seconds, so a dashboard cannot load Tomo.
 #   3. A Service with a stable name in front of that database, a NetworkPolicy
 #      admitting only the Grafana pods to it, and a Grafana datasource named
-#      "Tomo · <install>" that the datasource sidecar provisions.
+#      "Tomo · <namespace>/<install>" that the datasource sidecar provisions.
 #
 # Every install is independent: one that is still starting, or has failed,
 # gets its scrape and is reported, and the rest are connected regardless.

@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Enable the provider-neutral Metadata Catalog capability, ingest one deterministic entity and relationship through the application API, disable workloads without deleting state, then re-enable and query the same result.
+Enable the provider-neutral Metadata Catalog capability, ingest one fresh entity and relationship through the application API, disable workloads without deleting state, then re-enable and query the same result.
 
 ## Grounded design
 
@@ -28,12 +28,35 @@ Replace `catalog.example.invalid` and all environment-specific names. Runtime en
 Confirm the dedicated manager release and namespace against the installation record before using these replacement lists. Never apply them to a shared release. Wait for the dedicated manager rollout. Apply `base` on this disposable installation only.
 
 ```bash
+set -euo pipefail
 kubectl apply --server-side --field-manager=platform-operator-user -k base
 kubectl -n kw-metadata-catalog wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=30m
-kubectl apply --server-side --field-manager=catalog-tester -f base/catalog-checks.yaml
-kubectl -n kw-metadata-catalog wait --for=condition=complete job/catalog-ingest --timeout=10m
-kubectl -n kw-metadata-catalog wait --for=condition=complete job/catalog-query --timeout=10m
-kubectl -n kw-metadata-catalog logs job/catalog-query
+```
+
+Use Bash and `jq`. Run ingestion once and keep its receipt. Each query creates a new Job using that same pair of URNs. Logs contain the fixture identifiers. Keep the receipt private. The Jobs expire automatically.
+
+```bash
+set -euo pipefail
+umask 077
+catalog_receipt=$(mktemp)
+printf 'Catalog receipt: %s\n' "$catalog_receipt"
+run_job() {
+  local check=$1 input=$2 job name uid
+  job=$(kubectl create --dry-run=client -f base/catalog-checks.yaml -o json |
+    jq -es --arg check "$check" --arg input "$input" '
+      .[] | (if .kind == "List" then .items[] else . end) |
+      select(.metadata.generateName == ("catalog-"+$check+"-")) |
+      if $check == "query" then .spec.template.spec.containers[0].env += [{name:"RECEIPT",value:$input}] else . end' |
+    kubectl create -f - -o json)
+  name=$(jq -er .metadata.name <<<"$job")
+  uid=$(jq -er .metadata.uid <<<"$job")
+  kubectl -n kw-metadata-catalog wait --for=condition=Complete "job/$name" --timeout=10m >&2
+  test "$uid" = "$(kubectl -n kw-metadata-catalog get job "$name" -o jsonpath='{.metadata.uid}')"
+  kubectl -n kw-metadata-catalog logs "job/$name"
+}
+run_job ingest '' >"$catalog_receipt"
+jq -e '.dataset and .container and .run' "$catalog_receipt" >/dev/null
+run_job query "$(<"$catalog_receipt")"
 ```
 
 The check Jobs use `/api/catalog` through Envoy, never the internal provider Service. They trust the published platform CA bundle. Their catalog token must be authorized for the test resources.
@@ -50,14 +73,7 @@ kubectl -n kw-metadata-catalog get kamiwazaplatform kamiwaza \
 kubectl -n kw-metadata-catalog get pods,pvc
 kubectl apply --server-side --field-manager=platform-operator-user -k base
 kubectl -n kw-metadata-catalog wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=30m
-kubectl -n kw-metadata-catalog delete job/catalog-query --ignore-not-found
-kubectl create --dry-run=client -f base/catalog-checks.yaml -o json |
-  jq -s 'map(if .kind == "List" then .items[] else . end)
-    | map(select(.kind == "Job" and .metadata.name == "catalog-query"))
-    | .[0] // error("catalog-query is missing")' |
-  kubectl create -f -
-kubectl -n kw-metadata-catalog wait --for=condition=Complete job/catalog-query --timeout=10m
-kubectl -n kw-metadata-catalog logs job/catalog-query
+run_job query "$(<"$catalog_receipt")"
 ```
 
 Do not rerun ingestion before the second query. It would not prove retention.
@@ -69,7 +85,6 @@ During a catalog-only dependency outage, Metadata Catalog reports a component-sp
 ## Cleanup
 
 ```bash
-kubectl -n kw-metadata-catalog delete job catalog-ingest catalog-query --ignore-not-found
 kubectl -n kw-metadata-catalog delete kamiwazaplatform/kamiwaza --wait=true --timeout=30m
 kubectl -n kw-metadata-catalog get pvc,secret -o custom-columns='KIND:kind,NAME:metadata.name,UID:metadata.uid'
 ```

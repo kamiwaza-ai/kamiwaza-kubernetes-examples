@@ -1,3 +1,4 @@
+import html
 import re
 import unittest
 from pathlib import Path
@@ -9,7 +10,7 @@ LINK = re.compile(r"\[[^]]+\]\(([^)#]+)\)")
 
 def visible(path):
     text = re.sub(r"<!--.*?(?:-->|\Z)", "", path.read_text(), flags=re.S)
-    return re.sub(r"^```.*?^```[ \t]*$", "", text, flags=re.S | re.M)
+    return re.sub(r"^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?(?:^ {0,3}\1[ \t]*$|\Z)", "", text, flags=re.S | re.M)
 
 
 def anchor(heading):
@@ -78,6 +79,6 @@ class ScenarioInventoryTest(unittest.TestCase):
             evidence, _, limit = content.replace("**Scope:**", "**Still requires:**").partition("**Still requires:**")
             for text in (evidence, limit) if require_limit else (evidence,):
                 text = re.sub(r"\*\*[^*\n]+:\*\*", "", text)
-                text = re.sub(r"<[^>]*>|&nbsp;", "", text)
+                text = html.unescape(re.sub(r"<[^>]*>", "", text))
                 self.assertRegex(text, r"\w", path)
         return paths

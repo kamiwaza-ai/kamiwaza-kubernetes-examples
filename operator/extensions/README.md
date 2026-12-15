@@ -43,7 +43,15 @@ Put `sha256:<hex>` in `extension.yaml` under `spec.package.digest`. Put `extensi
 ## Apply
 
 ```bash
-kubectl diff --server-side --field-manager=platform-operator-user -k .
+set -euo pipefail
+rc=0
+kubectl diff --server-side --field-manager=platform-operator-user -k . || rc=$?
+if ((rc > 1)); then echo 'Preview failed' >&2; exit "$rc"; fi
+```
+
+Review exit 1 as changes and 0 as no changes. Stop on any other result. Apply only after approval.
+
+```bash
 kubectl apply --server-side --field-manager=platform-operator-user -k .
 ```
 

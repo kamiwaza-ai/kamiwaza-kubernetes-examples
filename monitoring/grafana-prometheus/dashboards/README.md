@@ -84,11 +84,11 @@ done
 
 ## Datasource requirements
 
-| Datasource | Required for                                              | Default URL                                                                                          |
-| ---------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Prometheus | kam-01 through kam-07, kam-09                             | `http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090`                          |
-| Loki       | Log panels on every dashboard                             | `http://loki.monitoring.svc.cluster.local:3100`                                                      |
-| PostgreSQL | kam-10, and kam-09 model, turn, and connector-tool panels | One **Tomo · &lt;install&gt;** datasource per Tomo install, provisioned by `../tomo/connect-tomo.sh` |
+| Datasource | Required for                                              | Default URL                                                                                                            |
+| ---------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Prometheus | kam-01 through kam-07, kam-09                             | `http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090`                                            |
+| Loki       | Log panels on every dashboard                             | `http://loki.monitoring.svc.cluster.local:3100`                                                                        |
+| PostgreSQL | kam-10, and kam-09 model, turn, and connector-tool panels | One **Tomo · &lt;namespace&gt;/&lt;install&gt;** datasource per Tomo install, provisioned by `../tomo/connect-tomo.sh` |
 
 The **Metrics** and **Logs** selectors pick the datasource by type (`prometheus`, `loki`), so no name mapping is needed. kam-09 and kam-10 pick the PostgreSQL datasource named for the selected Tomo install.
 

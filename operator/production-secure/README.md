@@ -49,7 +49,15 @@ The values set `rbac.transportManager.enabled: true`. The chart refuses `adminPo
 ## Apply and observe
 
 ```bash
-kubectl diff --server-side --field-manager=platform-operator-user -k .
+set -euo pipefail
+rc=0
+kubectl diff --server-side --field-manager=platform-operator-user -k . || rc=$?
+if ((rc > 1)); then echo 'Preview failed' >&2; exit "$rc"; fi
+```
+
+Review exit 1 as changes and 0 as no changes. Stop on any other result. Apply only after approval.
+
+```bash
 kubectl apply --server-side --field-manager=platform-operator-user -k .
 kubectl -n kw-production-secure wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=45m
 kubectl -n kw-production-secure wait --for=condition=complete job/platform-policy-check --timeout=30m
