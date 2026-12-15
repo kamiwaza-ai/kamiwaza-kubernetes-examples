@@ -113,7 +113,7 @@ kubectl --context "${EXPECTED_CONTEXT:?}" create -f monitoring/grafana-prometheu
   -o jsonpath='{.metadata.uid}' >"$receipt/policy"
 ```
 
-If policy creation fails, stop and inspect the partial installation. For retirement, confirm the recorded Helm release and revision, then withdraw only the original policy and uninstall only that exporter:
+If policy creation fails, reconcile the outcome first. A denied read, unknown write outcome or same-name replacement requires administrator review. Only an authoritative NotFound with no outstanding write permits skipping policy removal. If uninstall fails, retry only while the original revision remains deployed; ask the administrator to reconcile a partially removed release. For retirement, confirm the recorded Helm release and revision, then withdraw only the original policy and uninstall only that exporter:
 
 ```bash
 set -euo pipefail
@@ -124,14 +124,22 @@ test "$(kubectl --context "${EXPECTED_CONTEXT:?}" get namespace kamiwaza -o json
 export HELM_DRIVER=secret
 release_uid=$(<"$receipt/release-uid")
 release_secret="sh.helm.release.v1.postgres-exporter.v$(<"$receipt/revision")"
-test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kamiwaza get secret "$release_secret" -o jsonpath='{.metadata.uid}')" = "${release_uid:?}"
-uid=$(<"$receipt/policy")
-test "$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza get networkpolicy allow-postgres-exporter-durable-data -o jsonpath='{.metadata.uid}')" = "${uid:?}"
-helm --kube-context "${EXPECTED_CONTEXT:?}" -n kamiwaza status postgres-exporter -o json |
-  jq -e --arg rev "$(<"$receipt/revision")" '.name=="postgres-exporter" and .namespace=="kamiwaza" and
-    .info.status=="deployed" and (.version|tostring)==$rev'
-jq -n --arg uid "${uid:?}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
-  kubectl --context "${EXPECTED_CONTEXT:?}" delete --raw /apis/networking.k8s.io/v1/namespaces/kamiwaza/networkpolicies/allow-postgres-exporter-durable-data -f - >/dev/null
+check_exporter() {
+  test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace kamiwaza -o jsonpath='{.metadata.uid}')" = "${ns_uid:?}"
+  test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kamiwaza get secret "$release_secret" -o jsonpath='{.metadata.uid}')" = "${release_uid:?}"
+  helm --kube-context "$EXPECTED_CONTEXT" -n kamiwaza status postgres-exporter -o json |
+    jq -e --arg rev "$(<"$receipt/revision")" '.name=="postgres-exporter" and .namespace=="kamiwaza" and
+      .info.status=="deployed" and (.version|tostring)==$rev'
+}
+check_exporter
+policy=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kamiwaza get networkpolicy allow-postgres-exporter-durable-data --ignore-not-found -o json)
+if [[ -n $policy ]]; then
+  uid=$(<"$receipt/policy")
+  jq -e --arg uid "${uid:?}" '.metadata.uid==$uid' <<<"$policy"
+  jq -n --arg uid "$uid" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
+    kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s delete --raw /apis/networking.k8s.io/v1/namespaces/kamiwaza/networkpolicies/allow-postgres-exporter-durable-data -f - >/dev/null
+fi
+check_exporter
 helm --kube-context "${EXPECTED_CONTEXT:?}" uninstall postgres-exporter -n kamiwaza
 ```
 
@@ -144,6 +152,12 @@ set -euo pipefail
 manager=${MANAGER_RELEASE:?Set the installed operator release name}
 manager_ns=${MANAGER_NAMESPACE:?Set its namespace}
 check_manager() {
+  local deployment_uid
+  deployment_uid=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$manager_ns" get deployment "$manager" -o jsonpath='{.metadata.uid}')
+  jq -e --arg c "$EXPECTED_CONTEXT" --arg n "$manager_ns" --arg r "$manager" \
+    --arg ns "${MANAGER_NS_UID:?}" --arg uid "${deployment_uid:?}" '
+    .context==$c and .namespace==$n and .release==$r and .namespaceUID==$ns and .deploymentUID==$uid' \
+    "${MANAGER_RECORD:?Original manager.json required}" >/dev/null
   test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
   test "$(kubectl --context "${EXPECTED_CONTEXT:?}" get namespace "$manager_ns" -o jsonpath='{.metadata.uid}')" = "${MANAGER_NS_UID:?}"
   helm --kube-context "${EXPECTED_CONTEXT:?}" -n "$manager_ns" status "$manager" -o json |

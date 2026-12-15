@@ -23,10 +23,24 @@ keeps its own image pinned by digest.
 
 In the shell you used for the platform quickstart, check the latest operator
 revision. Stop if its status is not `deployed`. Record that deployed revision
-as `OPERATOR_REVISION` for cleanup.
+as `OPERATOR_REVISION` for cleanup. Set `MANAGER_RECORD` to the approved `manager.json`. Use an exclusive change window.
 
 ```bash
-helm -n kamiwaza-examples-system history kamiwaza-platform-operator --max 1
+set -euo pipefail
+manager_record=${MANAGER_RECORD:?Select manager.json from the original quickstart receipt directory}
+jq -e --arg context "${EXPECTED_CONTEXT:?}" 'select(.context==$context and .namespace=="kamiwaza-examples-system" and .release=="kamiwaza-platform-operator")' "$manager_record" >/dev/null
+MANAGER_NS_UID=$(jq -er .namespaceUID "$manager_record")
+MANAGER_UID=$(jq -er '.deploymentUID | strings | select(length>0)' "$manager_record")
+MANAGER_REVISION=$(jq -er .revision "$manager_record")
+manager=(helm --kube-context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system)
+manager_check() {
+  test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace kamiwaza-examples-system -o jsonpath='{.metadata.uid}')" = "${MANAGER_NS_UID:?}"
+  test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kamiwaza-examples-system get deployment kamiwaza-platform-operator -o jsonpath='{.metadata.uid}')" = "${MANAGER_UID:?}"
+  "${manager[@]}" history kamiwaza-platform-operator --max 1 -o json |
+    jq -e --arg rev "${1:?}" 'length==1 and (.[0].revision|tostring)==$rev and .[0].status=="deployed"' >/dev/null
+}
+manager_check "$MANAGER_REVISION"
+OPERATOR_REVISION=$MANAGER_REVISION
 cd "$(git rev-parse --show-toplevel)/operator/first-chat"
 ```
 
@@ -36,7 +50,8 @@ Apply the overlay to the existing release. This keeps the quickstart's chart
 selection and installed image pins.
 
 ```bash
-helm upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
+manager_check "$OPERATOR_REVISION"
+"${manager[@]}" upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
   "${chart_version_args[@]}" \
   --namespace kamiwaza-examples-system \
   --reuse-values \
@@ -51,18 +66,34 @@ the model owner. Use it to check for intervening changes during cleanup.
 ## 2. Deploy the CPU model
 
 Proceed after the cluster administrator completes step 1 successfully.
-Run the commands from `operator/first-chat`.
+Run the commands from `operator/first-chat`. Set `INSTALLATION_RECORD` to the original quickstart `installation.json` and `EXPECTED_CONTEXT` to its approved context.
 
 ```bash
 lane=.
 set -euo pipefail
 NS=kamiwaza-examples
-created=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$NS" create --field-manager=model-owner -k "$lane" -o json)
+client=(kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS")
+model_target() {
+  local ns_uid platform_uid
+  test "$(kubectl config current-context)" = "$EXPECTED_CONTEXT"
+  ns_uid=$("${client[@]}" --request-timeout=15s get namespace "$NS" -o jsonpath='{.metadata.uid}')
+  platform_uid=$("${client[@]}" --request-timeout=15s get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')
+  jq -e --arg c "$EXPECTED_CONTEXT" --arg n "$NS" --arg uid "${ns_uid:?}" --arg p "${platform_uid:?}" '
+    .context==$c and .namespace==$n and .namespaceUID==$uid and .platformUID==$p' "${INSTALLATION_RECORD:?}" >/dev/null
+}
+model_target
+umask 077
+receipt=$(mktemp)
+printf 'Private creation receipt: %s\n' "$receipt"
+"${client[@]}" --request-timeout=15s create --field-manager=model-owner -k "$lane" -o json >"$receipt"
+created=$(<"$receipt")
 MODEL_UID=$(jq -er '.metadata.uid | select(length > 0)' <<<"$created")
 MODEL_ID=$(jq -er '.spec.deploymentId' <<<"$created")
 printf 'Created UID %s, deployment ID %s\n' "$MODEL_UID" "$MODEL_ID"
 kubectl --context "$EXPECTED_CONTEXT" -n "$NS" wait --for=condition=Ready modeldeployment/smollm2 --timeout=20m
 ```
+
+Save the private file even if the wait fails. In a new shell, set `receipt` to the printed path and use the [receipt check](../model-serving/#verify-desired-state-recovery) before resuming. Do not repeat creation.
 
 If the object already exists, stop. Do not update or delete it for this run.
 
@@ -145,6 +176,7 @@ first. Proceed only if this run's egress revision is still the latest deployed
 revision and no newer revision exists.
 
 ```bash
-helm -n kamiwaza-examples-system rollback kamiwaza-platform-operator \
+manager_check "${EGRESS_REVISION:?Use the deployed revision recorded after this exercise upgrade}"
+"${manager[@]}" rollback kamiwaza-platform-operator \
   "${OPERATOR_REVISION:?Set the operator revision from step 1}" --wait
 ```

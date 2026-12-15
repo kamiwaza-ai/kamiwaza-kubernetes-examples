@@ -111,12 +111,20 @@ kubectl -n kamiwaza-examples create secret generic extension-egress \
 kubectl apply --server-side --field-manager=platform-operator-user -f extension.yaml
 kubectl -n kamiwaza-examples wait --for=condition=Ready \
   extension.extensions.kamiwaza.io/outbound-client --timeout=10m
-kubectl create -f egress-checks.yaml
-kubectl -n kamiwaza-examples wait --for=condition=complete job/egress-check --timeout=5m
-kubectl -n kamiwaza-examples logs job/egress-check
+set -euo pipefail
+umask 077
+egress=(kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples)
+checks=$(mktemp)
+printf 'Private check receipts: %s\n' "$checks"
+"${egress[@]}" --request-timeout=30s create -f egress-checks.yaml -o json |
+  jq -cs '[.[] | if .kind=="List" then .items[] else . end | {kind,name:.metadata.name,uid:.metadata.uid}]' >"$checks"
+job_uid=$(jq -er '.[] | select(.kind=="Job") | .uid' "$checks")
+"${egress[@]}" wait --for=condition=complete job/egress-check --timeout=5m
+"${egress[@]}" logs job/egress-check
+test "$("${egress[@]}" --request-timeout=15s get job egress-check -o jsonpath='{.metadata.uid}')" = "${job_uid:?}"
 ```
 
-The Job checks only the approved echo marker. Require a matching proxy allow record. For the four negative cases, use the administrator’s isolated conformance fixtures and time-correlated policy records: CNI refusal for direct egress and proxy or CNI refusal for unlisted, IP-literal and link-local destinations. Never contact real metadata endpoints. A timeout, TLS failure or HTTP error alone is inconclusive. Without a specific deny record for each fixture, enforcement remains unverified.
+The Job has a 240-second deadline. On failure inspect the original `job/egress-check`, its Pods and events against the receipt before the 600-second cleanup TTL. Stop on an ambiguous creation result. The Job checks only the approved echo marker. Require a matching proxy allow record. For the four negative cases, use the administrator’s isolated conformance fixtures and time-correlated policy records: CNI refusal for direct egress and proxy or CNI refusal for unlisted, IP-literal and link-local destinations. Never contact real metadata endpoints. A timeout, TLS failure or HTTP error alone is inconclusive. Without a specific deny record for each fixture, enforcement remains unverified.
 
 ## Verification
 
@@ -155,7 +163,11 @@ kubectl -n kamiwaza-examples get pods -l kamiwaza.ai/extension=outbound-client -
 ## Cleanup
 
 ```bash
-kubectl -n kamiwaza-examples delete job/egress-check networkpolicy/egress-check-to-client --ignore-not-found
+# The finished Job expires automatically. Wait for its removal before withdrawing ingress.
+"${egress[@]}" wait --for=delete job/egress-check --timeout=12m
+policy_uid=$(jq -er '.[] | select(.kind=="NetworkPolicy" and .name=="egress-check-to-client") | .uid' "$checks")
+jq -n --arg uid "${policy_uid:?}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
+  "${egress[@]}" --request-timeout=15s delete --raw /apis/networking.k8s.io/v1/namespaces/kamiwaza-examples/networkpolicies/egress-check-to-client -f - >/dev/null
 kubectl delete -f extension.yaml
 kubectl -n kamiwaza-examples delete secret extension-egress
 ```

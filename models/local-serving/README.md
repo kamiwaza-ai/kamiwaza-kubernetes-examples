@@ -43,7 +43,7 @@ Served-model Pods in `kamiwaza-examples` have no direct external egress. Without
 ## Steps
 
 1. Use the [first chat policy procedure](../../operator/first-chat/#1-approve-model-artifact-access-cluster-administrator) in the selected environment. Preserve the installed issuer and lists. Record the previous revision and the deployed revision for this run. Return to `models/local-serving`.
-2. Select `cpu`, `nvidia` or `amd`. Use a fresh shell. All three lanes and First chat share the same name and deployment ID. If creation fails, stop. Never adopt, change or delete an existing model.
+2. Select `cpu`, `nvidia` or `amd`. Use a fresh shell. Set `EXPECTED_CONTEXT` and `INSTALLATION_RECORD` to the approved context and original quickstart `installation.json`. Stop on missing identities. All three lanes and First chat share the same name and deployment ID. If creation fails, stop. Never adopt, change or delete an existing model.
 
 ```bash
 lane=cpu
@@ -53,13 +53,23 @@ umask 077
 receipt=$(mktemp)
 printf 'Private creation receipt: %s\n' "$receipt"
 NS=kamiwaza-examples
-kubectl -n "$NS" create --field-manager=model-owner -k "$lane" -o json >"$receipt"
+client=(kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS")
+model_target() {
+  local ns_uid platform_uid
+  test "$(kubectl config current-context)" = "$EXPECTED_CONTEXT"
+  ns_uid=$("${client[@]}" --request-timeout=15s get namespace "$NS" -o jsonpath='{.metadata.uid}')
+  platform_uid=$("${client[@]}" --request-timeout=15s get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')
+  jq -e --arg c "$EXPECTED_CONTEXT" --arg n "$NS" --arg uid "${ns_uid:?}" --arg p "${platform_uid:?}" '
+    .context==$c and .namespace==$n and .namespaceUID==$uid and .platformUID==$p' "${INSTALLATION_RECORD:?}" >/dev/null
+}
+model_target
+"${client[@]}" --request-timeout=30s create --field-manager=model-owner -k "$lane" -o json >"$receipt"
 created=$(<"$receipt")
 MODEL_UID=$(jq -er '.metadata.uid | select(length > 0)' <<<"$created")
 MODEL_ID=$(jq -er '.spec.deploymentId' <<<"$created")
 printf 'Created UID %s, deployment ID %s\n' "$MODEL_UID" "$MODEL_ID"
 check_model() {
-  kubectl --request-timeout=10s -n "$NS" get modeldeployment smollm2 -o json |
+  "${client[@]}" --request-timeout=10s get modeldeployment smollm2 -o json |
     jq -e --argjson original "$created" --arg state "$1" --arg phase "$2" '
       def lane: [.metadata.uid, .spec.deploymentId, .spec.modelId, .spec.gpuCount, .spec.requiredVendor,
         [.spec.carriedPodTemplate.spec.containers[] | select(.name=="server").image]];
@@ -87,18 +97,32 @@ For `NoFit`, skip inference and proceed to Lifecycle. If a wait fails, inspect p
 ## Verification
 
 ```bash
-kubectl -n kamiwaza-examples get modeldeployment smollm2 \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get modeldeployment smollm2 \
   -o jsonpath='{.status.phase}{"\t"}{.status.conditions[?(@.type=="Ready")].reason}{"\t"}{.status.endpoint}{"\n"}'
-kubectl -n kamiwaza-examples get deploy,svc,networkpolicy smollm2
-kubectl -n kamiwaza-examples logs deploy/smollm2 -c pull-model
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get deploy,svc,networkpolicy smollm2
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples logs deploy/smollm2 -c pull-model
 ```
 
 Expected: `Ready`, reason `KubernetesWorkloadReady`, and an endpoint on the Service. The init log ends with `OK`.
 
-Open a dedicated terminal. Wait for `Forwarding from` and stop if the bind fails:
+Open a dedicated terminal. Set the same `EXPECTED_CONTEXT`, `INSTALLATION_RECORD` and `receipt` (the private model file) in that terminal. Wait for `Forwarding from` and stop if the bind fails:
 
 ```bash
-kubectl -n kamiwaza-examples port-forward svc/smollm2 18080:8080
+set -euo pipefail
+NS=kamiwaza-examples
+client=(kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS")
+model_target() {
+  local ns_uid platform_uid
+  test "$(kubectl config current-context)" = "$EXPECTED_CONTEXT"
+  ns_uid=$("${client[@]}" --request-timeout=15s get namespace "$NS" -o jsonpath='{.metadata.uid}')
+  platform_uid=$("${client[@]}" --request-timeout=15s get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')
+  jq -e --arg c "$EXPECTED_CONTEXT" --arg n "$NS" --arg uid "${ns_uid:?}" --arg p "${platform_uid:?}" '
+    .context==$c and .namespace==$n and .namespaceUID==$uid and .platformUID==$p' "${INSTALLATION_RECORD:?}" >/dev/null
+}
+model_target
+uid=$(jq -er .metadata.uid "${receipt:?}")
+test "$("${client[@]}" --request-timeout=15s get modeldeployment smollm2 -o jsonpath='{.metadata.uid}')" = "${uid:?}"
+"${client[@]}" port-forward svc/smollm2 18080:8080
 ```
 
 In the original shell, require a successful HTTP response, answer content from the selected model, a normal finish and the terminal stream marker. Stop the forward after the request.
@@ -118,7 +142,7 @@ curl --fail --silent --show-error --connect-timeout 5 --max-time 90 \
 For a GPU lane, check that the device request is on the Pod:
 
 ```bash
-kubectl -n kamiwaza-examples get deploy smollm2 -o jsonpath='{.spec.template.spec.containers[0].resources.limits}{"\n"}'
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get deploy smollm2 -o jsonpath='{.spec.template.spec.containers[0].resources.limits}{"\n"}'
 ```
 
 If no device is free, `status.phase` is `NoFit` and `status.noFit.reason` is `insufficient_capacity`. The operator does not fall back to CPU.
@@ -130,21 +154,22 @@ Change only the state of the model created above. Verify the lane and server ima
 ```bash
 transition() {
   local state=$1 generation current patch
+  model_target
   current=$(check_model "$2" "$3")
   patch=$(jq -cn --arg uid "${MODEL_UID:?}" --arg next "$state" \
     --arg rv "$(jq -er .metadata.resourceVersion <<<"$current")" '
       [{op:"test",path:"/metadata/uid",value:$uid},
        {op:"test",path:"/metadata/resourceVersion",value:$rv},
        {op:"replace",path:"/spec/state",value:$next}]')
-  generation=$(kubectl -n "$NS" patch modeldeployment smollm2 --type=json -p "$patch" -o jsonpath='{.metadata.generation}')
-  kubectl -n "$NS" wait modeldeployment/smollm2 --timeout=5m \
+  generation=$("${client[@]}" --request-timeout=15s patch modeldeployment smollm2 --type=json -p "$patch" -o jsonpath='{.metadata.generation}')
+  "${client[@]}" wait modeldeployment/smollm2 --timeout=5m \
     --for="jsonpath={.status.observedGeneration}=$generation"
   if [[ $state == running ]]; then
     wait_running
   else
     local deadline=$((SECONDS + 300)) child
     while :; do
-      child=$(kubectl -n "$NS" get deployment/smollm2 --request-timeout=10s -o json)
+      child=$("${client[@]}" get deployment/smollm2 --request-timeout=10s -o json)
       jq -e --arg uid "$MODEL_UID" 'any(.metadata.ownerReferences[]; .controller and .uid==$uid)' <<<"$child" >/dev/null
       if jq -e '.status.observedGeneration==.metadata.generation and .spec.replicas==0 and
         (.status.replicas // 0)==0 and (.status.readyReplicas // 0)==0' <<<"$child" >/dev/null; then
@@ -173,9 +198,10 @@ The Service remains while stopped. The `lifecycle/` overlays are CPU render exam
 Use the creation UID, never a UID read from a replacement. A conflict means stop.
 
 ```bash
+model_target
 jq -n --arg uid "${MODEL_UID:?Use only the recorded creation UID}" \
   '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
-  kubectl delete --raw '/apis/serving.kamiwaza.io/v1alpha1/namespaces/kamiwaza-examples/modeldeployments/smollm2' -f - >/dev/null
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s delete --raw '/apis/serving.kamiwaza.io/v1alpha1/namespaces/kamiwaza-examples/modeldeployments/smollm2' -f - >/dev/null
 ```
 
 Follow [first chat cleanup](../../operator/first-chat/#cleanup) for the operator policy only. If the run's revision is no longer current, have the administrator remove only unused example entries from the current values. Never roll back another change.

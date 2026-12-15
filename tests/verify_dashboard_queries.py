@@ -12,6 +12,7 @@ DASHBOARDS = Path(__file__).resolve().parents[1] / "monitoring/grafana-prometheu
 
 def check(dashboard, panel, series, expected):
     query = dashboard[panel]["spec"]["data"]["spec"]["queries"][0]["spec"]["query"]["spec"]["expr"]
+    query = query.replace("$extension_namespace", "work")
     query = query.replace("$namespace", "lab").replace("$extension", "sample")
     query = query.replace("$__range", "2m").replace("$__rate_interval", "2m")
     return {
@@ -27,6 +28,14 @@ def check(dashboard, panel, series, expected):
 def main():
     data = json.loads((DASHBOARDS / "kam-04-data-infrastructure.json").read_text())["spec"]["elements"]
     tomo = json.loads((DASHBOARDS / "kam-10-tomo-product.json").read_text())["spec"]["elements"]
+    extensions = json.loads((DASHBOARDS / "kam-05-extensions-kaizen.json").read_text())["spec"]
+    picker = next(v["spec"] for v in extensions["variables"] if v["spec"]["name"] == "extension")
+    inventory = 'label_values(kamiwaza_extension_info{namespace="work"}, name)'
+    for text in [picker["definition"], picker["query"]["spec"]["query"]]:
+        if text.replace("$extension_namespace", "work").replace("$namespace", "lab") != inventory:
+            raise ValueError("Named Extension picker does not use the workload namespace")
+    events = json.loads((DASHBOARDS / "kam-07-kubernetes-events.json").read_text())["spec"]["elements"]
+    readiness = json.loads((DASHBOARDS / "kam-09-tomo.json").read_text())["spec"]["elements"]
     pg = {}
     for ns, instance, size, connections, capacity, commits in [
         ("lab", "a", 10, 9, 10, 60), ("lab", "b", 20, 20, 100, 120), ("other", "c", 50, 50, 50, 600),
@@ -50,7 +59,14 @@ def main():
         heap["jvm_memory_max_bytes" + labels] = f"{capacity}+0x2"
     requests = 'kaizen_member_request_total{namespace="lab",extension="sample",outcome="success"}'
     errors = requests.replace("success", "server_error")
+    ready = 'kamiwaza_extension_condition{namespace="work",name="sample",type="Ready"}'
+    healthy = 'up{namespace="lab",instance="a"}'
+    failed = 'up{namespace="lab",instance="b"}'
     tests = [
+        check(extensions["elements"], "ext-ready", {ready: "1+0x2", ready.replace("work", "lab"): "1+0x2"}, 1),
+        check(readiness, "ready", {}, None), check(readiness, "ready", {ready.replace("work", "lab"): "1+0x2"}, 1),
+        check(events, "targets-down", {}, None), check(events, "targets-down", {healthy: "1+0x2"}, 0),
+        check(events, "targets-down", {healthy: "1+0x2", failed: "0+0x2"}, 1),
         check(data, "pg-size", pg, 20), check(data, "pg-tx", pg, 3), check(data, "pg-connections", pg, 90),
         check(data, "etcd-quota", store, 90), check(data, "catalog-heap", heap, 60),
         check(tomo, "server-errors", {errors.replace("lab", "other"): "0 1 3"}, None),

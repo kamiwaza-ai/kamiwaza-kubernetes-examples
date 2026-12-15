@@ -45,10 +45,10 @@ The platform reports this work as component `modelServing` with reason `ModelSer
 ## Observe what is requested and what is serving
 
 ```bash
-kubectl -n kamiwaza-examples get modeldeployments.serving.kamiwaza.io \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get modeldeployments.serving.kamiwaza.io \
   -o custom-columns=NAME:.metadata.name,UID:.metadata.uid,DEPLOYMENT_ID:.spec.deploymentId,MODEL:.spec.modelId,ENGINE:.spec.engineName,STATE:.spec.state,PHASE:.status.phase,READY:.status.readyReplicas
 
-kubectl -n kamiwaza-examples get kamiwazaplatform kamiwaza \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatform kamiwaza \
   -o jsonpath='{range .status.components[?(@.name=="modelServing")]}{.name}{"\t"}{.state}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
 ```
 
@@ -58,7 +58,7 @@ Wait for a running deployment you own to report Ready. Do not wait for a
 stopped or paused deployment:
 
 ```bash
-kubectl -n kamiwaza-examples wait --for=condition=Ready \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples wait --for=condition=Ready \
   "modeldeployment/${MODEL_DEPLOYMENT:?Set the lab model name}" --timeout=30m
 ```
 
@@ -70,48 +70,78 @@ The platform applies hardening to the request itself, not to a copy:
 MODEL_DEPLOYMENT=<name-from-the-previous-command>
 
 # Hardened Pod security context on the engine-authored template.
-kubectl -n kamiwaza-examples get modeldeployments.serving.kamiwaza.io "${MODEL_DEPLOYMENT}" \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get modeldeployments.serving.kamiwaza.io "${MODEL_DEPLOYMENT}" \
   -o jsonpath='{.spec.carriedPodTemplate.spec.securityContext}{"\n"}'
 
 # Pull Secrets on the controller-owned ServiceAccount. Only names appear.
-kubectl -n kamiwaza-examples get serviceaccount "${MODEL_DEPLOYMENT}" \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get serviceaccount "${MODEL_DEPLOYMENT}" \
   -o jsonpath='{.imagePullSecrets}{"\n"}'
 ```
 
 ## Verify desired-state recovery
 
-Use only the disposable [first chat fixture](../first-chat/) that you created. Keep its recorded `MODEL_UID` and `MODEL_ID`. Stop any earlier forward. Verify the parent and the controlling owner of the exact child before deletion:
+Use only the disposable [first chat fixture](../first-chat/) that you created. In a new shell set `receipt` to the saved First chat file, `EXPECTED_CONTEXT` to the approved context and `INSTALLATION_RECORD` to the original quickstart `installation.json`. Run the first block for any lifecycle action. Skip the deletion block unless deliberately testing recovery. Stop any earlier forward. Verify the parent and the controlling owner of the exact child before deletion:
 
 ```bash
 set -euo pipefail
 NS=kamiwaza-examples
 MODEL_DEPLOYMENT=smollm2
+client=(kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS")
+model_target() {
+  local ns_uid platform_uid
+  test "$(kubectl config current-context)" = "$EXPECTED_CONTEXT"
+  ns_uid=$("${client[@]}" --request-timeout=15s get namespace "$NS" -o jsonpath='{.metadata.uid}')
+  platform_uid=$("${client[@]}" --request-timeout=15s get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')
+  jq -e --arg c "$EXPECTED_CONTEXT" --arg n "$NS" --arg uid "${ns_uid:?}" --arg p "${platform_uid:?}" '
+    .context==$c and .namespace==$n and .namespaceUID==$uid and .platformUID==$p' "${INSTALLATION_RECORD:?}" >/dev/null
+}
+model_target
+created=$(<"${receipt:?}")
+MODEL_UID=$(jq -er --arg ns "$NS" 'select(.metadata.namespace==$ns and .metadata.name=="smollm2") | .metadata.uid' <<<"$created")
+MODEL_ID=$(jq -er .spec.deploymentId <<<"$created")
 check_model() {
-  kubectl -n "$NS" get modeldeployment "$MODEL_DEPLOYMENT" -o json |
+  "${client[@]}" --request-timeout=15s get modeldeployment "$MODEL_DEPLOYMENT" -o json |
     jq -e --arg uid "${MODEL_UID:?}" --arg id "${MODEL_ID:?}" '
       .metadata.uid == $uid and .spec.deploymentId == $id and
       .spec.modelId == "smollm2-135m-instruct" and (.spec.servicePort // 8080) == 8080'
 }
 child_uid() {
-  kubectl -n "$NS" get deployment "$MODEL_DEPLOYMENT" -o json |
+  "${client[@]}" --request-timeout=15s get deployment "$MODEL_DEPLOYMENT" -o json |
     jq -er --arg uid "$MODEL_UID" 'select(any(.metadata.ownerReferences[]; .controller and .uid == $uid)) | .metadata.uid'
 }
 check_model
+```
+
+For the disruption exercise only, remove the recorded model's child and verify replacement:
+
+```bash
+model_target
+check_model
 OLD_UID=$(child_uid)
 jq -n --arg uid "${OLD_UID:?}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
-  kubectl delete --raw "/apis/apps/v1/namespaces/$NS/deployments/$MODEL_DEPLOYMENT" -f - >/dev/null
+  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s delete --raw "/apis/apps/v1/namespaces/$NS/deployments/$MODEL_DEPLOYMENT" -f - >/dev/null
 # Wait for the old UID to disappear, not for a gap before recreation.
-for attempt in {1..60}; do
-  live=$(kubectl -n "$NS" get deployment "$MODEL_DEPLOYMENT" --ignore-not-found -o jsonpath='{.metadata.uid}')
+deadline=$((SECONDS + 120))
+live=$OLD_UID
+while ((SECONDS < deadline)); do
+  remaining=$((deadline - SECONDS))
+  ((remaining > 0)) || break
+  if ! observed=$(timeout "${remaining}s" "${client[@]}" --request-timeout=10s get deployment "$MODEL_DEPLOYMENT" \
+    --ignore-not-found -o jsonpath='{.metadata.uid}'); then break; fi
+  live=$observed
   if [[ -n $live && $live != "$OLD_UID" ]]; then break; fi
+  ((SECONDS + 2 < deadline)) || break
   sleep 2
 done
-test -n "$live" && test "$live" != "$OLD_UID" || exit 1
-kubectl -n "$NS" rollout status "deployment/$MODEL_DEPLOYMENT" --timeout=10m
+if [[ -z $live || $live == "$OLD_UID" ]]; then
+  printf 'Replacement not confirmed: model=%s id=%s original=%s last=%s\n' "$MODEL_UID" "$MODEL_ID" "$OLD_UID" "${live:-absent}" >&2
+  exit 1
+fi
+"${client[@]}" rollout status "deployment/$MODEL_DEPLOYMENT" --timeout=10m
 NEW_UID=$(child_uid)
 test "$NEW_UID" != "$OLD_UID"
 check_model
-kubectl -n "$NS" wait --for=condition=Ready "modeldeployment/$MODEL_DEPLOYMENT" --timeout=10m
+"${client[@]}" wait --for=condition=Ready "modeldeployment/$MODEL_DEPLOYMENT" --timeout=10m
 ```
 
 Require the original `ModelDeployment` UID and deployment ID. Repeat the
@@ -122,7 +152,7 @@ itself can predate the deletion.
 
 `spec.state` is what the owner wants the deployment to do. `stopped` is not deletion. The Service and the identity stay.
 
-Use the original First chat shell with its `created` JSON, `MODEL_UID` and `MODEL_ID`. Never reconstruct these from a live name. Stop if the receipt is missing. Set `EXPECTED_PHASE=Ready`. Use the `check_model` and `wait_running` functions from [local serving setup](../../models/local-serving/#steps) and the `transition` function from [Lifecycle](../../models/local-serving/#lifecycle). Do not repeat creation or run the pause example. The lifecycle `check_model` replaces the simpler recovery check above.
+Use the [receipt check](#verify-desired-state-recovery) above to load `created`, `MODEL_UID` and `MODEL_ID`. Never reconstruct these from a live name. Stop if the receipt is missing. Set `EXPECTED_PHASE=Ready`. Use the `check_model` and `wait_running` functions from [local serving setup](../../models/local-serving/#steps) and the `transition` function from [Lifecycle](../../models/local-serving/#lifecycle). Do not repeat creation or run the pause example. The lifecycle `check_model` replaces the simpler recovery check above.
 
 ```bash
 set -euo pipefail

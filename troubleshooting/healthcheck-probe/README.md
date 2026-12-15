@@ -102,15 +102,29 @@ done
 A probe is rendered from somewhere. Patch the **owner**, not the live Deployment, or
 your change is reverted on the next reconcile.
 
-Before a rollout, set `WORKLOAD_NS`, `DEPLOYMENT`, `SELECTOR` and `EXPECTED_CONTEXT` from the approved workload. For an extension also set `EXT_KIND` (`extension` or `kamiwazaextension`), `EXT_NS`, `EXT_NAME` and the recorded `EXT_UID`. Use one shell in an exclusive change window. Capture the original Deployment and Pods before changing the owner:
+Before a rollout, set `WORKLOAD_NS`, `DEPLOYMENT`, `SELECTOR` and `EXPECTED_CONTEXT` from the approved workload. For an extension also set `EXT_KIND` (`extension` or `kamiwazaextension`), `EXT_NS`, `EXT_NAME` and the recorded `EXT_UID`. For native same-namespace workloads require an `Extension` controller reference. For a legacy or cross-namespace workload set `WORKLOAD_RECORD` to the operator administrator's original installation inventory in JSON with `context`, `extensionNamespace`, `extensionUID`, `workloadNamespace`, `deployment` and `deploymentUID`. Stop if that mapping is unavailable. Never generate it from the Deployment under test. Use one shell in an exclusive change window. Capture the original Deployment and Pods before changing the owner:
 
 ```bash
 set -euo pipefail
 umask 077
 client=(kubectl --context "${EXPECTED_CONTEXT:?}" -n "${WORKLOAD_NS:?}")
 probe_record=$(mktemp -d)
-"${client[@]}" --request-timeout=15s get deployment "${DEPLOYMENT:?}" -o json |
-  jq -e '.metadata | {uid,generation}' >"$probe_record/deployment"
+check_controller() {
+  if [[ -z ${EXT_KIND:-} ]]; then return; fi
+  if [[ $EXT_KIND == extension && $WORKLOAD_NS == "${EXT_NS:?}" ]]; then
+    jq -e --arg uid "${EXT_UID:?}" --arg name "${EXT_NAME:?}" '
+      any(.metadata.ownerReferences[]?; .controller and .kind=="Extension" and .uid==$uid and .name==$name)' "$1" >/dev/null
+  else
+    jq -e --arg c "$EXPECTED_CONTEXT" --arg ns "$WORKLOAD_NS" --arg deployment "$DEPLOYMENT" \
+      --arg ext "${EXT_NS:?}" --arg uid "${EXT_UID:?}" --slurpfile live "$1" '
+      .context==$c and .extensionNamespace==$ext and .extensionUID==$uid and .workloadNamespace==$ns and
+      .deployment==$deployment and (.deploymentUID|length)>0 and .deploymentUID==$live[0].metadata.uid' \
+      "${WORKLOAD_RECORD:?Original workload inventory required}" >/dev/null
+  fi
+}
+"${client[@]}" --request-timeout=15s get deployment "${DEPLOYMENT:?}" -o json >"$probe_record/before"
+check_controller "$probe_record/before"
+jq -e '.metadata | {uid,generation,ownerReferences}' "$probe_record/before" >"$probe_record/deployment"
 "${client[@]}" --request-timeout=15s get pods -l "${SELECTOR:?}" -o json |
   jq -e '[.items[].metadata.uid] | select(length>0)' >"$probe_record/pods"
 ```
@@ -257,6 +271,7 @@ if [[ -n ${EXT_KIND:-} ]]; then
         all(.status.services[]; .ready==true) end))' || rc=1
 fi
 test "$rc" = 0
+check_controller "$probe_record/deployment.json"
 jq -e --argjson generation "${ROLLOUT_GENERATION:?}" --slurpfile old "$probe_record/deployment" \
   --slurpfile original "$probe_record/pods" --slurpfile sets "$probe_record/replicasets.json" \
   --slurpfile pods "$probe_record/pods.json" '

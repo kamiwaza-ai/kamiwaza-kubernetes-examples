@@ -204,7 +204,7 @@
           "allowCustomValue": false,
           "regex": "",
           "sort": "alphabeticalAsc",
-          "definition": "label_values(kamiwaza_extension_info{namespace=\"$namespace\"}, name)",
+          "definition": "label_values(kamiwaza_extension_info{namespace=\"$extension_namespace\"}, name)",
           "query": {
             "kind": "DataQuery",
             "group": "prometheus",
@@ -213,7 +213,7 @@
               "name": "${datasource}"
             },
             "spec": {
-              "query": "label_values(kamiwaza_extension_info{namespace=\"$namespace\"}, name)",
+              "query": "label_values(kamiwaza_extension_info{namespace=\"$extension_namespace\"}, name)",
               "refId": "PrometheusVariableQueryEditor-VariableQuery"
             }
           },

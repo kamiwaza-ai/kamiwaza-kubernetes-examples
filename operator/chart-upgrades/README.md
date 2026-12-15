@@ -40,9 +40,24 @@ Use a private directory outside the checkout. Match both release identities and 
 set -euo pipefail
 umask 077
 : "${COMPARE:?Absolute path of operations/apply-overrides-reinstall/compare-release.py (standard-library Python 3)}"
-# Set these values from the approved pre-upgrade installation record.
+# Set MANAGER_RECORD to the original manager.json, and OP_REV to the approved pre-upgrade revision.
+set -euo pipefail
+manager_record=${MANAGER_RECORD:?Select manager.json from the original quickstart receipt directory}
+jq -e --arg context "${EXPECTED_CONTEXT:?}" 'select(.context==$context and .namespace=="kamiwaza-examples-system" and .release=="kamiwaza-platform-operator")' "$manager_record" >/dev/null
+MANAGER_NS_UID=$(jq -er .namespaceUID "$manager_record")
+MANAGER_UID=$(jq -er '.deploymentUID | strings | select(length>0)' "$manager_record")
+MANAGER_REVISION=$(jq -er .revision "$manager_record")
+manager=(helm --kube-context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system)
+manager_check() {
+  test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace kamiwaza-examples-system -o jsonpath='{.metadata.uid}')" = "${MANAGER_NS_UID:?}"
+  test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kamiwaza-examples-system get deployment kamiwaza-platform-operator -o jsonpath='{.metadata.uid}')" = "${MANAGER_UID:?}"
+  "${manager[@]}" history kamiwaza-platform-operator --max 1 -o json |
+    jq -e --arg rev "${1:?}" 'length==1 and (.[0].revision|tostring)==$rev and .[0].status=="deployed"' >/dev/null
+}
+
 check_release() {
   test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
+  if [[ $1 == kamiwaza-platform-operator ]]; then manager_check "$3"; fi
   test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace kamiwaza-examples-system -o jsonpath='{.metadata.uid}')" = "${MANAGER_NS_UID:?}"
   test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kamiwaza-examples get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')" = "${OLD_UID:?}"
   helm --kube-context "$EXPECTED_CONTEXT" status "$1" -n "$2" -o json |

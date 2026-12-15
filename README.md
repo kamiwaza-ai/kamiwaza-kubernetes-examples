@@ -139,7 +139,7 @@ Check the scenario index and verification entries from the repository root. CI r
 python3 -m unittest discover -s tests -p 'test_scenario_inventory.py'
 ```
 
-Run the offline catalog HTTP and worker identity fixtures with Python and PyYAML. To evaluate the shipped dashboard queries against synthetic series, put Prometheus `promtool` (tested with 2.53.3) on `PATH`. Neither check contacts a live service. They do not qualify the installed dashboards or the catalog API.
+Run the offline catalog HTTP, manager receipt and worker identity fixtures with Python, PyYAML, Bash and jq. The inventory check covers navigation and evidence text only. The Job suite checks the quickstart receipt handoff. To evaluate the shipped dashboard queries against synthetic series, put Prometheus `promtool` (tested with 2.53.3) on `PATH`. Neither check contacts a live service. They do not qualify the installed dashboards or the catalog API.
 
 ```bash
 python3 -m unittest discover -s tests -p test_example_jobs.py

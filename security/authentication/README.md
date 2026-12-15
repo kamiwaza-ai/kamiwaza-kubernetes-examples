@@ -94,6 +94,8 @@ The policy also requires `kamiwaza-registry-credentials` (keys `username` and `p
    printf '%s\n' "$result"
    ```
 
+   All four check manifests expire after 240 seconds of active time. If the built-in wait fails, inspect the recorded Job and its events in `kw-auth-built-in` before the 600-second cleanup TTL. Verify `name` and `uid` against the creation receipt. Let the TTL remove the finished Job or delete only with the original UID precondition. Do not retry against a same-name replacement.
+
    For **OIDC, SAML or LDAP only**, do not create a check Job. Wait for the current refusal instead:
 
    ```bash

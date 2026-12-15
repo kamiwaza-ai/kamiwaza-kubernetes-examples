@@ -242,7 +242,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "max by (reason) (kamiwaza_extension_condition{namespace=\"$namespace\", name=\"$extension\", type=\"Ready\"}) or on () label_replace(vector(0), \"reason\", \"NotInstalled\", \"\", \"\")",
+                        "expr": "max by (reason) (kamiwaza_extension_condition{namespace=\"$namespace\", name=\"$extension\", type=\"Ready\"})",
                         "legendFormat": "{{reason}}",
                         "instant": true,
                         "range": false
@@ -278,6 +278,7 @@
               },
               "fieldConfig": {
                 "defaults": {
+                  "noValue": "Unavailable",
                   "color": {
                     "mode": "thresholds"
                   },

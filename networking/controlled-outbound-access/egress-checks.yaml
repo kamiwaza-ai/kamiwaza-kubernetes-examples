@@ -26,6 +26,7 @@ metadata:
   namespace: kamiwaza-examples
 spec:
   backoffLimit: 0
+  activeDeadlineSeconds: 240
   ttlSecondsAfterFinished: 600
   template:
     metadata:

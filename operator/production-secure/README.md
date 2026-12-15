@@ -73,6 +73,8 @@ The values set `rbac.transportManager.enabled: true`. The chart refuses `adminPo
 
 ## Apply and observe
 
+The policy Job has a 25-minute deadline. If the wait fails, inspect `job/$name`, its Pods and events against the saved Job UID `uid`. Let the 600-second TTL remove the finished Job, or delete it with the original UID precondition. Never remove another attempt by name.
+
 ```bash
 secure_target() {
   test "$(<"${secure_record:?}/context")" = "${EXPECTED_CONTEXT:?}"

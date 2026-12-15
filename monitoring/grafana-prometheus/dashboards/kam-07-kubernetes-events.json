@@ -663,7 +663,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "count(up{namespace=\"$namespace\"} == 0) or vector(0)",
+                        "expr": "count(up{namespace=\"$namespace\"} == 0) or (0 * count(up{namespace=\"$namespace\"}))",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -699,6 +699,7 @@
               },
               "fieldConfig": {
                 "defaults": {
+                  "noValue": "Unavailable",
                   "color": {
                     "mode": "thresholds"
                   },

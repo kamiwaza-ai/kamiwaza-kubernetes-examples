@@ -40,7 +40,7 @@ These rules follow Grafana's [dashboard best practices](https://grafana.com/docs
 6. **Show what is in trouble, and only while it is.** kam-01 opens with warning and critical Prometheus alerts, and its **Needs attention** table lists only capabilities that are Progressing or Blocked, saying so when there are none. Error tiles count events inside a window (restarts and out-of-memory kills in the last hour) or states that hold now (crash loops, pending pods), so a problem that has passed does not keep a tile red. Failed Job pods are reported on kam-07, not in kam-01's health.
 7. **Hide panels whose data cannot exist, never panels that are merely quiet.**
    - Hidden when their data cannot exist on this installation: GPU charts without the DCGM exporter, volume usage without kubelet volume statistics, and operator reconcile charts before operator metrics are on.
-   - Always shown: error, restart, and diagnostic panels. An empty one means nothing went wrong, and that is information.
+   - Always shown: error, restart, and diagnostic panels. An empty panel is inconclusive. Check discovery and scrape coverage first. Missing Tomo readiness does not prove absence, and missing targets do not prove health.
 8. **Name series by workload, not by pod.** Legends read `workload · container`, from `app.kubernetes.io/name`, so a rollout does not rename a series and replicas of one workload share a line. Saturation rankings leave out one-shot Job pods, whose saturation is not actionable. Log panels drop Alloy's `service_name` and `stream` labels, which repeat the workload and level.
 9. **No stacking, except for log-volume charts.** Stacked series hide individual values. Log volume is a total by design.
 10. **One place per fact.** kam-01 holds every capability's state and history, and marks the operator's warning events on its time axis. A detail dashboard shows at most the one capability it is about, then the signals behind it. Each component has one name on every dashboard.
@@ -60,10 +60,12 @@ These rules follow Grafana's [dashboard best practices](https://grafana.com/docs
 
 ## Install through the kube-prometheus-stack sidecar
 
-If Grafana was installed with the dashboard sidecar enabled (see `../kube-prometheus-stack-values.yaml`), apply the ConfigMaps:
+For an existing stack, use [individual selection and collision review](../#already-have-prometheus--grafana). Never bulk-apply the dashboard directory. Update an existing dashboard only after reviewing its specific ConfigMap, Grafana identity and diff with its owner.
+
+Only on a fresh stack with the sidecar enabled, confirm all ten ConfigMap names and Grafana dashboard identities are unused. From the repository root, create rather than overwrite:
 
 ```bash
-kubectl apply -k monitoring/grafana-prometheus/dashboards/
+kubectl --context "${EXPECTED_CONTEXT:?}" create -k monitoring/grafana-prometheus/dashboards/
 ```
 
 The sidecar loads ConfigMaps labelled `grafana_dashboard=1` into the **Kamiwaza** folder. Grafana provisions v2 resources from files unchanged.

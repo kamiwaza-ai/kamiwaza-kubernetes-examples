@@ -123,10 +123,33 @@ Pass criteria:
 
 ## Optional: manager restart
 
-Restart the manager. Reconciliation must derive the next action from Kubernetes state, not from memory in the process.
+Use `MANAGER_RECORD` from quickstart and the approved current `RESTART_REVISION`. Restart the manager. Reconciliation must derive the next action from Kubernetes state, not from memory in the process.
 
 ```bash
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system rollout restart deployment/kamiwaza-platform-operator
+set -euo pipefail
+manager_record=${MANAGER_RECORD:?Select manager.json from the original quickstart receipt directory}
+jq -e --arg context "${EXPECTED_CONTEXT:?}" 'select(.context==$context and .namespace=="kamiwaza-examples-system" and .release=="kamiwaza-platform-operator")' "$manager_record" >/dev/null
+MANAGER_NS_UID=$(jq -er .namespaceUID "$manager_record")
+MANAGER_UID=$(jq -er '.deploymentUID | strings | select(length>0)' "$manager_record")
+MANAGER_REVISION=$(jq -er .revision "$manager_record")
+manager=(helm --kube-context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system)
+manager_check() {
+  test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace kamiwaza-examples-system -o jsonpath='{.metadata.uid}')" = "${MANAGER_NS_UID:?}"
+  test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kamiwaza-examples-system get deployment kamiwaza-platform-operator -o jsonpath='{.metadata.uid}')" = "${MANAGER_UID:?}"
+  "${manager[@]}" history kamiwaza-platform-operator --max 1 -o json |
+    jq -e --arg rev "${1:?}" 'length==1 and (.[0].revision|tostring)==$rev and .[0].status=="deployed"' >/dev/null
+}
+manager_check "${RESTART_REVISION:?}"
+k=(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kamiwaza-examples-system)
+restart=$("${k[@]}" get deployment kamiwaza-platform-operator -o json |
+  jq -ec --arg uid "$MANAGER_UID" --arg now "$(date -u +%FT%TZ)" '
+    select(.metadata.uid==$uid and .metadata.deletionTimestamp==null) |
+    [{op:"test",path:"/metadata/uid",value:$uid},
+     {op:"test",path:"/metadata/resourceVersion",value:.metadata.resourceVersion},
+     {op:"add",path:"/spec/template/metadata/annotations",
+      value:((.spec.template.metadata.annotations // {}) + {"kubectl.kubernetes.io/restartedAt":$now})}]')
+manager_check "$RESTART_REVISION"
+"${k[@]}" patch deployment kamiwaza-platform-operator --type=json -p "$restart"
 kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system rollout status deployment/kamiwaza-platform-operator --timeout=5m
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=10m
 ```

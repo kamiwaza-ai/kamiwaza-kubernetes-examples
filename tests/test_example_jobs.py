@@ -3,6 +3,9 @@ import io
 import json
 import os
 import re
+import subprocess
+import tempfile
+import textwrap
 import unittest
 import urllib.error
 import urllib.request
@@ -122,6 +125,50 @@ class JobTest(unittest.TestCase):
                                             (discovery, [], 401), (discovery, keys, 400)]:
             with self.assertRaises(AssertionError):
                 check(document, provided, status)
+
+    def test_check_jobs_finish_before_client_wait(self):
+        files = [SECURE / "policy-check.yaml", ROOT / "networking/controlled-outbound-access/egress-checks.yaml"]
+        files.extend((ROOT / "security/authentication/variants").glob("*/auth-checks.yaml"))
+        self.assertEqual(len(files), 6)
+        for path in files:
+            with self.subTest(path=path):
+                job = next(item for item in yaml.safe_load_all(path.read_text()) if item["kind"] == "Job")
+                self.assertTrue(0 < job["spec"]["activeDeadlineSeconds"] < (1800 if path.parent == SECURE else 300))
+
+    def test_quickstart_manager_handoff_rejects_same_revision_reinstall(self):
+        quickstart = (ROOT / "operator/quickstart/README.md").read_text()
+        start = quickstart.index('test "$(kubectl --request-timeout=15s get namespace kamiwaza-examples-system')
+        producer = quickstart[start:quickstart.index('revision=$(helm -n kamiwaza-examples status', start)]
+        clients = r"""
+set -euo pipefail
+context=approved; EXPECTED_CONTEXT=approved; record=.; MANAGER_RECORD=manager.json
+manager_ns_uid=ns; manager_uid=first; manager_revision=1; platform_ns_uid=tenant
+kubectl() {
+  case "$*" in
+    *'get namespace kamiwaza-examples-system'*) echo ns ;;
+    *'get namespace kamiwaza-examples '*) echo tenant ;;
+    *'get deployment kamiwaza-platform-operator'*) echo "${current:-first}" ;;
+    *) return 1 ;;
+  esac
+}
+helm() {
+  case "$*" in
+    *' status '*) echo '{"name":"kamiwaza-platform-operator","namespace":"kamiwaza-examples-system","version":1,"info":{"status":"deployed"}}' ;;
+    *' history '*) echo '[{"revision":1,"status":"deployed"}]' ;;
+    *) return 1 ;;
+  esac
+}
+"""
+        for guide in ["persistent-multiservice", "isolated-tool-sandbox"]:
+            text = (ROOT / "extensions" / guide / "README.md").read_text()
+            block = text.split('manager_record=${MANAGER_RECORD', 1)[1].split('check_package()', 1)[0]
+            guard = textwrap.dedent('   manager_record=${MANAGER_RECORD' + block)
+            for current in ["first", "replacement"]:
+                with self.subTest(guide=guide, current=current), tempfile.TemporaryDirectory() as work:
+                    script = clients + producer + '\ncurrent=' + current + '\n' + guard
+                    result = subprocess.run(["bash", "-c", script], cwd=work, timeout=8, capture_output=True,
+                                            env={"PATH": "/usr/bin:/bin", "KUBECONFIG": "/dev/null"})
+                    self.assertEqual(result.returncode == 0, current == "first", result.stderr)
 
     def test_secure_platform_and_unpinned_image(self):
         platform = yaml.safe_load((SECURE / "platform.yaml").read_text())
