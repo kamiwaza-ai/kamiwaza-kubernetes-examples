@@ -47,21 +47,25 @@ kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s create namespace kam
   -o jsonpath='{.metadata.uid}' >"$secure_record/manager-namespace"
 ```
 
-Pause here. Provision the tenant Secrets listed above in `kw-production-secure` and the manager's image pull Secret in `kamiwaza-examples-system`. Confirm their names and access with the secret administrator before proceeding. Supply the quickstart chart inputs and verify the original namespace UIDs:
+Pause here. Provision the tenant Secrets listed above in `kw-production-secure` and the manager's `kamiwaza-image-pull` Secret in `kamiwaza-examples-system`. Confirm their names and access with the secret administrator before proceeding. Supply the quickstart chart inputs and verify the original namespace UIDs:
 
 ```bash
 for pair in kw-production-secure:namespace kamiwaza-examples-system:manager-namespace; do
   uid=$(<"$secure_record/${pair#*:}")
   test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace "${pair%:*}" -o jsonpath='{.metadata.uid}')" = "${uid:?}"
 done
-helm --kube-context "$EXPECTED_CONTEXT" install kamiwaza-platform-operator \
-  "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  "${chart_version_args[@]}" \
-  --namespace kamiwaza-examples-system \
-  --values operator-values.yaml \
-  --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
-  --wait \
-  --timeout=10m
+manager_args=(kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator"
+  "${chart_version_args[@]}" --namespace kamiwaza-examples-system --values operator-values.yaml
+  --set-string image.digest="${OPERATOR_IMAGE_DIGEST:?}" --set-json 'image.pullSecrets=["kamiwaza-image-pull"]')
+helm --kube-context "$EXPECTED_CONTEXT" template "${manager_args[@]}" >"$secure_record/manager.yaml"
+yq -o=json 'select(.kind=="Deployment" and .metadata.name=="kamiwaza-platform-operator")' "$secure_record/manager.yaml" |
+  jq -se 'select(length==1) | .[0].spec.template.spec | select(any(.imagePullSecrets[]; .name=="kamiwaza-image-pull")) | {imagePullSecrets,images:[.containers[].image]}'
+```
+
+Inspect the rendered Pod spec against the approved manager digest and pull Secret. With the same immutable chart and values, install after approval:
+
+```bash
+helm --kube-context "$EXPECTED_CONTEXT" install "${manager_args[@]}" --wait --timeout=10m
 kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system rollout status deployment/kamiwaza-platform-operator --timeout=5m
 ```
 
@@ -91,14 +95,18 @@ checks=$(kubectl --context "${EXPECTED_CONTEXT:?}" create --dry-run=client -f po
   jq -s '[.[] | if .kind == "List" then .items[] else . end]')
 jq '{apiVersion:"v1",kind:"List",items:map(select(.kind != "Job"))}' <<<"$checks" |
   kubectl --context "${EXPECTED_CONTEXT:?}" create --field-manager=policy-check-admin -f -
-job=$(jq '.[] | select(.kind == "Job")' <<<"$checks" | kubectl --context "${EXPECTED_CONTEXT:?}" create -f - -o json)
+platform_uid=$(<"$secure_record/platform")
+job=$(jq --arg uid "${platform_uid:?}" '.[] | select(.kind == "Job") |
+  .spec.template.spec.containers[0].env=[{name:"PLATFORM_UID",value:$uid}]' <<<"$checks" | kubectl --context "${EXPECTED_CONTEXT:?}" create -f - -o json)
 name=$(jq -er .metadata.name <<<"$job")
 uid=$(jq -er .metadata.uid <<<"$job")
 kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-production-secure wait --for=condition=complete "job/$name" --timeout=30m
 result=$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-production-secure logs "job/$name")
 test "$uid" = "$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-production-secure get job "$name" -o jsonpath='{.metadata.uid}')"
 kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-production-secure get kamiwazaplatform kamiwaza -o json |
-  jq -e --argjson checked "$result" '.metadata.uid == $checked.platformUID and .metadata.generation == $checked.observedGeneration'
+  jq -e --argjson checked "$result" --arg uid "$platform_uid" '
+    .metadata.uid==$uid and $checked.platformUID==$uid and .metadata.generation==$checked.observedGeneration and
+    .spec.deletionPolicy=="RetainData"'
 kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-production-secure get kamiwazaplatform kamiwaza \
   -o jsonpath='{range .status.components[*]}{.name}{"\t"}{.state}{"\t"}{.reason}{"\n"}{end}'
 ```

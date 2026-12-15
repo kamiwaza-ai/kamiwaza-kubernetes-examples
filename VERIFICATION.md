@@ -107,7 +107,7 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 
 ### [Production secure](operator/production-secure/)
 
-**Dry run (native):** Secure profile inputs passed dry-run.
+**Dry run (native):** Secure profile inputs passed dry-run. **Offline:** The revised policy Job refuses a replacement platform UID. The updated installation and pull Secret wiring have not been tested live.
 
 **Still requires:** Isolated strict installation, protected traffic and fail-closed identity.
 
@@ -161,7 +161,6 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 ### [Webhook connector](extensions/http-webhook-connector/)
 
 **Runtime (native):** Missing platform authorization and invalid signature each returned 401. Two valid requests returned 202 and left one record. A second key survived receiver downtime and connector replacement, then drained once. **Offline:** After the staging fix, a local process replacement test recovered both keys, stored no extra key and drained the queue.
-
 **Dry run (native):** The API accepted the revised bundle reference, the earlier text-log receiver Deployment (before the SQLite change) and four check phases. **Offline:** Concurrent submissions to the SQLite receiver stored one record.
 
 **Still requires:** Admit the SQLite receiver and run it with the revised bundle and credential Job on a cluster. The native result used a separate client before the staging fix.

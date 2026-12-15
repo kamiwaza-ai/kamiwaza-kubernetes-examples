@@ -186,7 +186,7 @@ to their namespaces.
 
 ```bash
 manager_ns_uid=$(kubectl create namespace kamiwaza-examples-system -o jsonpath='{.metadata.uid}')
-kubectl create namespace kamiwaza-examples
+platform_ns_uid=$(kubectl create namespace kamiwaza-examples -o jsonpath='{.metadata.uid}')
 
 ```
 
@@ -255,6 +255,7 @@ manager_revision=$(helm install kamiwaza-platform-operator \
 kubectl -n kamiwaza-examples-system rollout status \
   deployment/kamiwaza-platform-operator \
   --timeout=5m
+manager_uid=$(kubectl --request-timeout=15s -n kamiwaza-examples-system get deployment kamiwaza-platform-operator -o jsonpath='{.metadata.uid}')
 ```
 
 Release 1 ships its CRDs as kept release templates. `helm upgrade` applies a
@@ -334,17 +335,19 @@ helm test kamiwaza --namespace kamiwaza-examples --timeout 35m
 KAMIWAZA_NAMESPACE=kamiwaza-examples KAMIWAZA_MANAGER_NAMESPACE=kamiwaza-examples-system KAMIWAZA_PLATFORM_NAME=kamiwaza ./verify.sh
 record=$(mktemp -d /tmp/kamiwaza-install.XXXXXXXX)
 test "$(kubectl --request-timeout=15s get namespace kamiwaza-examples-system -o jsonpath='{.metadata.uid}')" = "${manager_ns_uid:?}"
+test "$(kubectl --request-timeout=15s -n kamiwaza-examples-system get deployment kamiwaza-platform-operator -o jsonpath='{.metadata.uid}')" = "${manager_uid:?}"
+test "$(kubectl --request-timeout=15s get namespace kamiwaza-examples -o jsonpath='{.metadata.uid}')" = "${platform_ns_uid:?}"
 helm -n kamiwaza-examples-system status kamiwaza-platform-operator -o json |
-  jq -e --arg context "$context" --arg uid "$manager_ns_uid" --arg rev "${manager_revision:?}" '
+  jq -e --arg context "$context" --arg uid "$manager_ns_uid" --arg deployment "$manager_uid" --arg rev "${manager_revision:?}" '
     select(.name=="kamiwaza-platform-operator" and .namespace=="kamiwaza-examples-system" and
       .info.status=="deployed" and (.version|tostring)==$rev) |
-    {context:$context, namespace:.namespace, namespaceUID:$uid, release:.name, revision:$rev}' >"$record/manager.json"
+    {context:$context, namespace:.namespace, namespaceUID:$uid, deploymentUID:$deployment, release:.name, revision:$rev}' >"$record/manager.json"
 revision=$(helm -n kamiwaza-examples status kamiwaza -o json | jq -er 'select(.info.status=="deployed") | .version')
 test "$revision" = "${INSTALL_REVISION:?Set the revision returned by installation}"
 kubectl --request-timeout=15s -n kamiwaza-examples get kamiwazaplatform kamiwaza -o json |
-  jq -e --arg context "$context" --arg revision "$revision" '
+  jq -e --arg context "$context" --arg namespaceUID "$platform_ns_uid" --arg revision "$revision" '
     select(.metadata.uid != null and (.spec.clusterID | length)>0) |
-    {context:$context, namespace:.metadata.namespace, release:"kamiwaza", revision:$revision,
+    {context:$context, namespace:.metadata.namespace, namespaceUID:$namespaceUID, release:"kamiwaza", revision:$revision,
      platformUID:.metadata.uid, clusterID:.spec.clusterID}' >"$record/installation.json"
 test "$(kubectl config current-context)" = "$context"
 kubectl --request-timeout=15s -n kamiwaza-examples get pvc,secret -o json |

@@ -60,7 +60,7 @@ spec:
             - -c
           args:
             - |
-              import json, re, ssl, time, urllib.request
+              import json, os, re, ssl, time, urllib.request
 
               token = open("/var/run/secrets/kubernetes.io/serviceaccount/token").read()
               ca = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
@@ -71,6 +71,8 @@ spec:
                       request, context=ssl.create_default_context(cafile=ca), timeout=10
                   ) as response:
                       platform = json.load(response)
+                  if platform["metadata"]["uid"] != os.environ["PLATFORM_UID"]:
+                      raise SystemExit("platform identity changed")
                   conditions = {
                       item["type"]: item for item in platform.get("status", {}).get("conditions", [])
                   }

@@ -25,17 +25,19 @@ Run a two-component extension. The `api` component depends on the `worker` compo
 
 ## Steps
 
-1. Use an exclusive manager change window. Set `EXPECTED_CONTEXT`, `MANAGER_NS_UID` and `MANAGER_REVISION` from the approved installation record. Set `BUNDLE_DIGEST` to the independently reviewed full `sha256:` digest. Use Mike Farah yq v4. Keep the original receipt directory until cleanup.
+1. Use an exclusive manager change window. Set `EXPECTED_CONTEXT`, `MANAGER_NS_UID` and `MANAGER_REVISION` from the approved installation record. Set `BUNDLE_DIGEST` to the independently reviewed full `sha256:` digest. Use Mike Farah yq v4. Keep the original receipt directory until cleanup. Stop for administrator reconciliation if the original manager Deployment UID was not recorded. Never substitute the UID of a new installation.
 
    ```bash
    set -euo pipefail
    manager_record=${MANAGER_RECORD:?Select manager.json from the original quickstart receipt directory}
    jq -e --arg context "${EXPECTED_CONTEXT:?}" 'select(.context==$context and .namespace=="kamiwaza-examples-system" and .release=="kamiwaza-platform-operator")' "$manager_record" >/dev/null
    MANAGER_NS_UID=$(jq -er .namespaceUID "$manager_record")
+   MANAGER_UID=$(jq -er '.deploymentUID | strings | select(length>0)' "$manager_record")
    MANAGER_REVISION=$(jq -er .revision "$manager_record")
    manager=(helm --kube-context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system)
    manager_check() {
      test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace kamiwaza-examples-system -o jsonpath='{.metadata.uid}')" = "${MANAGER_NS_UID:?}"
+     test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kamiwaza-examples-system get deployment kamiwaza-platform-operator -o jsonpath='{.metadata.uid}')" = "${MANAGER_UID:?}"
      "${manager[@]}" history kamiwaza-platform-operator --max 1 -o json |
        jq -e --arg rev "${1:?}" 'length==1 and (.[0].revision|tostring)==$rev and .[0].status=="deployed"' >/dev/null
    }

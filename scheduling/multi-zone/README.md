@@ -130,15 +130,27 @@ job_uid=$(kubectl --context "${EXPECTED_CONTEXT:?}" create -f service-continuity
 kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples logs -f job/service-continuity-check --pod-running-timeout=2m
 ```
 
-In the first terminal, record all original UIDs. Verify that the selected Pod is a Ready Core API replica owned by this installation. Confirm the disruption budget permits one eviction.
+In the first terminal, supply `API_DEPLOYMENT_UID` and `PLATFORM_UID` from the reviewed installation inventory. Record all original Pod UIDs. Verify that the selected Pod is a Ready Core API replica owned by this installation. Confirm the disruption budget permits one eviction.
 
 ```bash
-selector=$(kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" get platformscaletarget kamiwaza-application-api -o jsonpath='{.status.selector}')
+api=(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$NS")
+selector=$("${api[@]}" get platformscaletarget kamiwaza-application-api -o jsonpath='{.status.selector}')
 api_pods() {
-  kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" get pods -l "${selector:?}" -o json |
-    jq -e '[.items[] | select(.metadata.deletionTimestamp == null and
+  local replicas
+  "${api[@]}" get deployment core-api -o json |
+    jq -e --arg uid "${API_DEPLOYMENT_UID:?}" --arg platform "${PLATFORM_UID:?}" '
+      .metadata.uid==$uid and .metadata.deletionTimestamp==null and
+      any(.metadata.ownerReferences[]; .controller and .kind=="KamiwazaPlatform" and .uid==$platform)' >/dev/null || return 1
+  replicas=$("${api[@]}" get replicasets -l "${selector:?}" -o json |
+    jq -ec --arg uid "$API_DEPLOYMENT_UID" '[.items[] | select(.metadata.deletionTimestamp==null and
+      any(.metadata.ownerReferences[]; .controller and .kind=="Deployment" and .uid==$uid)) | .metadata.uid]') || return 1
+  "${api[@]}" get pods -l "$selector" -o json |
+    jq -e --argjson allowed "$replicas" '[.items[] | select(.metadata.deletionTimestamp == null and
       any(.status.conditions[]?; .type=="Ready" and .status=="True")) |
-      {name:.metadata.name,uid:.metadata.uid,node:.spec.nodeName}]'
+      if any(.metadata.ownerReferences[]?; .controller and .kind=="ReplicaSet" and
+        (.uid as $id | ($allowed|index($id))!=null)) then
+        {name:.metadata.name,uid:.metadata.uid,node:.spec.nodeName}
+      else error("unapproved Core replica") end]'
 }
 original=$(api_pods)
 jq -e 'select(length >= 2)' <<<"$original"
@@ -152,11 +164,12 @@ uid=$(jq -er '.[0].uid' <<<"$original")
 sample() {
   kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" logs job/service-continuity-check | tail -1 | awk '/^healthy [0-9]+$/ {print $2}'
 }
+api_pods | jq -e --arg uid "$uid" 'any(.[]; .uid==$uid)' >/dev/null
 start=$(sample)
 test "${start:?Wait for the first success}" -lt 300
 jq -n --arg name "$pod" --arg ns "$NS" --arg uid "$uid" \
   '{apiVersion:"policy/v1",kind:"Eviction",metadata:{name:$name,namespace:$ns},deleteOptions:{preconditions:{uid:$uid}}}' |
-  kubectl --context "${EXPECTED_CONTEXT:?}" create --raw "/api/v1/namespaces/$NS/pods/$pod/eviction" -f -
+  "${api[@]}" create --raw "/api/v1/namespaces/$NS/pods/$pod/eviction" -f -
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" wait --for=delete "pod/$pod" --timeout=2m
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" rollout status deployment/core-api --timeout=3m
 api_pods | jq -e --argjson old "$original" '

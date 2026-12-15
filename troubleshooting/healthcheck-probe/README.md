@@ -122,13 +122,20 @@ The Kamiwaza Platform Operator (`kamiwaza-platform-operator`, in `kamiwaza-syste
 **Native `Extension` (`extensions.kamiwaza.io/v1alpha1`).** The probe comes from the pinned extension artifact, not from the custom resource. Each component in the artifact declares `health` with either `path` and `port` (HTTP) or `exec.command`, plus `initialDelaySeconds`, `periodSeconds`, `timeoutSeconds`, `failureThreshold`, and `startPeriod`. The operator renders one `health` block as the startup, liveness, and readiness probes. To fix the probe:
 
 1. Correct the component `health` in the extension artifact source.
-2. Follow [Change the bundle](../../operator/extensions/#change-the-bundle). Use the exact new `bundle.yaml` bytes and the Extension's namespace. Create the digest-named ConfigMap first. Stop on an unexpected collision.
+2. Follow [Change the bundle](../../operator/extensions/#change-the-bundle) to compute both pins in a private copy. Before any write, inventory the existing Secret bindings, sandbox pool and administrator digest approvals. Ask their owners to review the old and new digests and the rollback plan. This direct repair is **only** for packages with no bound Secret, sandbox or digest-specific administrator dependency. Stop for a coordinated change if one applies or policy is unknown. In particular, do not use this patch alone for `persistent-workflow` or `isolated-tool`. Their owners must plan the corresponding binding or approval change and its reversal before rollout.
+
+Set `PACKAGE_APPROVAL` to the new full digest from the independent policy review. Verify the original installed identity before creating the new ConfigMap:
 
 ```bash
 set -euo pipefail
 k=(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=20s -n "${EXT_NS:?}")
 test "$("${k[@]}" get namespace "$EXT_NS" -o jsonpath='{.metadata.uid}')" = "${EXT_NS_UID:?}"
 digest=$(sha256sum bundle.yaml | cut -d' ' -f1)
+test "sha256:$digest" = "${PACKAGE_APPROVAL:?}"
+"${k[@]}" get extensions.extensions.kamiwaza.io "${EXT_NAME:?}" -o json |
+  jq -e --arg uid "${EXT_UID:?}" --arg old "${OLD_DIGEST:?}" '
+    select(.metadata.uid==$uid and .spec.package.digest==$old and .metadata.deletionTimestamp==null) |
+    {secrets:.spec.secrets,sandbox:.spec.sandbox} | select(.secrets==null and .sandbox==null)'
 map=extension-bundle-${digest:0:12}
 map_uid=$("${k[@]}" create configmap "$map" --from-file=bundle.yaml -o jsonpath='{.metadata.uid}')
 printf 'New ConfigMap UID: %s\n' "${map_uid:?}"
@@ -139,8 +146,10 @@ test "$actual" = "$digest"
 3. Update `spec.package.digest` in the source manifest. Use `EXT_UID`, `OLD_DIGEST` and `EXT_NAME` from the approved original installation. Keep the previous bundle for rollback. Preview a conditional patch on the existing Extension, not the fresh-create operation:
 
 ```bash
-change=$(jq -cn --arg uid "${EXT_UID:?}" --arg old "${OLD_DIGEST:?}" --arg new "sha256:$digest" '
-  [{op:"test",path:"/metadata/uid",value:$uid},{op:"test",path:"/spec/package/digest",value:$old},
+rv=$("${k[@]}" get extension "$EXT_NAME" -o json | jq -er 'select(.spec.secrets==null and .spec.sandbox==null) | .metadata.resourceVersion')
+change=$(jq -cn --arg rv "${rv:?}" --arg uid "${EXT_UID:?}" --arg old "${OLD_DIGEST:?}" --arg new "sha256:$digest" '
+  [{op:"test",path:"/metadata/uid",value:$uid},{op:"test",path:"/metadata/resourceVersion",value:$rv},
+   {op:"test",path:"/spec/package/digest",value:$old},
    {op:"replace",path:"/spec/package/digest",value:$new}]')
 patch_extension=(patch extensions.extensions.kamiwaza.io "${EXT_NAME:?}" --type=json -p "$change")
 "${k[@]}" "${patch_extension[@]}" --dry-run=server -o yaml
@@ -150,10 +159,26 @@ After approval, submit the same patch. On conflict, stop. Check the returned gen
 
 ```bash
 generation=$("${k[@]}" "${patch_extension[@]}" -o jsonpath='{.metadata.generation}')
-kubectl --context "$EXPECTED_CONTEXT" -n "$EXT_NS" wait --for=condition=Ready "extension/$EXT_NAME" --timeout=10m
-"${k[@]}" get extension "$EXT_NAME" -o json | jq -e --arg uid "$EXT_UID" --arg digest "sha256:$digest" --argjson g "$generation" '
-  .metadata.uid==$uid and .metadata.generation==$g and .spec.package.digest==$digest and
-  any(.status.conditions[]; .type=="Ready" and .status=="True" and .observedGeneration==$g)'
+snapshot='{}'
+deadline=$((SECONDS + 600))
+while :; do
+  remaining=$((deadline - SECONDS))
+  if ((remaining <= 0)); then
+    jq '.status.conditions' <<<"$snapshot" >&2
+    exit 1
+  fi
+  if ! current=$(timeout "${remaining}s" "${k[@]}" get extension "$EXT_NAME" -o json); then
+    jq '.status.conditions' <<<"$snapshot" >&2
+    exit 1
+  fi
+  snapshot=$current
+  jq -e --arg uid "$EXT_UID" --arg digest "sha256:$digest" --argjson g "$generation" '
+    .metadata.uid==$uid and .metadata.deletionTimestamp==null and .metadata.generation==$g and
+    .spec.package.digest==$digest' <<<"$snapshot" >/dev/null
+  if jq -e --argjson g "$generation" 'any(.status.conditions[]?;
+    .type=="Ready" and .status=="True" and .observedGeneration==$g)' <<<"$snapshot" >/dev/null; then break; fi
+  sleep 2
+done
 ```
 
 The operator verifies the digest before it renders. An artifact that does not hash to the declared digest is refused.
@@ -161,28 +186,41 @@ The operator verifies the digest before it renders. An artifact that does not ha
 **Legacy `KamiwazaExtension` (`extensions.kamiwaza.io/v1alpha1`).** This kind is deprecated and frozen (ADR-0020), and the API server prints a deprecation warning. The operator still reconciles it. Its probes come from `spec.services[].healthCheck`. Patch the custom resource:
 
 ```bash
-# services is an ordered list; confirm the index and name first
-kubectl -n <ext-ns> get kamiwazaextensions.extensions.kamiwaza.io <cr> \
-  -o jsonpath='{range .spec.services[*]}{.name}{"\n"}{end}'
-
-# guarded JSON patch (test the name at the index you target)
-kubectl -n <ext-ns> patch kamiwazaextensions.extensions.kamiwaza.io <cr> --type=json -p '[
-  {"op":"test","path":"/spec/services/<i>/name","value":"frontend"},
-  {"op":"replace","path":"/spec/services/<i>/healthCheck/exec/command",
-   "value":["node","-e","fetch(\"http://127.0.0.1:3000/<basePath>/health\").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]}
-]'
+set -euo pipefail
+legacy=(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=20s -n "${EXT_NS:?}")
+test "$("${legacy[@]}" get namespace "$EXT_NS" -o jsonpath='{.metadata.uid}')" = "${EXT_NS_UID:?}"
+resource="kamiwazaextensions.extensions.kamiwaza.io/${EXT_NAME:?}"
+installed=$("${legacy[@]}" get "$resource" -o json)
+jq -e --arg uid "${EXT_UID:?}" 'select(.metadata.uid==$uid) | .spec.services | to_entries[] | {index:.key,name:.value.name}' <<<"$installed"
 ```
 
-The `healthCheck` schema also supports `httpGet` (`path`, `port`, `scheme`, `httpHeaders`) and `tcpSocket`, plus `initialDelaySeconds`, `periodSeconds`, `timeoutSeconds`, `startPeriod`, and `failureThreshold`. Prefer `httpGet` with an explicit `path` when the baked-in `exec` script of the image hard-codes the wrong route:
+Choose the exact service index and name from this inventory. Set `PROBE_TYPE=exec` to repair the Node command or `PROBE_TYPE=httpGet` to replace it with HTTP. Set `HEALTH_PATH` to the approved absolute health path including the base path, and `HEALTH_PORT` to the numeric port. Both variants require an existing exec probe. The patch tests the original UID, version and service name:
 
 ```bash
-kubectl -n <ext-ns> patch kamiwazaextensions.extensions.kamiwaza.io <cr> --type=json -p '[
-  {"op":"test","path":"/spec/services/<i>/name","value":"frontend"},
-  {"op":"remove","path":"/spec/services/<i>/healthCheck/exec"},
-  {"op":"add","path":"/spec/services/<i>/healthCheck/httpGet",
-   "value":{"path":"/<basePath>/health","port":3000}},
-  {"op":"replace","path":"/spec/services/<i>/healthCheck/failureThreshold","value":3}
-]'
+[[ ${HEALTH_PATH:?} =~ ^/[a-zA-Z0-9_./-]+$ ]]
+change=$(jq -ec --arg uid "$EXT_UID" --argjson i "${SERVICE_INDEX:?}" --arg service "${SERVICE_NAME:?}" \
+  --arg type "${PROBE_TYPE:?}" --arg path "$HEALTH_PATH" --argjson port "${HEALTH_PORT:?}" '
+  select(.metadata.uid==$uid and .metadata.deletionTimestamp==null and $i>=0 and $i==($i|floor) and
+    $port>0 and $port<=65535 and $port==($port|floor) and .spec.services[$i].name==$service and
+    .spec.services[$i].healthCheck.exec.command!=null) |
+  "/spec/services/\($i)" as $base | ($base+"/healthCheck") as $health |
+  [{op:"test",path:"/metadata/uid",value:$uid},
+   {op:"test",path:"/metadata/resourceVersion",value:.metadata.resourceVersion},
+   {op:"test",path:($base+"/name"),value:$service}] +
+  (if $type=="exec" then [{op:"replace",path:($health+"/exec/command"),value:["node","-e",
+    "fetch(\"http://127.0.0.1:\($port)\($path)\").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]}]
+   elif $type=="httpGet" then [{op:"remove",path:($health+"/exec")},
+    {op:"add",path:($health+"/httpGet"),value:{path:$path,port:$port}},
+    {op:"add",path:($health+"/failureThreshold"),value:3}]
+   else error("unsupported probe type") end)' <<<"$installed")
+legacy_change=(patch "$resource" --type=json -p "$change")
+"${legacy[@]}" "${legacy_change[@]}" --dry-run=server -o yaml
+```
+
+Review the result before submitting the identical patch. Stop on any conflict:
+
+```bash
+"${legacy[@]}" "${legacy_change[@]}"
 ```
 
 If Core created the `KamiwazaExtension` from App Garden, Core can write the old probe again. Make the same change in the App Garden template.

@@ -27,7 +27,7 @@ def run_check(path, replies):
     job = next(doc for doc in docs if doc["kind"] == "Job")
     script = job["spec"]["template"]["spec"]["containers"][0]["args"][0]
     with (
-        patch.dict(os.environ, EXTENSION_UID="app", WORKER_UID="deploy", KUBERNETES_SERVICE_HOST="api.invalid", KUBERNETES_SERVICE_PORT_HTTPS="443", KUBERNETES_SERVICE_PORT="443"),
+        patch.dict(os.environ, PLATFORM_UID="platform-one", EXTENSION_UID="app", WORKER_UID="deploy", KUBERNETES_SERVICE_HOST="api.invalid", KUBERNETES_SERVICE_PORT_HTTPS="443", KUBERNETES_SERVICE_PORT="443"),
         patch("time.sleep"), patch("ssl.create_default_context"),
         patch("builtins.open", mock_open(read_data="test")),
         patch("urllib.request.urlopen", side_effect=replies) as fetch,
@@ -130,6 +130,9 @@ class JobTest(unittest.TestCase):
         job = SECURE / "policy-check.yaml"
         output, _ = run_check(job, [response(platform)])
         self.assertEqual(json.loads(output), {"platformUID": "platform-one", "observedGeneration": 2, "readyReason": "Ready"})
+        with self.assertRaisesRegex(SystemExit, "platform identity changed"):
+            replacement = {**platform, "metadata": {"generation": 2, "uid": "replacement"}}
+            run_check(job, [response(replacement)])
         platform["spec"]["images"]["pinned"][0]["ref"] = "example.invalid/image@sha256:abc"
         with self.assertRaisesRegex(SystemExit, "digest-pinned"):
             run_check(job, [response(platform)])
