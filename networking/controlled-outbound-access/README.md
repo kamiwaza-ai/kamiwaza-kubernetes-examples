@@ -51,7 +51,7 @@ For the full destination-class vocabulary, see
 
 ## 1. Create the administrator objects
 
-Use one shell and an exclusive change window. Supply `EXPECTED_CONTEXT` and the manager namespace UID `MANAGER_NS_UID` from fresh namespace creation. Create these objects in the manager namespace. Do not commit them.
+Complete [quickstart steps 1–3](../../operator/quickstart/) first. Use one shell and an exclusive change window. Supply `EXPECTED_CONTEXT` and the manager namespace UID `MANAGER_NS_UID` from fresh namespace creation. Create these objects in the manager namespace. Do not commit them.
 
 ```bash
 set -euo pipefail
@@ -79,24 +79,9 @@ manager_target
 
 ## 2. Install the operator with the egress policy
 
-Use a fresh dedicated installation only. Stop if the release already exists. Install release 1 with this overlay after the
-quickstart values:
+Use a fresh dedicated installation only. In the same installation shell, set `EGRESS_OVERLAY` to the absolute path of this scenario's reviewed `operator-values.yaml`. Return to the quickstart directory. Use its **one** manager preview and install in step 4, with the overlay enabled. This captures `manager_revision` and `manager_uid`. Continue through platform installation and verification in steps 5–7. Do not install either release twice.
 
-```bash
-manager_target
-helm --kube-context "$EXPECTED_CONTEXT" install kamiwaza-platform-operator \
-  "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  "${chart_version_args[@]}" \
-  --namespace kamiwaza-examples-system \
-  --values ../../operator/quickstart/operator-values.local.yaml \
-  --values operator-values.yaml \
-  --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
-  --set-json 'image.pullSecrets=["kamiwaza-image-pull"]' \
-  --timeout=10m
-```
-
-Then install or keep release 2 from the quickstart, and wait for
-`KamiwazaPlatform` `Ready=True`. Set `INSTALLATION_RECORD` to the original quickstart `installation.json`. Use Mike Farah yq v4 and jq. Stop on a failed create, preserve all partial receipts and reconcile unknown results before continuing.
+Return to this directory. Set `INSTALLATION_RECORD` to the resulting private `installation.json`. Use Mike Farah yq v4 and jq. Stop on a failed create, preserve all partial receipts and reconcile unknown results before continuing.
 
 ## 3. Create the extension Secret
 
@@ -163,9 +148,13 @@ The Job has a 240-second deadline. On failure inspect the original `job/egress-c
 "${client[@]}" --request-timeout=15s get extension.extensions.kamiwaza.io outbound-client \
   -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.reason}{"\n"}{end}'
 "${client[@]}" --request-timeout=15s get networkpolicy kamiwaza-egress-boundary-extension
-"${client[@]}" --request-timeout=15s get deployment -l kamiwaza.ai/extension=outbound-client \
-  -o jsonpath='{range .items[*].spec.template.spec.containers[*].env[*]}{.name}{"\n"}{end}' |
-  grep -E '^(HTTPS_PROXY|NO_PROXY)$'
+read -r extension_name extension_uid <"$app_record/Extension"
+test "$extension_name" = outbound-client
+"${client[@]}" --request-timeout=15s get deployment -l kamiwaza.ai/extension=outbound-client -o json |
+  jq -e --arg uid "${extension_uid:?}" '
+    [.items[] | select(.metadata.deletionTimestamp==null and any(.metadata.ownerReferences[]?;
+      .controller and .kind=="Extension" and .uid==$uid)) | .spec.template.spec.containers[] | select(.name=="client")] |
+    length==1 and (.[0].env | map(.name) | contains(["HTTPS_PROXY","NO_PROXY"]))'
 ```
 
 - The extension reports `Ready=True`.

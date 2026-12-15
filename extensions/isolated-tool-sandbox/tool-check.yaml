@@ -61,7 +61,7 @@ metadata:
   namespace: kw-tool-sandbox
 spec:
   backoffLimit: 0
-  activeDeadlineSeconds: 300
+  activeDeadlineSeconds: 240
   ttlSecondsAfterFinished: 600
   template:
     metadata:

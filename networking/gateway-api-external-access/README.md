@@ -41,11 +41,42 @@ helm --kube-context "$EXPECTED_CONTEXT" upgrade kamiwaza-platform-operator "${CH
 Copy [gateway.yaml](gateway.yaml) to `gateway.local.yaml`. Set the GatewayClass, namespace, and hostname. The sample places both resources in the platform namespace, so a cross-namespace backend grant is not needed.
 
 ```bash
+set -euo pipefail
+umask 077
+# For an existing Gateway first set GATEWAY_NAME and GATEWAY_UID from its owner’s approved record.
 NS=${PLATFORM_NAMESPACE:?Set the platform namespace}
-kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "$NS" apply --server-side --dry-run=server --validate=strict -f gateway.local.yaml
-kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "$NS" apply --server-side --field-manager=platform-administrator -f gateway.local.yaml
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" wait --for=condition=Programmed gateway/kamiwaza-gateway --timeout=10m
-kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "$NS" describe tlsroute kamiwaza-platform
+route_client=(kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS")
+route_receipt=$(mktemp -d)
+printf 'Private routing receipts: %s\n' "$route_receipt"
+resources=(Gateway TLSRoute)
+case "${GATEWAY_MODE:?Choose fresh or existing}" in
+  fresh) ;;
+  existing)
+    resources=(TLSRoute)
+    test "$("${route_client[@]}" --request-timeout=15s get gateway "$GATEWAY_NAME" -o jsonpath='{.metadata.uid}')" = "${GATEWAY_UID:?}" ;;
+  *) exit 1 ;;
+esac
+for kind in "${resources[@]}"; do
+  yq -o=json "select(.kind==\"$kind\")" gateway.local.yaml |
+    jq -se --arg n "$NS" 'select(length==1) | .[0] | select(.metadata.namespace==$n)' >"$route_receipt/$kind.json"
+  "${route_client[@]}" --request-timeout=30s create --dry-run=server --validate=strict -f "$route_receipt/$kind.json" -o name
+done
+```
+
+Use Mike Farah yq v4. For `fresh`, review both new resources. For `existing`, set `GATEWAY_NAME` and `GATEWAY_UID` from the owner's record before preview. Review **only** the new TLSRoute, including its parent name, allowed namespace, listener and hostname with the Gateway administrator. Never patch or delete that Gateway. Stop on conflict. After approval in the same shell:
+
+```bash
+if [[ $GATEWAY_MODE == existing ]]; then
+  test "$("${route_client[@]}" --request-timeout=15s get gateway "$GATEWAY_NAME" -o jsonpath='{.metadata.uid}')" = "$GATEWAY_UID"
+  jq -e --arg name "$GATEWAY_NAME" --arg ns "$NS" '.spec.parentRefs | length==1 and .[0].name==$name and (.[0].namespace // $ns)==$ns' "$route_receipt/TLSRoute.json"
+fi
+for kind in "${resources[@]}"; do
+  "${route_client[@]}" --request-timeout=30s create --field-manager=platform-administrator -f "$route_receipt/$kind.json" -o json |
+    jq -er '[.metadata.name,.metadata.uid] | @tsv' >"$route_receipt/$kind.uid"
+done
+if [[ $GATEWAY_MODE == fresh ]]; then GATEWAY_NAME=$(cut -f1 "$route_receipt/Gateway.uid"); fi
+"${route_client[@]}" wait --for=condition=Programmed "gateway/$GATEWAY_NAME" --timeout=10m
+"${route_client[@]}" --request-timeout=30s describe tlsroute "$(cut -f1 "$route_receipt/TLSRoute.uid")"
 ```
 
 Require `Accepted=True` and `ResolvedRefs=True` for the route at its current generation. Point DNS to the programmed address. The backend is the `ingress` port (`9443`) on `kamiwaza-envoy`. Do not route to Core or Keycloak directly. This path does not use `HTTPRoute`, `BackendTLSPolicy`, or a Gateway TLS Secret.
@@ -63,4 +94,16 @@ curl --connect-timeout 5 --max-time 20 --fail --silent --show-error --cacert "$P
 
 Sign in through the public hostname and open an authorized application page. In another browser profile, confirm an unauthenticated request cannot read an admin resource. A successful TLS handshake alone is not authorization proof.
 
-Remove only the Gateway and route created for this run during cleanup. Remove the source from the operator policy only if no other ingress uses it. Use a new policy revision.
+After withdrawing the test DNS record, remove only successfully created objects. Keep partial receipts; reconcile any unknown create outcome before cleanup. On a UID conflict stop for owner review:
+
+```bash
+for pair in TLSRoute:tlsroutes Gateway:gateways; do
+  file="${route_receipt:?}/${pair%:*}.uid"
+  if [[ ! -s $file ]]; then continue; fi
+  read -r name uid <"$file"
+  jq -n --arg uid "${uid:?}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
+    "${route_client[@]}" --request-timeout=30s delete --raw "/apis/gateway.networking.k8s.io/v1/namespaces/$NS/${pair#*:}/$name" -f - >/dev/null
+done
+```
+
+Remove the source from the operator policy only if no other ingress uses it. Use a new policy revision.

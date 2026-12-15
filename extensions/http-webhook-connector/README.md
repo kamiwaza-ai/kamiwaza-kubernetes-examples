@@ -38,7 +38,18 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook create configmap edge-ca
 Copy [operator-values.yaml](operator-values.yaml). Retain the existing watch namespaces, allowed extension namespaces, trust destinations, image prefixes, and domain settings. Merge the `runAsUserByImage` entry for the exact Python digest (UID 65532). Preserve the installed issuer settings, merge lists rather than replacing them and use a new policy revision. Use the same reviewed chart and image pins. If the platform hostname differs from the quickstart default, update `PLATFORM_DOMAIN` in the probe Job. If the namespace differs, update `EDGE_ADDRESS` too.
 
 ```bash
-helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
+set -euo pipefail
+# Use the original quickstart manager.json and independently approved current revision.
+ns=kamiwaza-examples-system
+operator=kamiwaza-platform-operator
+admin=(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$ns")
+ns_uid=$("${admin[@]}" get namespace "$ns" -o jsonpath='{.metadata.uid}')
+uid=$("${admin[@]}" get deployment "$operator" -o jsonpath='{.metadata.uid}')
+jq -e --arg c "$EXPECTED_CONTEXT" --arg n "$ns" --arg r "$operator" --arg ns "${ns_uid:?}" --arg uid "${uid:?}" '
+  .context==$c and .namespace==$n and .release==$r and .namespaceUID==$ns and .deploymentUID==$uid' "${MANAGER_RECORD:?}"
+helm --kube-context "$EXPECTED_CONTEXT" -n "$ns" history "$operator" --max 1 -o json |
+  jq -e --arg v "${MANAGER_REVISION:?}" 'length==1 and .[0].status=="deployed" and (.[0].revision|tostring)==$v'
+helm --kube-context "$EXPECTED_CONTEXT" upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
   "${chart_version_args[@]}" -n kamiwaza-examples-system \
   --reuse-values -f operator-values.local.yaml --rollback-on-failure --timeout=10m
 kubectl --context "${EXPECTED_CONTEXT:?}" apply --server-side --field-manager=extension-owner -k .

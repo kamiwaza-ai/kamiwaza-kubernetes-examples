@@ -129,7 +129,9 @@ class JobTest(unittest.TestCase):
     def test_check_jobs_finish_before_client_wait(self):
         files = [SECURE / "policy-check.yaml", ROOT / "networking/controlled-outbound-access/egress-checks.yaml"]
         files.extend((ROOT / "security/authentication/variants").glob("*/auth-checks.yaml"))
-        self.assertEqual(len(files), 6)
+        files.extend([ROOT / "extensions/isolated-tool-sandbox/tool-check.yaml",
+                      ROOT / "extensions/persistent-multiservice/workflow-check.yaml"])
+        self.assertEqual(len(files), 8)
         for path in files:
             with self.subTest(path=path):
                 job = next(item for item in yaml.safe_load_all(path.read_text()) if item["kind"] == "Job")

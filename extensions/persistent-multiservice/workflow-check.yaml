@@ -73,7 +73,7 @@ metadata:
   namespace: kw-persistent-extension
 spec:
   backoffLimit: 0
-  activeDeadlineSeconds: 300
+  activeDeadlineSeconds: 240
   ttlSecondsAfterFinished: 600
   template:
     metadata:

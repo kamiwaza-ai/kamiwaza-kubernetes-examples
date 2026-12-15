@@ -21,6 +21,26 @@ Of 63 previous entries, 12 were retired, not passed:
 - The historical Helmfile trust guide, demonstration PKI, edge anchor, extensions overview, trust webhook, external model proof of concept, ingress override and two offline Kaizen patches do not apply to the operator. Use [CA trust](security/tls-trust/), [egress](security/egress/) and [external TLS](security/external-edge/).
 - The privileged debug Pod required broad access. Use [scoped diagnostics](troubleshooting/diagnostic-commands/) instead.
 
+## Independent review record
+
+On 2026-12-15 the independent reviewer declined `71f5daf`. The following corrections were included in the local `9fa7193` snapshot. A fresh review of `9fa7193` also declined it. The most recent independent decision before these edits was **not ready to ship** on `009fbc8`. Later corrections do not inherit approval. No new live qualification occurred.
+
+| Prior finding | Correction checked offline at `9fa7193`                                           | Still needs live evidence  |
+| ------------- | --------------------------------------------------------------------------------- | -------------------------- |
+| F1            | Standalone policy changes rejected mismatched contexts, namespaces and revisions. | Manager policy rollout     |
+| F2            | Fresh production setup and receipt checks refused a replacement platform.         | Strict production install  |
+| F3            | Existing monitoring integration stopped on an occupied or unreadable target.      | Selected stack integration |
+| F4            | Withdrawal checked five peers and preserved policy on denied reads.               | Authorized withdrawal      |
+| F5            | Drift selection refused a different workload or owner.                            | Controlled recovery        |
+| F6            | Both catalog Jobs rejected redirects and unexpected response codes.               | Catalog requests           |
+| F7            | Two-namespace PostgreSQL fixtures distinguished rates, sizes and utilization.     | Scraped series             |
+| F8            | Tomo request fixtures distinguished missing, zero and three errors.               | Dashboard reimport         |
+| F9            | Partial creation retained successful identities in both extension guides.         | Interrupted installation   |
+| F10           | Both guides checked package bytes and digest-bound cleanup.                       | Approved packages          |
+| F11           | EndpointSlice checks distinguished ready, empty and denied reads.                 | Site diagnostics           |
+| F12           | Probe patch preview checked original identity and rejected stale readiness.       | Owned rollout              |
+| F13           | A timed-out probe collected status and failed.                                    | Failure rehearsal          |
+
 ## Offline receipt revisions
 
 The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD when the command ran. For measurements on an edited tree it is the **base**, not necessarily the tested source. In particular, inventory hash `67d2be3331dd61fb` and workstation hash `73b69d1b0e605b76` ran over edits based on `8ba0afe`. The companion `receipt-inputs-4b3fa98.tar` contains the file tree from `4b3fa985983f7021d80249ac7f9a442635a5c6fe` with only private YAML image locations replaced. No file in either covered set required substitution. Extract it separately and run the two commands from its `verify/ledger.tsv` at its root. Its `verify/mutation/` reports describe the original runs. No repository history is required. Timestamps refer to the original offline runs, not a release or a live test.

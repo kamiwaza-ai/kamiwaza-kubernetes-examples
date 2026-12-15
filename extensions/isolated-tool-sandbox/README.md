@@ -144,8 +144,18 @@ The controller requests deletion after 15 seconds. On restart and every 15 secon
    cat "$receipt"
    job_uid=$(awk '$1=="Job" && $2=="tool-check" {print $3}' "$receipt")
    test -n "$job_uid"
-   kubectl --context "$EXPECTED_CONTEXT" -n kw-tool-sandbox wait --for=condition=Complete job/tool-check --timeout=5m
-   test "${job_uid:?}" = "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kw-tool-sandbox get job/tool-check -o jsonpath='{.metadata.uid}')"
+   deadline=$((SECONDS + 300))
+   while :; do
+     status=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kw-tool-sandbox get job/tool-check -o json |
+       jq -ec --arg uid "${job_uid:?}" 'select(.metadata.uid==$uid) | [.status.conditions[]? | select(.status=="True")]')
+     if jq -e 'any(.[]; .type=="Failed")' <<<"$status" >/dev/null; then
+       jq '.[] | select(.type=="Failed")' <<<"$status" >&2
+       exit 1
+     fi
+     if jq -e 'any(.[]; .type=="Complete")' <<<"$status" >/dev/null; then break; fi
+     if ((SECONDS >= deadline)); then echo 'Check did not finish within five minutes' >&2; exit 1; fi
+     sleep 3
+   done
    ```
 
 ## Verification

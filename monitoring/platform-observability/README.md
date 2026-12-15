@@ -54,7 +54,18 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples rollout status de
 Record both installed release revisions. Use `operator-values.yaml` as a reference. Merge the collector into the complete installed `approvedSinks` list and preserve existing modes. Choose a new `adminPolicy.revision`. Review the effective diff. Stop if any other policy, watch, image or sink changes, or if another revision intervenes.
 
 ```bash
-helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza-platform-operator "${OPERATOR_CHART:?Set the installed operator chart path}" \
+set -euo pipefail
+# Use the original quickstart manager.json and independently approved current revision.
+ns=kamiwaza-examples-system
+operator=kamiwaza-platform-operator
+admin=(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$ns")
+ns_uid=$("${admin[@]}" get namespace "$ns" -o jsonpath='{.metadata.uid}')
+uid=$("${admin[@]}" get deployment "$operator" -o jsonpath='{.metadata.uid}')
+jq -e --arg c "$EXPECTED_CONTEXT" --arg n "$ns" --arg r "$operator" --arg ns "${ns_uid:?}" --arg uid "${uid:?}" '
+  .context==$c and .namespace==$n and .release==$r and .namespaceUID==$ns and .deploymentUID==$uid' "${MANAGER_RECORD:?}"
+helm --kube-context "$EXPECTED_CONTEXT" -n "$ns" history "$operator" --max 1 -o json |
+  jq -e --arg v "${MANAGER_REVISION:?}" 'length==1 and .[0].status=="deployed" and (.[0].revision|tostring)==$v'
+helm --kube-context "$EXPECTED_CONTEXT" upgrade kamiwaza-platform-operator "${OPERATOR_CHART:?Set the installed operator chart path}" \
   --namespace kamiwaza-examples-system --reuse-values \
   --values "${SINK_VALUES:?Set the reviewed site overlay}" \
   --rollback-on-failure --timeout=10m
@@ -65,6 +76,19 @@ helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza-platform-operator "
 Only change a dedicated test platform with export disabled. Preserve all other release values.
 
 ```bash
+NS=kamiwaza-examples
+client=(kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS")
+platform_target() {
+  local ns_uid platform_uid
+  test "$(kubectl config current-context)" = "$EXPECTED_CONTEXT"
+  ns_uid=$("${client[@]}" --request-timeout=15s get namespace "$NS" -o jsonpath='{.metadata.uid}')
+  platform_uid=$("${client[@]}" --request-timeout=15s get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')
+  jq -e --arg c "$EXPECTED_CONTEXT" --arg n "$NS" --arg uid "${ns_uid:?}" --arg p "${platform_uid:?}" '
+    .context==$c and .namespace==$n and .namespaceUID==$uid and .platformUID==$p' "${INSTALLATION_RECORD:?}" >/dev/null
+}
+platform_target
+helm --kube-context "$EXPECTED_CONTEXT" -n "$NS" history kamiwaza --max 1 -o json |
+  jq -e --arg v "${EXPECTED_REVISION:?Use the independently approved platform revision}" 'length==1 and .[0].status=="deployed" and (.[0].revision|tostring)==$v'
 helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza "${PLATFORM_CHART:?Set the installed platform chart path}" \
   --namespace kamiwaza-examples --reuse-values --values platform-values.yaml \
   --rollback-on-failure --timeout=10m
@@ -73,6 +97,8 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples wait --for=condit
 ```
 
 ## 4. Check the telemetry
+
+A stream timeout leaves the check incomplete. A deletion timeout leaves cleanup unconfirmed. Preserve the original receipts and reconcile before any retry.
 
 ```bash
 set -euo pipefail
@@ -100,7 +126,11 @@ collector_id() {
 shopt -s inherit_errexit
 before=$(collector_id)
 probe_uid=$(kubectl --context "${EXPECTED_CONTEXT:?}" create -f telemetry-check.yaml -o jsonpath='{.metadata.uid}')
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples logs -f job/telemetry-check --pod-running-timeout=2m
+printf 'Recorded telemetry Job UID: %s\n' "${probe_uid:?}"
+timeout -k 5s 10m kubectl --context "$EXPECTED_CONTEXT" -n kamiwaza-examples logs -f job/telemetry-check --pod-running-timeout=2m || {
+  echo 'Incomplete telemetry check. Retain the creation UID and inspect the Job.' >&2
+  exit 1
+}
 ```
 
 When `baseline captured` appears, list deployments through the signed-in platform in another window. Use a dedicated sink with no other senders. The increase proves fresh traffic, not attribution to a specific request.
@@ -110,9 +140,9 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples wait --for=condit
 test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kamiwaza-examples get job telemetry-check -o jsonpath='{.metadata.uid}')" = "${probe_uid:?}"
 after=$(collector_id)
 test "$before" = "$after"
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples logs deployment/otel-collector --tail=50
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples logs deployment/otel-collector --tail=50
 jq -n --arg uid "${probe_uid:?}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
-  kubectl --context "${EXPECTED_CONTEXT:?}" delete --raw /apis/batch/v1/namespaces/kamiwaza-examples/jobs/telemetry-check -f - >/dev/null
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s delete --raw /apis/batch/v1/namespaces/kamiwaza-examples/jobs/telemetry-check -f - >/dev/null
 ```
 
 ## Verification
@@ -228,7 +258,7 @@ while read -r kind name uid; do
     *) exit 1 ;;
   esac
   jq -n --arg uid "${uid:?}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
-    kubectl --context "${EXPECTED_CONTEXT:?}" delete --raw "/$resource/$name" -f - >/dev/null
+    kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s delete --raw "/$resource/$name" -f - >/dev/null
 done <"${collector_receipts:?}"
 ```
 
@@ -237,7 +267,7 @@ Only if you created the optional dashboard, use its original receipt separately:
 ```bash
 read -r DASHBOARD_NS DASHBOARD_UID <"${dashboard_receipt:?}"
 jq -n --arg uid "${DASHBOARD_UID:?Set the original dashboard UID}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
-  kubectl --context "${EXPECTED_CONTEXT:?}" delete --raw "/api/v1/namespaces/${DASHBOARD_NS:?}/configmaps/kamiwaza-platform-dashboard" -f - >/dev/null
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s delete --raw "/api/v1/namespaces/${DASHBOARD_NS:?}/configmaps/kamiwaza-platform-dashboard" -f - >/dev/null
 ```
 
 Remove the temporary sink approval from the latest administrator policy only if no other consumer uses it.

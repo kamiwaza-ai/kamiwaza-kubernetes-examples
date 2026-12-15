@@ -225,14 +225,16 @@ Release 1 installs the manager, every CRD it serves, its RBAC, and the
 immutable admin policy. The Helm release namespace places the manager.
 `manager.watchNamespaces` grants bounded watch authority. The quickstart uses
 `ExtensionManaged` capacity and does not install an Agent Sandbox controller.
-Preview the rendered release, then install it:
+Preview the rendered release, then install it. For the [controlled outbound scenario](../../networking/controlled-outbound-access/) only, set `EGRESS_OVERLAY` to its reviewed absolute values path before preview. Leave it unset for the standard installation:
 
 ```bash
+operator_overlay=()
+if [[ -n ${EGRESS_OVERLAY:-} ]]; then operator_overlay=(--values "$EGRESS_OVERLAY"); fi
 helm template kamiwaza-platform-operator \
   "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
   "${chart_version_args[@]}" \
   --namespace kamiwaza-examples-system \
-  --values operator-values.local.yaml \
+  --values operator-values.local.yaml "${operator_overlay[@]}" \
   --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
   --set-json 'image.pullSecrets=["kamiwaza-image-pull"]' \
   >/tmp/kamiwaza-platform-operator.yaml
@@ -247,7 +249,7 @@ manager_revision=$(helm install kamiwaza-platform-operator \
   "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
   "${chart_version_args[@]}" \
   --namespace kamiwaza-examples-system \
-  --values operator-values.local.yaml \
+  --values operator-values.local.yaml "${operator_overlay[@]}" \
   --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
   --set-json 'image.pullSecrets=["kamiwaza-image-pull"]' \
   --timeout=10m -o json | jq -er 'select(.info.status=="deployed") | .version')

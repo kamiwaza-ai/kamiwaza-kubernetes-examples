@@ -67,6 +67,22 @@ class RenderPlatformImagesTest(unittest.TestCase):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 RENDERER.render(metadata, selection)
 
+    def test_cli_rejects_malformed_capability_even_on_unselected_images(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "inventory.json"
+            for malformed in ([], "", "  ", None):
+                with self.subTest(capability=malformed):
+                    self.metadata["reviewedImages"][1]["capability"] = malformed
+                    path.write_text(json.dumps(self.metadata), encoding="utf-8")
+                    result = subprocess.run(
+                        [sys.executable, str(SCRIPT), str(path), "--capability", "durableData"],
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(result.returncode, 1)
+                    self.assertEqual(result.stdout, "")
+                    self.assertEqual(result.stderr.strip(), "error: reviewedImages[1].capability must be a nonempty string")
+
     def test_cli_output_matches_platform_values_shape(self):
         with tempfile.TemporaryDirectory() as directory:
             metadata_path = Path(directory) / "compatibility.json"

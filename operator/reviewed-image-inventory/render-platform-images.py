@@ -65,11 +65,14 @@ def selected_capabilities(images, requested):
         "(adminPolicy.images.pinned in the operator release), "
         "not platform image intent",
     )
-    available = {
-        image.get("capability")
-        for image in images
-        if isinstance(image, dict) and isinstance(image.get("capability"), str)
-    }
+    available = set()
+    for index, image in enumerate(images):
+        capability = image.get("capability")
+        require(
+            isinstance(capability, str) and capability.strip(),
+            f"reviewedImages[{index}].capability must be a nonempty string",
+        )
+        available.add(capability)
     unknown = sorted(selected - available)
     require(not unknown, "unknown capability selection: " + ", ".join(unknown))
     return selected

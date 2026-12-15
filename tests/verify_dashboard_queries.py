@@ -73,6 +73,23 @@ def main():
         check(tomo, "server-errors", {requests: "0 1 3"}, 0),
         check(tomo, "server-errors", {requests: "0 1 3", errors: "0 1 3"}, 3),
     ]
+    labels = 'namespace="lab",pod="api",container="server"'
+    counter = 'kube_pod_container_status_restarts_total{' + labels + '}'
+    waiting = 'kube_pod_container_status_waiting{' + labels + '}'
+    for panel in ["restarts", "oom", "pending", "failed", "crashloop", "image-pull"]:
+        tests.append(check(events, panel, {}, None))
+    for panel in ["pending", "failed"]:
+        phase = 'kube_pod_status_phase{' + labels + ',phase="' + panel.title() + '"}'
+        for value in [0, 1]:
+            tests.append(check(events, panel, {phase: f"{value}+0x2"}, value))
+    for panel, reason in [("crashloop", "CrashLoopBackOff"), ("image-pull", "ImagePullBackOff")]:
+        metric = 'kube_pod_container_status_waiting_reason{' + labels + ',reason="' + reason + '"}'
+        tests.append(check(events, panel, {waiting: "0+0x2"}, 0))
+        tests.append(check(events, panel, {waiting: "1+0x2", metric: "1+0x2"}, 1))
+    for panel in ["restarts", "oom"]:
+        reason = 'kube_pod_container_status_last_terminated_reason{' + labels + ',reason="OOMKilled"}'
+        tests.append(check(events, panel, {counter: "0+0x2"}, 0))
+        tests.append(check(events, panel, {counter: "0 0 1", reason: "1+0x2"}, 1))
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "queries.yaml"
         path.write_text(yaml.safe_dump({"tests": tests}))
