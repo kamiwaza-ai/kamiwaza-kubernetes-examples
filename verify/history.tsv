@@ -172,3 +172,15 @@ ts	id	event	commit	hash	note	result
 2026-12-15T21:09:44Z	workstation	run	0e192ec	5cfbc6e4b6102762	exit 0, 8.3 s	holds
 2026-12-15T21:09:53Z	workstation	sync	0e192ec	5cfbc6e4b6102762	Verify receipt conversion, retries with no existing-object writes, and bounded extension cleanup	holds
 2026-12-15T21:13:27Z	workstation	mutate	0e192ec	5cfbc6e4b6102762	killed 24, survived 0, invalid 0. 24 planted. Report in verify/mutation/workstation.txt	killed 24 of 24
+2026-12-15T21:26:48Z	inventory	run	fd3e6f7	45749443c16b7d8c	exit 0, 0.2 s	holds
+2026-12-15T21:26:48Z	inventory	sync	fd3e6f7	45749443c16b7d8c	Check history-free preparation, bundle repinning and scope notes	holds
+2026-12-15T21:26:52Z	inventory	mutate	fd3e6f7	45749443c16b7d8c	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-15T21:26:52Z	workstation	run	fd3e6f7	bb53e1838d7a0516	exit 0, 10.2 s	holds
+2026-12-15T21:27:02Z	workstation	sync	fd3e6f7	bb53e1838d7a0516	Refuse extension withdrawal on wrong context, namespace or original object	holds
+2026-12-15T21:30:54Z	workstation	mutate	fd3e6f7	bb53e1838d7a0516	killed 24, survived 1, invalid 0. 25 planted. Report in verify/mutation/workstation.txt	killed 24 of 25
+2026-12-15T21:31:35Z	inventory	run	634853a	45749443c16b7d8c	exit 0, 0.1 s	holds
+2026-12-15T21:31:35Z	inventory	sync	634853a	45749443c16b7d8c	Recheck published inventory with final namespace regression fixture	holds
+2026-12-15T21:31:38Z	inventory	mutate	634853a	45749443c16b7d8c	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-15T21:31:38Z	workstation	run	634853a	13d1b59c2383818e	exit 0, 8.7 s	holds
+2026-12-15T21:31:47Z	workstation	sync	634853a	13d1b59c2383818e	Require the original namespace before allowing an absent Job to count as expired	holds
+2026-12-15T21:35:37Z	workstation	mutate	634853a	13d1b59c2383818e	killed 25, survived 0, invalid 0. 25 planted. Report in verify/mutation/workstation.txt	killed 25 of 25

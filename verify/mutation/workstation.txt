@@ -1,11 +1,11 @@
 $ python3 -m unittest discover -s tests -p test_workstation_checks.py
 mutate workstation
 files monitoring/grafana-prometheus/tomo/connect-tomo.sh, troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh, extensions/remove-check.sh, security/ldap/keycloak-federation/keycloak-declarative-common.sh, security/ldap/keycloak-federation/apply-keycloak-ldap.sh, operations/apply-overrides-reinstall/compare-release.py, operator/quickstart/verify.sh, security/certificate-lifecycle/README.md
-planted 24 edits from the list you wrote.
-killed    24. The check failed on a planted defect.
+planted 25 edits from the list you wrote.
+killed    25. The check failed on a planted defect.
 survived  0. The check passed with the defect in place.
 invalid   0. The edit left code that does not parse, so it was not run.
-score     24 of 24 caught of the defects that ran, 100%.
+score     25 of 25 caught of the defects that ran, 100%.
 
 What this cannot show. A survivor is a defect the check did not notice, or an edit that changes nothing a person could see (an equivalent defect). Only a reader can tell which.
 A count is about the defects planted and says nothing about the ones that were not.
@@ -16,7 +16,7 @@ every defect
   killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:538  edit: ignore failed discovery. exit 1
   killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:283  edit: share PodMonitor between namespaces. exit 1
   killed    troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh:168  edit: hide denied read. exit 1
-  killed    extensions/remove-check.sh:47  edit: delete replacement instead of original. exit 1
+  killed    extensions/remove-check.sh:69  edit: delete replacement instead of original. exit 1
   killed    troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh:23  edit: allow ambiguous installations. exit 1
   killed    security/ldap/keycloak-federation/keycloak-declarative-common.sh:320  edit: allow unexpected client roles. exit 1
   killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:78  edit: ignore catalog installations. exit 1
@@ -37,3 +37,4 @@ every defect
   killed    security/ldap/keycloak-federation/keycloak-declarative-common.sh:210  edit: ignore mapper configuration. exit 1
   killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:166  edit: retry against replacement object. exit 1
   killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:167  edit: write an existing peer rather than verifying drift. exit 1
+  killed    extensions/remove-check.sh:19  edit: accept cleanup in a replaced namespace. exit 1

@@ -2,7 +2,7 @@
 # command: python3 -m unittest discover -s tests -p test_workstation_checks.py
 # defect: monitoring/grafana-prometheus/tomo/connect-tomo.sh:538 edit: ignore failed discovery
 # exit: 1
-# digest: f02ea5f67fe44438
+# digest: e6db6fcee7bfac5d
 FAIL  workstation. a planted defect made the check fail at monitoring/grafana-prometheus/tomo/connect-tomo.sh:538: edit: ignore failed discovery (exit 1)
 ..........F......................
 ======================================================================
@@ -15,6 +15,6 @@ Traceback (most recent call last):
 AssertionError: 0 == 0
 
 ----------------------------------------------------------------------
-Ran 33 tests in 8.823s
+Ran 33 tests in 8.431s
 
 FAILED (failures=1)

@@ -36,6 +36,6 @@ every defect
   killed    security/tls-trust/README.md:5  edit: custom CA link rendered as inline code. exit 1
   killed    operator/README.md:38  edit: category link inside inline code. exit 1
   killed    operator/quickstart/README.md:359  edit: incorrect cleanup fragment. exit 1
-  killed    README.md:64  edit: hide root category link in inline code. exit 1
-  killed    README.md:64  edit: inactive category image. exit 1
-  killed    README.md:64  edit: inactive category escape. exit 1
+  killed    README.md:59  edit: hide root category link in inline code. exit 1
+  killed    README.md:59  edit: inactive category image. exit 1
+  killed    README.md:59  edit: inactive category escape. exit 1
