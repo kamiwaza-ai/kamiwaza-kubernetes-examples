@@ -101,7 +101,7 @@ Do not run `helm test` during Preview. A failed installation or missing receipt 
 
 ## 4. Review the preview
 
-Use Python 3 with PyYAML and one exclusive change window. Record the installed release revision from step 3 and compare it with the deployed revision. Save the exact reviewed identities, source provenance and fingerprints with the approval, outside the checkout:
+Set `COMPARE` to the absolute path of [compare-release.py](../../operations/apply-overrides-reinstall/compare-release.py). Use Python 3 with PyYAML and one exclusive change window. Record the installed release revision from step 3 and compare it with the deployed revision. Save the exact reviewed identities, source provenance and fingerprints with the approval, outside the checkout:
 
 ```bash
 PREVIEW_RELEASE_REVISION=$(<"$receipt/revision")
@@ -123,32 +123,16 @@ transfer_args() {
 transfer_args
 helm --kube-context "$EXPECTED_CONTEXT" -n kamiwaza-examples get hooks kamiwaza --revision "$PREVIEW_RELEASE_REVISION" >"$receipt/hooks.yaml"
 helm template "${transfer[@]}" --is-upgrade >"$receipt/next.yaml"
-python3 - "$receipt" <<'PY'
-from pathlib import Path
-import sys, yaml
-
-root = Path(sys.argv[1])
-def documents(name):
-    return [doc for doc in yaml.safe_load_all((root / name).read_text()) if doc]
-
-ordinary, hooks = [], []
-for doc in documents('next.yaml'):
-    annotations = doc['metadata'].get('annotations') or {}
-    (hooks if 'helm.sh/hook' in annotations else ordinary).append(doc)
-for name, docs in [('live', documents('live.yaml')), ('candidate', ordinary),
-                   ('hooks', documents('hooks.yaml')), ('candidate-hooks', hooks)]:
-    (root / (name + '.normalized')).write_text(yaml.safe_dump_all(docs))
-PY
-cmp "$receipt/hooks.normalized" "$receipt/candidate-hooks.normalized"
-diff -u "$receipt/live.normalized" "$receipt/candidate.normalized" >"$receipt/change.diff" || test "$?" -eq 1
+python3 "${COMPARE:?}" "$receipt"
+test ! -s "$receipt/hooks.diff"
 approval() {
-  (cd "$receipt" && sha256sum reviewed.json platform.tgz installed.yaml revision created-uid live.yaml hooks.yaml next.yaml change.diff) |
+  (cd "$receipt" && sha256sum reviewed.json platform.tgz installed.yaml revision created-uid live.yaml hooks.yaml next.yaml live.diff hooks.diff) |
     sha256sum | cut -d' ' -f1
 }
 approval
 ```
 
-Compare the saved document with the supported source installation and every approved source identity. Stop if the hooks differ. Review the private `change.diff` for ordinary manifests. Only `adoption.mode`, `adoption.inventoryRevision` and `upgradeConfirmation` may change. Record the approved aggregate checksum separately.
+Compare the saved document with the supported source installation and every approved source identity. Stop if the hooks differ. Review the private `live.diff` for ordinary manifests. Only `adoption.mode`, `adoption.inventoryRevision` and `upgradeConfirmation` may change. Record the approved aggregate checksum separately.
 
 Require:
 

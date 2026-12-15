@@ -48,6 +48,21 @@ kubectl() {
                 self.assertEqual(result.returncode == 0, uid == 'approved', result.stderr)
                 self.assertEqual(result.stdout.strip(), 'delete:approved:8' if uid == 'approved' else '')
 
+    def test_private_helm_diff_separates_hooks_and_ordinary_changes(self):
+        tool = ROOT / 'operations/apply-overrides-reinstall/compare-release.py'
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            ordinary = dict(kind='ConfigMap', metadata=dict(name='example'), data=dict(private='synthetic-marker', mode='preview'))
+            hook = dict(kind='Pod', metadata=dict(name='probe', annotations={'helm.sh/hook': 'test'}))
+            (work / 'live.yaml').write_text(yaml.safe_dump(ordinary))
+            (work / 'hooks.yaml').write_text(yaml.safe_dump(hook))
+            ordinary['data']['mode'] = 'upgrade'
+            (work / 'next.yaml').write_text(yaml.safe_dump_all([ordinary, hook]))
+            result = subprocess.run(['python3', str(tool), tmp], check=True, capture_output=True, text=True)
+            self.assertNotIn('synthetic-marker', result.stdout + result.stderr)
+            self.assertIn('upgrade', (work / 'live.diff').read_text())
+            self.assertEqual((work / 'hooks.diff').read_text(), '')
+
     def test_apply_and_rollback_ignore_other_helm_context(self):
         apply = (ROOT / 'operations/apply-overrides-reinstall/README.md').read_text()
         rollback = (ROOT / 'operator/upgrades/README.md').read_text()
@@ -62,7 +77,8 @@ kubectl() {
 helm() {
   [[ $1 == --kube-context && $2 == fixture ]] || return 1
   case " $* " in
-    *' status '*) echo '{"version":3,"info":{"status":"deployed"}}';;
+    *' status '*) echo '{"name":"kamiwaza","namespace":"kamiwaza-examples","version":3,"info":{"status":"deployed"}}';;
+    *' get manifest '*|*' template '*) echo '{"kind":"ConfigMap","metadata":{"name":"fixture"}}';;
     *' upgrade '*) echo upgrade;;
     *' rollback '*) echo rollback;;
   esac
@@ -73,6 +89,7 @@ kubectl() {
   if [[ $* == *' get '* ]]; then echo "$LIVE"; fi
 }
 """, TMPDIR=tmp, HELM_KUBECONTEXT='other', EXPECTED_CONTEXT='fixture', LIVE=identity,
+                                 COMPARE=str(ROOT / 'operations/apply-overrides-reinstall/compare-release.py'),
                                  TARGET='platform', OLD_UID='approved', EXPECTED_REVISION='3',
                                  SOURCE_REVISION='2', CHART='local', OVERLAY='/dev/null')
                     self.assertEqual(result.returncode == 0, identity == 'approved', result.stderr)
@@ -99,6 +116,7 @@ helm() {
 kubectl() {
   case "$*" in
     'config current-context') echo fixture;;
+    *'get pvc,secret'*) echo '{"items":[{"kind":"Secret","metadata":{"name":"credential","uid":"two"}},{"kind":"PersistentVolumeClaim","metadata":{"name":"claim","uid":"one"}}]}';;
     *'get PersistentVolumeClaim claim'*) echo '{"kind":"PersistentVolumeClaim","metadata":{"name":"claim","uid":"one","labels":{"platform.kamiwaza.ai/uid":"original"}}}';;
     *'get Secret credential'*) echo '{"kind":"Secret","metadata":{"name":"credential","uid":"two","labels":{"platform.kamiwaza.ai/uid":"original"}}}';;
     *'get kamiwazaplatform kamiwaza -o json')
@@ -272,6 +290,50 @@ kubectl() {
             if catalog:
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn('metadataCatalog', result.stdout)
+
+    def test_models_require_current_status_and_ready_generation(self):
+        for observed, condition in [(2, 1), (1, 2), (2, None), (2, 2)]:
+            model = dict(metadata=dict(name='fixture-model', generation=2), spec=dict(state='running'),
+                         status=dict(phase='Ready', observedGeneration=observed, conditions=[
+                             dict(type='Ready', status='True', observedGeneration=condition)]))
+            result = run(DIAG, """
+timeout() { return 0; }
+kubectl() {
+  case "$*" in *'get modeldeployments.'*) echo "$MODELS";; esac
+}""", KAMIWAZA_PLATFORM='lab', MODELS=json.dumps(dict(items=[model])))
+            current = condition == observed == 2
+            self.assertEqual('all ModelDeployments match' in result.stdout, current)
+            self.assertEqual('readiness: fixture-model' in result.stdout, not current)
+
+    def test_certificate_cleanup_matches_created_release(self):
+        text = (ROOT / 'security/certificate-lifecycle/README.md').read_text()
+        cleanup = re.findall(r'```bash\n(.*?)```', text, re.S)[-1]
+        inventory = 'certificate_inventory()' + text.split('certificate_inventory()', 1)[1].split('\n}')[0] + '\n}\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            record = Path(tmp)
+            (record / 'install.json').write_text(json.dumps(dict(context='fixture', namespace='lab', uid='old', cluster='a', revision='1')))
+            script = record / 'cleanup.sh'
+            script.write_text(inventory + 'certificate_inventory old >"$cert_record/expected.json"\n' + cleanup)
+            for uid in ('old', 'replacement'):
+                result = run(script, """
+helm() {
+  [[ $1 == --kube-context && $2 == fixture ]] || return 1
+  case "$*" in
+    *status*) echo '{"namespace":"lab","name":"kamiwaza","version":1,"info":{"status":"deployed"}}';;
+    *uninstall*) echo removed;;
+  esac
+}
+kubectl() {
+  if [[ $1 == config ]]; then echo fixture; return; fi
+  [[ $1 == --context && $2 == fixture ]] || return 1
+  case "$*" in
+    *'get pvc,secret'*) echo '{"items":[{"kind":"PersistentVolumeClaim","metadata":{"name":"disk","uid":"one"}},{"kind":"Secret","metadata":{"name":"login","uid":"two"}}]}';;
+    *) echo '{"metadata":{"uid":"'"$LIVE"'"},"spec":{"clusterID":"a","deletionPolicy":"RetainData"}}';;
+  esac
+}
+""", NS='lab', cert_record=tmp, EXPECTED_CONTEXT='fixture', HELM_KUBECONTEXT='other', LIVE=uid)
+                self.assertEqual(result.returncode == 0, uid == 'old', result.stderr)
+                self.assertEqual('removed' in result.stdout, uid == 'old')
 
     def test_read_failures_reach_the_summary(self):
         result = run(DIAG, """

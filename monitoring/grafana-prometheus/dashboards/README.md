@@ -70,7 +70,7 @@ The sidecar loads ConfigMaps labelled `grafana_dashboard=1` into the **Kamiwaza*
 
 ## Install through the Grafana API
 
-For Grafana 13 without the sidecar, use the approved HTTPS origin of the default organization and a private, host-specific netrc file with dashboard write access. Use Bash and jq. This creates only missing dashboards. A conflict stops the import. Compare any existing object with the intended body before a separately approved update.
+For Grafana 13 without the sidecar, use the approved HTTPS origin of the default organization and a private, host-specific netrc file with dashboard write access. Use Bash and jq. This creates only missing dashboards. On a conflict, read the existing dashboard. Continue only when its API identity and full spec match. Stop on drift for a separately approved update.
 
 ```bash
 set -euo pipefail
@@ -86,7 +86,15 @@ for dashboard in monitoring/grafana-prometheus/dashboards/*.json; do
     "${GRAFANA_URL%/}/apis/dashboard.grafana.app/v2/namespaces/default/dashboards")
   case $code in
     201) jq -e --arg name "$name" '.kind=="Dashboard" and .metadata.name==$name' "$reply" >/dev/null ;;
-    409) echo "$dashboard already exists; review before replacing" >&2; exit 1 ;;
+    409)
+      [[ $name =~ ^kam-[0-9]{2}$ ]]
+      code=$(curl -sS --connect-timeout 5 --max-time 30 --netrc-file "$GRAFANA_NETRC" -o "$reply" -w '%{http_code}' \
+        "${GRAFANA_URL%/}/apis/dashboard.grafana.app/v2/namespaces/default/dashboards/$name")
+      test "$code" = 200
+      jq -e --slurpfile wanted "$dashboard" '
+        .apiVersion==$wanted[0].apiVersion and .kind=="Dashboard" and
+        .metadata.name==$wanted[0].metadata.name and .spec==$wanted[0].spec' "$reply" >/dev/null
+      echo "$dashboard already matches" ;;
     *) echo "$dashboard rejected: HTTP $code" >&2; exit 1 ;;
   esac
 done

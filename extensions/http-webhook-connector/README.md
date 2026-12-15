@@ -15,21 +15,21 @@ Deploy a native `Extension` with a signed receiver path. The operator verifies t
 
 ```bash
 set -euo pipefail
-kubectl create -f namespace.yaml
+kubectl --context "${EXPECTED_CONTEXT:?}" create -f namespace.yaml
 (
   umask 077
   keyfile=$(mktemp)
   trap 'rm -f "$keyfile"' EXIT
   openssl rand -hex 32 | tr -d '\n' > "$keyfile"
-  kubectl -n kw-webhook create secret generic webhook-signing \
+  kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook create secret generic webhook-signing \
     --from-file=WEBHOOK_SECRET="$keyfile"
 )
-kubectl -n kw-webhook annotate secret webhook-signing \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook annotate secret webhook-signing \
   extensions.kamiwaza.ai/bound-extension=webhook-connector \
   extensions.kamiwaza.ai/bound-package-digest=sha256:6c0cd7812c6615c780448827a0c9569dd5bdcc2bbbf87a3da97f816404c01bc1
-kubectl -n kw-webhook create secret generic webhook-check-credential \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook create secret generic webhook-check-credential \
   --from-file=token="${WEBHOOK_TOKEN_FILE:?Set the authorized lab token file}"
-kubectl -n kw-webhook create configmap edge-ca \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook create configmap edge-ca \
   --from-file=ca.crt="${EDGE_CA_FILE:?Set the approved internal edge CA file}"
 ```
 
@@ -38,12 +38,12 @@ kubectl -n kw-webhook create configmap edge-ca \
 Copy [operator-values.yaml](operator-values.yaml). Retain the existing watch namespaces, allowed extension namespaces, trust destinations, image prefixes, and domain settings. Merge the `runAsUserByImage` entry for the exact Python digest (UID 65532). Preserve the installed issuer settings, merge lists rather than replacing them and use a new policy revision. Use the same reviewed chart and image pins. If the platform hostname differs from the quickstart default, update `PLATFORM_DOMAIN` in the probe Job. If the namespace differs, update `EDGE_ADDRESS` too.
 
 ```bash
-helm upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
+helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
   "${chart_version_args[@]}" -n kamiwaza-examples-system \
   --reuse-values -f operator-values.local.yaml --rollback-on-failure --timeout=10m
-kubectl apply --server-side --field-manager=extension-owner -k .
-kubectl -n kw-webhook wait --for=condition=Ready extension/webhook-connector --timeout=15m
-kubectl -n kw-webhook get extension webhook-connector -o jsonpath='{.status.routes}{"\n"}'
+kubectl --context "${EXPECTED_CONTEXT:?}" apply --server-side --field-manager=extension-owner -k .
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook wait --for=condition=Ready extension/webhook-connector --timeout=15m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook get extension webhook-connector -o jsonpath='{.status.routes}{"\n"}'
 ```
 
 Check the `/hooks` route and backend in the Extension status. This is not an `HTTPRoute`. The hostname in the Extension declaration is checked by policy; Envoy matches the native extension route by path on the platform edge.
@@ -52,20 +52,28 @@ Check the `/hooks` route and backend in the Extension status. This is not an `HT
 
 ```bash
 set -euo pipefail
+umask 077
+checks=$(mktemp -d)
+printf 'Private Job receipts: %s\n' "$checks"
 check_delivery() {
-  job=$(kubectl create --dry-run=client -f webhook-check.yaml -o json |
+  local job receipt uid
+  receipt=$(kubectl --context "${EXPECTED_CONTEXT:?}" create --dry-run=client -f webhook-check.yaml -o json |
     jq --arg phase "$1" --arg key "$2" \
       '.spec.template.spec.containers[0].env += [{name:"CHECK_PHASE",value:$phase},{name:"EVENT_KEY",value:$key}]' |
-    kubectl create -f - -o name)
-  printf 'Check Job: %s\n' "$job"
-  if ! kubectl -n kw-webhook wait --for=condition=Complete "$job" --timeout=5m; then
-    kubectl -n kw-webhook get "$job" -o jsonpath='{.status.conditions}{"\n"}' || true
-    kubectl -n kw-webhook logs "$job" --tail=30 || true
+    kubectl --context "${EXPECTED_CONTEXT:?}" create -f - -o json | jq -e '{name:.metadata.name,uid:.metadata.uid}')
+  job=$(jq -er .name <<<"$receipt")
+  uid=$(jq -er .uid <<<"$receipt")
+  printf '%s\n' "$receipt" >"$checks/$job.json"
+  printf 'Check Job: %s UID %s\n' "$job" "$uid"
+  job="job/$job"
+  if ! kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook wait --for=condition=Complete "$job" --timeout=5m; then
+    printf 'Check failed. Keep the receipt for UID-checked cleanup.\n' >&2
     return 1
   fi
-  kubectl -n kw-webhook logs "$job"
+  test "$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook get "$job" -o jsonpath='{.metadata.uid}')" = "$uid"
+  kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook logs "$job"
 }
-kubectl -n kw-webhook rollout status deployment/webhook-receiver --timeout=5m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook rollout status deployment/webhook-receiver --timeout=5m
 check_delivery normal "$(openssl rand -hex 16)"
 ```
 
@@ -78,9 +86,9 @@ Use a fresh key for the outage. First prove that it is absent. If any step fails
 ```bash
 key=$(openssl rand -hex 16)
 check_delivery before "$key"
-kubectl -n kw-webhook scale deployment/webhook-receiver --replicas=0
-kubectl -n kw-webhook rollout status deployment/webhook-receiver --timeout=2m
-kubectl -n kw-webhook get pods -l app.kubernetes.io/name=webhook-receiver -o json |
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook scale deployment/webhook-receiver --replicas=0
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook rollout status deployment/webhook-receiver --timeout=2m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook get pods -l app.kubernetes.io/name=webhook-receiver -o json |
   jq -e '.items | length == 0'
 check_delivery submit "$key"
 ```
@@ -88,8 +96,8 @@ check_delivery submit "$key"
 Select the connector Pod by `kamiwaza.ai/extension=webhook-connector,kamiwaza.ai/component=connector`. Check `/hooks/healthz` on port 8080 inside that Pod. Require one queued entry before and after an approved replacement of that test Pod. Confirm the Pod UID changed and the state claim UID did not. Restore the receiver even if a check fails.
 
 ```bash
-kubectl -n kw-webhook scale deployment/webhook-receiver --replicas=1
-kubectl -n kw-webhook rollout status deployment/webhook-receiver --timeout=5m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook scale deployment/webhook-receiver --replicas=1
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook rollout status deployment/webhook-receiver --timeout=5m
 check_delivery after "$key"
 ```
 
@@ -97,4 +105,22 @@ Wait for an empty connector queue, then run `check_delivery after "$key"` again.
 
 ## Cleanup
 
-The check Jobs expire after ten minutes. Remove their test credentials once no Job uses them. Delete the Extension and test receiver. Keep the namespace and PVCs if you need evidence or preserved data. Remove only this example's policy entries after no workload uses them. Deleting the namespace also deletes its PVCs and Secrets.
+Jobs have a four-minute active deadline and expire ten minutes after completion. For each remaining Job, including timeouts, use its saved receipt and the original approved context. Do not remove a replacement. Stop on denied reads or mismatched identities.
+
+```bash
+set -euo pipefail
+test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
+name=$(jq -er .name "${CHECK_RECEIPT:?}")
+uid=$(jq -er .uid "$CHECK_RECEIPT")
+[[ $name =~ ^webhook-check-[a-z0-9]+$ ]]
+current=$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook get job "$name" --ignore-not-found -o jsonpath='{.metadata.uid}')
+if [[ -n $current ]]; then
+  test "$current" = "${uid:?}"
+  jq -n --arg uid "$uid" '{apiVersion:"v1",kind:"DeleteOptions",propagationPolicy:"Foreground",preconditions:{uid:$uid}}' |
+    kubectl --context "${EXPECTED_CONTEXT:?}" delete --raw "/apis/batch/v1/namespaces/kw-webhook/jobs/$name" -f - >/dev/null
+  kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook wait --for=delete "job/$name" --timeout=2m
+fi
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook get pods -l "batch.kubernetes.io/controller-uid=$uid" -o json | jq -e '.items==[]'
+```
+
+Remove the test credentials only after every Job and dependent Pod is gone. Delete the Extension and test receiver. Keep the namespace and PVCs if you need evidence or preserved data. Remove only this example's policy entries after no workload uses them. Deleting the namespace also deletes its PVCs and Secrets.

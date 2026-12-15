@@ -17,6 +17,11 @@ SCRIPT = yaml.safe_load(JOB.read_text())["spec"]["template"]["spec"]["containers
 
 
 class WebhookCheckTest(unittest.TestCase):
+    def test_unstarted_check_expires_before_client_timeout(self):
+        spec = yaml.safe_load(JOB.read_text())["spec"]
+        self.assertTrue(0 < spec["activeDeadlineSeconds"] < 300)
+        self.assertGreater(spec["ttlSecondsAfterFinished"], 0)
+
     def test_concurrent_receiver_replays_are_atomic(self):
         for filename in ("receiver.yaml", "receiver-unavailable.yaml"):
             docs = yaml.safe_load_all((JOB.parent / filename).read_text())

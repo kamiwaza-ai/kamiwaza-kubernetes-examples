@@ -50,6 +50,9 @@ check_install() {
 }
 retained() {
   local kind name uid owner=${1:?}
+  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NS" get pvc,secret -l "platform.kamiwaza.ai/uid=$owner" -o json |
+    jq -er '.items[] | [.kind,.metadata.name,.metadata.uid] | @tsv' | LC_ALL=C sort >"$baseline/actual.tsv" || return 1
+  cmp "$baseline/expected.tsv" "$baseline/actual.tsv" || return 1
   while IFS=$'\t' read -r kind name uid; do
     [[ $kind == PersistentVolumeClaim || $kind == Secret ]] || return 1
     kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NS" get "$kind" "${name:?}" -o json |

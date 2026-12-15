@@ -132,3 +132,13 @@ ts	id	event	commit	hash	note	result
 2026-12-15T19:39:54Z	workstation	run	b3b45b8	bd15f840935b50b4	exit 0, 4.8 s	holds
 2026-12-15T19:39:59Z	workstation	sync	b3b45b8	bd15f840935b50b4	Verified release contexts, retention and enabled components. PostgreSQL limit regression executed in pg_virtualenv.	holds
 2026-12-15T19:40:52Z	workstation	mutate	b3b45b8	bd15f840935b50b4	killed 11, survived 0, invalid 0. 11 planted. Report in verify/mutation/workstation.txt	killed 11 of 11
+2026-12-15T19:53:27Z	workstation	amend	54486b2	6ebe9cbfb1671324	was {"property":"Scope monitoring and diagnostics by source, enforce check receipts, honor explicit false for directory operations and distinguish missing databases and failed reads from healthy resources.","covers":"tests/test_workstation_checks.py,extensions/remove-check.sh,monitoring/grafana-prometheus/tomo/connect-tomo.sh,monitoring/grafana-prometheus/tomo/reporting.sql,security/ldap/keycloak-federation/keycloak-declarative-common.sh,security/ldap/keycloak-federation/apply-keycloak-ldap.sh,security/ldap/keycloak-federation/validate-keycloak-ldap.sh,security/ldap/keycloak-federation/revert-keycloak-ldap.sh,troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh,operator/quickstart/verify.sh,operator/deletion/README.md,operator/retention-recovery/README.md,operator/upgrades/README.md,operations/apply-overrides-reinstall/README.md","command":"python3 -m unittest discover -s tests -p test_workstation_checks.py","level":"sampled"} evidence: The certificate teardown and common manifest comparison are exercised by the workstation tests	unchecked
+2026-12-15T19:53:27Z	inventory	run	54486b2	82b3bbd09f540432	exit 0, 0.1 s	holds
+2026-12-15T19:53:27Z	inventory	sync	54486b2	82b3bbd09f540432	Check new review and recovery instructions	holds
+2026-12-15T19:53:30Z	inventory	mutate	54486b2	82b3bbd09f540432	killed 23, survived 0, invalid 0. 23 planted. Report in verify/mutation/inventory.txt	killed 23 of 23
+2026-12-15T19:53:30Z	webhook-recovery	run	54486b2	f066e76185064a5e	exit 0, 0.2 s	holds
+2026-12-15T19:53:31Z	webhook-recovery	sync	54486b2	f066e76185064a5e	The webhook check must finish before the client wait	holds
+2026-12-15T19:53:32Z	webhook-recovery	mutate	54486b2	f066e76185064a5e	killed 4, survived 0, invalid 0. 4 planted. Report in verify/mutation/webhook-recovery.txt	killed 4 of 4
+2026-12-15T19:53:32Z	workstation	run	54486b2	6ebe9cbfb1671324	exit 0, 4.2 s	holds
+2026-12-15T19:53:36Z	workstation	sync	54486b2	6ebe9cbfb1671324	Check private diff, certificate release identity and model generation	holds
+2026-12-15T19:54:59Z	workstation	mutate	54486b2	6ebe9cbfb1671324	killed 13, survived 0, invalid 0. 13 planted. Report in verify/mutation/workstation.txt	killed 13 of 13

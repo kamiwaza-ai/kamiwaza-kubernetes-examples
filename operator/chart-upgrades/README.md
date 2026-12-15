@@ -38,6 +38,8 @@ Use a private directory outside the checkout. Match both release identities and 
 
 ```bash
 set -euo pipefail
+umask 077
+: "${COMPARE:?Absolute path of operations/apply-overrides-reinstall/compare-release.py (Python 3 and PyYAML)}"
 # Set these values from the approved pre-upgrade installation record.
 check_release() {
   test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
@@ -92,16 +94,19 @@ Reconcile each `.target.yaml` file with the target schema and defaults. Set the 
 ```bash
 operator_args=(kamiwaza-platform-operator "$CHART_REPOSITORY/kamiwaza-platform-operator" --version "$CHART_VERSION" --namespace kamiwaza-examples-system --values "$work/operator-values.target.yaml")
 platform_args=(kamiwaza "$CHART_REPOSITORY/kamiwaza-platform" --version "$CHART_VERSION" --namespace kamiwaza-examples --values "$work/platform-values.target.yaml")
-helm --kube-context "${EXPECTED_CONTEXT:?}" template "${operator_args[@]}" >"$work/operator.next"
-helm --kube-context "${EXPECTED_CONTEXT:?}" template "${platform_args[@]}" >"$work/platform.next"
-helm --kube-context "${EXPECTED_CONTEXT:?}" get manifest kamiwaza-platform-operator -n kamiwaza-examples-system >"$work/operator.live"
-helm --kube-context "${EXPECTED_CONTEXT:?}" get manifest kamiwaza -n kamiwaza-examples >"$work/platform.live"
-for release in operator platform; do
-  diff -u "$work/$release.live" "$work/$release.next" || test "$?" -eq 1
-done
+mkdir "$work/operator" "$work/platform"
+helm --kube-context "$EXPECTED_CONTEXT" template "${operator_args[@]}" --is-upgrade >"$work/operator/next.yaml"
+helm --kube-context "$EXPECTED_CONTEXT" template "${platform_args[@]}" --is-upgrade >"$work/platform/next.yaml"
+review_release() {
+  helm --kube-context "$EXPECTED_CONTEXT" get manifest "$1" -n "$2" --revision "$3" >"$4/live.yaml"
+  helm --kube-context "$EXPECTED_CONTEXT" get hooks "$1" -n "$2" --revision "$3" >"$4/hooks.yaml"
+  python3 "$COMPARE" "$4"
+}
+review_release kamiwaza-platform-operator kamiwaza-examples-system "$OP_REV" "$work/operator"
+review_release kamiwaza kamiwaza-examples "$EXPECTED_REVISION" "$work/platform"
 ```
 
-Stop on render errors or any unexpected difference. Confirm each original revision is still current immediately before its upgrade. Repeat review if any input changed.
+Review both private diffs for each release without printing them in logs. Stop on render errors or any unexpected difference. Confirm each original revision is still current immediately before its upgrade. Repeat review if any input changed.
 
 Review the rendered CRDs, ServiceAccount, manager Deployment, admin policy
 ConfigMap, Roles, RoleBindings, and optional overlays. Verify that the manager

@@ -118,7 +118,7 @@ set -euo pipefail
 test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
 test "$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')" = "${OLD_UID:?}"
 helm --kube-context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples status kamiwaza -o json |
-  jq -e --arg rev "${EXPECTED_REVISION:?}" '(.version | tostring)==$rev'
+  jq -e --arg rev "${EXPECTED_REVISION:?}" '.info.status=="deployed" and .name=="kamiwaza" and .namespace=="kamiwaza-examples" and (.version | tostring)==$rev'
 [[ ${SOURCE_REVISION:?Set the approved pre-upgrade revision} =~ ^[1-9][0-9]*$ ]]
 (( SOURCE_REVISION < EXPECTED_REVISION ))
 helm --kube-context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples rollback kamiwaza "$SOURCE_REVISION" --timeout=10m

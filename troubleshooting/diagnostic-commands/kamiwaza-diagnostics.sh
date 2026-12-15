@@ -163,18 +163,24 @@ done
 # ---------------------------------------------------------------
 section "Model deployments"
 # ---------------------------------------------------------------
-if ! MODELS=$(kubectl --request-timeout=15s -n "$NAMESPACE" get modeldeployments.serving.kamiwaza.io \
-  -o custom-columns='NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,REASON:.status.conditions[?(@.type=="Ready")].reason,PHASE:.status.phase' \
-  --no-headers); then
+if ! MODELS=$(kubectl --request-timeout=15s -n "$NAMESPACE" get modeldeployments.serving.kamiwaza.io -o json |
+  jq -ec '.items | arrays'); then
   fail "cannot list ModelDeployments"
-elif [ -z "$MODELS" ]; then
+elif [[ $MODELS == '[]' ]]; then
   pass "no ModelDeployments"
 else
-  echo "$MODELS" | indent
-  if echo "$MODELS" | awk '$2 != "True"' | grep -q .; then
-    warn "ModelDeployment(s) not Ready"
+  if ! unhealthy=$(jq -r '.[] | .metadata.generation as $g |
+    select((($g|type)=="number" and .status.observedGeneration==$g and
+      (if .spec.state=="paused" or .spec.state=="stopped" then
+        .spec.state as $state | any(.status.conditions[]?; .type=="Ready" and .observedGeneration==$g and
+          .status=="False" and .reason==(if $state=="paused" then "Paused" else "Stopped" end))
+      else .status.phase=="Ready" and any(.status.conditions[]?; .type=="Ready" and .status=="True" and .observedGeneration==$g) end)) | not) |
+    .metadata.name // "unnamed model"' <<<"$MODELS"); then
+    fail "invalid ModelDeployment status"
+  elif [[ -n $unhealthy ]]; then
+    fail "stale or missing ModelDeployment readiness: $unhealthy"
   else
-    pass "all ModelDeployments Ready"
+    pass "all ModelDeployments match their requested state at the current generation"
   fi
 fi
 

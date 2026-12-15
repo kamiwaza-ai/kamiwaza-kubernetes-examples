@@ -190,12 +190,14 @@ In the original preview shell, restore only if the exercise revision is still cu
 ```bash
 test "$(revision)" = "${EXERCISE_REVISION:?}"
 restore=(kamiwaza "$CHART" -n kamiwaza-examples -f "$work/current.yaml")
-helm --kube-context "${EXPECTED_CONTEXT:?}" get manifest kamiwaza -n kamiwaza-examples --revision "$EXERCISE_REVISION" >"$work/exercise.yaml"
-helm --kube-context "${EXPECTED_CONTEXT:?}" template "${restore[@]}" --is-upgrade >"$work/restored.yaml"
-diff -u "$work/exercise.yaml" "$work/restored.yaml" || test "$?" -eq 1
+restore_dir=$(mktemp -d "$work/restore.XXXXXXXX")
+helm --kube-context "$EXPECTED_CONTEXT" get manifest kamiwaza -n kamiwaza-examples --revision "$EXERCISE_REVISION" >"$restore_dir/live.yaml"
+helm --kube-context "$EXPECTED_CONTEXT" get hooks kamiwaza -n kamiwaza-examples --revision "$EXERCISE_REVISION" >"$restore_dir/hooks.yaml"
+helm --kube-context "$EXPECTED_CONTEXT" template "${restore[@]}" --is-upgrade >"$restore_dir/next.yaml"
+python3 "${COMPARE:?}" "$restore_dir"
 ```
 
-Stop on drift. After approval:
+Inspect both private diffs for ordinary manifests and hooks. Stop on drift. After approval:
 
 ```bash
 test "$(revision)" = "$EXERCISE_REVISION"

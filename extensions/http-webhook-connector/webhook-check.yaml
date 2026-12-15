@@ -4,6 +4,7 @@ metadata:
   generateName: webhook-check-
   namespace: kw-webhook
 spec:
+  activeDeadlineSeconds: 240
   backoffLimit: 0
   ttlSecondsAfterFinished: 600
   template:

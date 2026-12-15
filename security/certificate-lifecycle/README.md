@@ -35,45 +35,72 @@ Replace `example-rwo`, `example-ca`, and the `*.example.invalid` domains. Never 
 
 ## Apply and verify
 
-Run one variant at a time. Reuse the quickstart chart inputs, pull and license Secrets, and matching transport pins for a source chart. Use the variant namespace in place of `kamiwaza-examples`.
+Run one variant at a time. Reuse the quickstart chart inputs, pull and license Secrets, and matching transport pins for a source chart. Use a fresh dedicated installation and the variant namespace in place of `kamiwaza-examples`. Start without either release. Prepare credentials in the new namespace before installing. Set `EXPECTED_CONTEXT` from the approved installation plan.
 
 ```bash
+set -euo pipefail
+umask 077
+test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
+cert_record=$(mktemp -d)
+printf 'Private exercise record: %s\n' "$cert_record"
 export MODE=platform-issued   # or external-controller, administrator-supplied
 export NS=kw-cert-platform    # or kw-cert-controller, kw-cert-supplied
 cd security/certificate-lifecycle
 
-kubectl apply -f variants/${MODE}/namespace.yaml
+declared=$(kubectl --context "${EXPECTED_CONTEXT:?}" create --dry-run=client -f "variants/$MODE/namespace.yaml" -o jsonpath='{.metadata.name}')
+test "$declared" = "$NS"
+kubectl --context "${EXPECTED_CONTEXT:?}" create -f "variants/$MODE/namespace.yaml"
+```
+
+Create only the required pull and license Secrets through the approved private procedure. Stop if a release already exists.
+
+```bash
 
 # Operator release: the manager and the variant policy.
-helm upgrade --install kamiwaza-platform-operator \
+helm --kube-context "${EXPECTED_CONTEXT:?}" install kamiwaza-platform-operator \
   "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
   "${chart_version_args[@]}" \
   --namespace kamiwaza-examples-system \
   --values variants/${MODE}/operator-values.yaml \
   --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
   --set-json 'image.pullSecrets=["kamiwaza-image-pull"]' \
-  --rollback-on-failure --timeout=10m
-kubectl -n kamiwaza-examples-system rollout status deployment/kamiwaza-platform-operator --timeout=5m
+  --timeout=10m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system rollout status deployment/kamiwaza-platform-operator --timeout=5m
 
 # Platform release: the KamiwazaPlatform.
-helm upgrade --install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
+helm --kube-context "${EXPECTED_CONTEXT:?}" install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
   "${chart_version_args[@]}" \
   --namespace "${NS}" \
   --values variants/${MODE}/platform-values.yaml \
-  --timeout=5m
-kubectl -n "${NS}" wait --for=condition=Ready \
+  --timeout=5m -o json | jq -er '.version' >"$cert_record/revision"
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait --for=condition=Ready \
   kamiwazaplatforms.platform.kamiwaza.ai/kamiwaza --timeout=30m
 
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$NS" get kamiwazaplatform kamiwaza -o json |
+  jq -e --arg context "$EXPECTED_CONTEXT" --arg revision "$(<"$cert_record/revision")" '
+    select(.spec.deletionPolicy=="RetainData" and (.spec.clusterID|length)>0 and (.metadata.uid|length)>0) |
+    {context:$context, namespace:.metadata.namespace, uid:.metadata.uid, cluster:.spec.clusterID, revision:$revision}' >"$cert_record/install.json"
+certificate_inventory() {
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$NS" get pvc,secret -l "platform.kamiwaza.ai/uid=$1" -o json |
+    jq -eS '[.items[] | select(.metadata.deletionTimestamp==null) | [.kind,.metadata.name,.metadata.uid]] |
+      select(any(.[]; .[0]=="PersistentVolumeClaim") and any(.[]; .[0]=="Secret")) | sort'
+}
+certificate_inventory "$(jq -er .uid "$cert_record/install.json")" >"$cert_record/expected.json"
+```
+
+Review and protect both receipts against the expected claims and generated Secrets. Stop on omissions. Keep the functions in this shell. Do not recreate a lost receipt from current state.
+
+```bash
 # The handshake check.
 set -euo pipefail
 handshake() {
   local job name uid
-  job=$(kubectl -n "$NS" create -f "variants/$MODE/certificate-checks.yaml" -o json) || return 1
+  job=$(kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" create -f "variants/$MODE/certificate-checks.yaml" -o json) || return 1
   name=$(jq -er .metadata.name <<<"$job") || return 1
   uid=$(jq -er .metadata.uid <<<"$job") || return 1
-  kubectl -n "$NS" wait --for=condition=complete "job/$name" --timeout=5m >&2 || return 1
-  kubectl -n "$NS" logs "job/$name" || return 1
-  test "$uid" = "$(kubectl -n "$NS" get job "$name" -o jsonpath='{.metadata.uid}')"
+  kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" wait --for=condition=complete "job/$name" --timeout=5m >&2 || return 1
+  kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" logs "job/$name" || return 1
+  test "$uid" = "$(kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" get job "$name" -o jsonpath='{.metadata.uid}')"
 }
 handshake
 ```
@@ -83,11 +110,11 @@ The check completes one TLS handshake to the platform domain with only the publi
 Read the transport state:
 
 ```bash
-kubectl -n "${NS}" get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
   -o jsonpath='{range .status.components[?(@.name=="trust")]}{.state}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
-kubectl -n "${NS}" get configmap kamiwaza-trust-bundle \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get configmap kamiwaza-trust-bundle \
   -o jsonpath='{.metadata.labels.transport\.kamiwaza\.ai/bundle-digest}{"\t"}{.metadata.labels.transport\.kamiwaza\.ai/policy-revision}{"\n"}'
-kubectl -n kamiwaza-examples-system get configmap \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system get configmap \
   "kamiwaza-${NS}-kamiwaza-authority-generations" -o jsonpath='{.data}' | jq -r 'keys[]'
 ```
 
@@ -105,8 +132,8 @@ Apply one request with a field manager that Helm does not use:
 
 ```bash
 sed "s/namespace: kw-cert-platform/namespace: ${NS}/" rotation/renew-certificate.yaml |
-  kubectl apply --server-side --field-manager=platform-operator-user -f -
-kubectl -n "${NS}" get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+  kubectl --context "${EXPECTED_CONTEXT:?}" apply --server-side --field-manager=platform-operator-user -f -
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
   -o jsonpath='{range .status.components[?(@.name=="trust")]}{.state}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
 ```
 
@@ -116,8 +143,8 @@ Reapplying an unchanged request does not start another operation. Before repeati
 
 ```bash
 sed "s/namespace: kw-cert-platform/namespace: ${NS:?select the same namespace}/" rotation/clear-request.yaml |
-  kubectl apply --server-side --field-manager=platform-operator-user -f -
-kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o json |
+  kubectl --context "${EXPECTED_CONTEXT:?}" apply --server-side --field-manager=platform-operator-user -f -
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get kamiwazaplatform kamiwaza -o json |
   jq -e '(.metadata.annotations // {}) | has("transport.kamiwaza.ai/rotate-authority") or has("transport.kamiwaza.ai/rotate-operation") | not'
 ```
 
@@ -129,7 +156,7 @@ For key replacement, select a listener whose leaf is issued by the **Server** au
 before=$(handshake)
 printf '%s\n' "$before"
 sed "s/namespace: kw-cert-platform/namespace: ${NS}/" rotation/replace-key.yaml |
-  kubectl apply --server-side --field-manager=platform-operator-user -f -
+  kubectl --context "${EXPECTED_CONTEXT:?}" apply --server-side --field-manager=platform-operator-user -f -
 ```
 
 Wait for the approved window. Watch the authority ledger and trust component, not just platform Ready. Stop at the approved window's deadline and report incomplete if deferred or if evidence is missing. Record the replacement Server generation, the overlap with the retiring anchor, consumer adoption and final retirement. Require a different generation for this request, a new issuer fingerprint and `TransportReady` after retirement. Compare each with the issuer's records. Do not count an unrelated ledger update.
@@ -153,16 +180,24 @@ When another party holds the key (`ControllerIssued`, `AdministratorSupplied`), 
 Restart the manager once during replacement:
 
 ```bash
-kubectl -n kamiwaza-examples-system rollout restart deployment/kamiwaza-platform-operator
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system rollout restart deployment/kamiwaza-platform-operator
 ```
 
 Reconciliation resumes the observed phase from the ledger ConfigMap, without duplicate key generation or early anchor retirement. Malformed input, trust mismatch, and issuer timeout keep the last valid identity and report a cause-specific reason.
 
 ```bash
 # Handshake Jobs expire automatically. Confirm the original dedicated release and retention policy.
-kubectl -n "$NS" get kamiwazaplatform kamiwaza -o json | jq -e '.spec.deletionPolicy == "RetainData"'
-helm uninstall kamiwaza --namespace "${NS}"
-kubectl -n "${NS}" get pvc
+set -euo pipefail
+test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
+original=$(<"${cert_record:?}/install.json")
+jq -e --arg context "$EXPECTED_CONTEXT" --arg ns "$NS" '.context==$context and .namespace==$ns' <<<"$original"
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$NS" get kamiwazaplatform kamiwaza -o json |
+  jq -e --argjson original "$original" '.metadata.uid==$original.uid and .spec.clusterID==$original.cluster and .spec.deletionPolicy=="RetainData"'
+certificate_inventory "$(jq -er .uid <<<"$original")" | cmp "$cert_record/expected.json" -
+helm --kube-context "${EXPECTED_CONTEXT:?}" -n "$NS" status kamiwaza -o json |
+  jq -e --argjson original "$original" '.info.status=="deployed" and .name=="kamiwaza" and .namespace==$original.namespace and (.version|tostring)==$original.revision'
+helm --kube-context "${EXPECTED_CONTEXT:?}" uninstall kamiwaza --namespace "$NS"
+certificate_inventory "$(jq -er .uid <<<"$original")" | cmp "$cert_record/expected.json" -
 ```
 
 `RetainData` keeps the platform PVCs. Administrator-supplied and controller-owned Secrets stay untouched. Delete the namespace only when the PVCs are no longer needed.

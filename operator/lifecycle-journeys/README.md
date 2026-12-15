@@ -41,21 +41,21 @@ Apply the fixture with the source field manager. Then prove that the source serv
 set -euo pipefail
 umask 077
 record=$(mktemp -d)
-kubectl apply --server-side --field-manager=legacy-helmfile -k adoption
-job=$(kubectl create -f adoption/pre-change-check.yaml -o json)
+kubectl --context "${EXPECTED_CONTEXT:?}" apply --server-side --field-manager=legacy-helmfile -k adoption
+job=$(kubectl --context "${EXPECTED_CONTEXT:?}" create -f adoption/pre-change-check.yaml -o json)
 name=$(jq -er .metadata.name <<<"$job")
 uid=$(jq -er .metadata.uid <<<"$job")
 printf 'Source check Job: %s UID %s\n' "$name" "$uid"
-if ! kubectl -n "$NS" wait --for=condition=complete "job/$name" --timeout=5m; then
+if ! kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" wait --for=condition=complete "job/$name" --timeout=5m; then
   printf 'Stop. Inspect Job %s only after matching UID %s.\n' "$name" "$uid" >&2
   exit 1
 fi
-test "$uid" = "$(kubectl -n "$NS" get job "$name" -o jsonpath='{.metadata.uid}')"
-kubectl -n "${NS}" wait --for=jsonpath='{.status.phase}'=Bound pvc/legacy-core-data --timeout=5m
-kubectl -n "${NS}" get service/core-api pvc/legacy-core-data configmap/not-in-adoption-allowlist \
+test "$uid" = "$(kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" get job "$name" -o jsonpath='{.metadata.uid}')"
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait --for=jsonpath='{.status.phase}'=Bound pvc/legacy-core-data --timeout=5m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get service/core-api pvc/legacy-core-data configmap/not-in-adoption-allowlist \
   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid \
   > "$record/adoption-fixture-before.txt"
-kubectl -n "${NS}" get service/core-api pvc/legacy-core-data -o json --show-managed-fields \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get service/core-api pvc/legacy-core-data -o json --show-managed-fields \
   | jq -r '.items[] | .kind + "\t" + ([.metadata.managedFields[].manager] | unique | join(","))'
 ```
 
@@ -64,19 +64,19 @@ The last command lists the field managers of each allowlisted resource. Every ma
 ## 2. Grant adoption authority
 
 ```bash
-helm upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
+helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
   "${chart_version_args[@]}" --namespace kamiwaza-examples-system \
   --values "${QUICKSTART}/operator-values.local.yaml" \
   --values ../adoption/operator-values.yaml \
   --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
   --set-json 'image.pullSecrets=["kamiwaza-image-pull"]'
-kubectl -n kamiwaza-examples-system rollout status deployment/kamiwaza-platform-operator --timeout=5m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system rollout status deployment/kamiwaza-platform-operator --timeout=5m
 ```
 
 ## 3. Create platform intent in Preview mode
 
 ```bash
-helm install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
+helm --kube-context "${EXPECTED_CONTEXT:?}" install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
   "${chart_version_args[@]}" --namespace "${NS}" \
   --values "${QUICKSTART}/platform-values.local.yaml" \
   --values adoption/adoption-values.yaml
@@ -87,10 +87,10 @@ Do not run `helm test`. The platform stays blocked during Preview.
 ## 4. Review the preview
 
 ```bash
-kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.status.adoption}{"\n"}' | jq .
-kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.status.adoption}{"\n"}' | jq .
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get kamiwazaplatform kamiwaza \
   -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\t"}{.observedGeneration}{"\n"}{end}'
-REVISION="$(kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.status.adoption.inventoryRevision}')"
+REVISION="$(kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.status.adoption.inventoryRevision}')"
 echo "${#REVISION}"
 ```
 
@@ -109,17 +109,17 @@ Run `helm upgrade` with the same values again. The inventory revision must not c
 Change an allowlisted resource after the preview. Then request transfer with the old revision.
 
 ```bash
-kubectl -n "${NS}" annotate service core-api example.invalid/drift=after-preview
-helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" annotate service core-api example.invalid/drift=after-preview
+helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
   "${chart_version_args[@]}" --namespace "${NS}" \
   --values "${QUICKSTART}/platform-values.local.yaml" \
   --values adoption/adoption-values.yaml \
   --set spec.adoption.mode=Explicit \
   --set-string spec.upgradeConfirmation=1.3.0 \
   --set-string spec.adoption.inventoryRevision="${REVISION}"
-kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get kamiwazaplatform kamiwaza \
   -o jsonpath='{range .status.conditions[?(@.type=="Blocked")]}{.status}{"\t"}{.reason}{"\n"}{end}'
-kubectl -n "${NS}" get service core-api -o jsonpath='{.metadata.ownerReferences}{"\n"}'
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get service core-api -o jsonpath='{.metadata.ownerReferences}{"\n"}'
 ```
 
 Require `Blocked=True` with reason `AdoptionInventoryChanged`, and no owner reference on the Service. The operator never transfers a resource that changed after its preview.
@@ -127,14 +127,36 @@ Require `Blocked=True` with reason `AdoptionInventoryChanged`, and no owner refe
 Return to Preview, remove the drift with the source manager, and read the new revision:
 
 ```bash
-kubectl -n "${NS}" annotate service core-api example.invalid/drift-
-helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
+helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
   "${chart_version_args[@]}" --namespace "${NS}" \
-  --values "${QUICKSTART}/platform-values.local.yaml" \
+  --reset-values --values "${QUICKSTART}/platform-values.local.yaml" \
   --values adoption/adoption-values.yaml
-kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
-  -o jsonpath='{range .status.conditions[?(@.type=="Blocked")]}{.reason}{"\n"}{end}'
-REVISION="$(kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.status.adoption.inventoryRevision}')"
+preview_revision() {
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$NS" get kamiwazaplatform kamiwaza -o json |
+    jq -er '.metadata.generation as $g | select(.spec.adoption.mode=="Preview" and
+      .status.observedGeneration==$g and (.status.adoption.transferStarted!=true) and
+      (.status.adoption.transferAuthorized!=true) and any(.status.conditions[];
+        .type=="Blocked" and .status=="True" and .reason=="AdoptionPreviewReady" and .observedGeneration==$g)) |
+      .status.adoption.inventoryRevision | select(test("^[0-9a-f]{64}$"))'
+}
+```
+
+Leave the annotation in place until the following read succeeds. If the controller is still reconciling, repeat **only the read** during a five-minute window. On timeout, stop with the annotation intact.
+
+```bash
+DRIFT_REVISION=$(preview_revision)
+test "$DRIFT_REVISION" != "$REVISION"
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" get service core-api -o json |
+  jq -e '.metadata.annotations["example.invalid/drift"]=="after-preview" and ((.metadata.ownerReferences // [])|length)==0'
+```
+
+Only after that gate, remove drift while still in Preview. Wait for a distinct revision by repeating only the final read and comparison for up to five minutes. Stop on timeout. Review the entire new inventory as in step 4 and save its approved revision separately.
+
+```bash
+test "$(preview_revision)" = "${DRIFT_REVISION:?}"
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" annotate service core-api example.invalid/drift-
+REVISION=$(preview_revision)
+test "$REVISION" != "$DRIFT_REVISION"
 ```
 
 Require `AdoptionPreviewReady` before you continue. The revision represents normalized inventory contents. It can match the first revision when the contents match. If Preview reports a field-manager conflict, verify the source manager before you approve it.
@@ -142,23 +164,26 @@ Require `AdoptionPreviewReady` before you continue. The revision represents norm
 ## 6. Transfer explicitly
 
 ```bash
-helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
+test "${APPROVED_REVISION:?}" = "${REVISION:?}"
+test "$REVISION" != "${DRIFT_REVISION:?}"
+test "$(preview_revision)" = "$REVISION"
+helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
   "${chart_version_args[@]}" --namespace "${NS}" \
   --values "${QUICKSTART}/platform-values.local.yaml" \
   --values adoption/adoption-values.yaml \
   --set spec.adoption.mode=Explicit \
   --set-string spec.upgradeConfirmation=1.3.0 \
   --set-string spec.adoption.inventoryRevision="${REVISION}"
-kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get kamiwazaplatform kamiwaza \
   -o jsonpath='{.status.adoption.transferStarted}{"\t"}{.status.adoption.transferAuthorized}{"\n"}'
 ```
 
 Restart the manager once after `transferStarted` is `true`. Reconciliation must continue from the observed ownership.
 
 ```bash
-kubectl -n kamiwaza-examples-system rollout restart deployment/kamiwaza-platform-operator
-kubectl -n kamiwaza-examples-system rollout status deployment/kamiwaza-platform-operator --timeout=5m
-helm -n "${NS}" test kamiwaza --timeout 45m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system rollout restart deployment/kamiwaza-platform-operator
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system rollout status deployment/kamiwaza-platform-operator --timeout=5m
+helm --kube-context "${EXPECTED_CONTEXT:?}" -n "${NS}" test kamiwaza --timeout 45m
 ```
 
 The expected proof is transfer of the allowed objects with their original UIDs.
@@ -168,14 +193,14 @@ that separately. It does not qualify a real platform upgrade.
 ## 7. Verify
 
 ```bash
-UID_NOW="$(kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')"
-kubectl -n "${NS}" get service/core-api pvc/legacy-core-data configmap/not-in-adoption-allowlist \
+UID_NOW="$(kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')"
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get service/core-api pvc/legacy-core-data configmap/not-in-adoption-allowlist \
   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid \
   | diff "$record/adoption-fixture-before.txt" -
-kubectl -n "${NS}" get pvc legacy-core-data \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get pvc legacy-core-data \
   -o jsonpath='{.metadata.labels.platform\.kamiwaza\.ai/uid}{"\t"}{.metadata.annotations.platform\.kamiwaza\.ai/adoption-revision}{"\n"}'
-kubectl -n "${NS}" get service core-api -o jsonpath='{.metadata.ownerReferences[0].uid}{"\n"}'
-kubectl -n "${NS}" get configmap not-in-adoption-allowlist -o jsonpath='{.metadata.ownerReferences}{.metadata.labels}{"\n"}'
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get service core-api -o jsonpath='{.metadata.ownerReferences[0].uid}{"\n"}'
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get configmap not-in-adoption-allowlist -o jsonpath='{.metadata.ownerReferences}{.metadata.labels}{"\n"}'
 ```
 
 Pass criteria:
@@ -190,13 +215,13 @@ Pass criteria:
 Remove the fixture objects that the platform does not use. Then return the platform release to the quickstart values.
 
 ```bash
-kubectl -n "${NS}" delete deployment legacy-core-head
-kubectl -n "${NS}" delete configmap not-in-adoption-allowlist
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" delete deployment legacy-core-head
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" delete configmap not-in-adoption-allowlist
 # The generated check expires automatically.
-helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
+helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
   "${chart_version_args[@]}" --namespace "${NS}" \
   --values "${QUICKSTART}/platform-values.local.yaml"
-helm upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
+helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
   "${chart_version_args[@]}" --namespace kamiwaza-examples-system \
   --values "${QUICKSTART}/operator-values.local.yaml" \
   --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
