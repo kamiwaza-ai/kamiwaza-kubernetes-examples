@@ -184,3 +184,15 @@ ts	id	event	commit	hash	note	result
 2026-12-15T21:31:38Z	workstation	run	634853a	13d1b59c2383818e	exit 0, 8.7 s	holds
 2026-12-15T21:31:47Z	workstation	sync	634853a	13d1b59c2383818e	Require the original namespace before allowing an absent Job to count as expired	holds
 2026-12-15T21:35:37Z	workstation	mutate	634853a	13d1b59c2383818e	killed 25, survived 0, invalid 0. 25 planted. Report in verify/mutation/workstation.txt	killed 25 of 25
+2026-12-15T21:50:03Z	inventory	run	0d9461e	1f2751d9b88787f3	exit 0, 0.1 s	holds
+2026-12-15T21:50:04Z	inventory	sync	0d9461e	1f2751d9b88787f3	Check the in-place probe, selected scrape, production and application guides	holds
+2026-12-15T21:50:07Z	inventory	mutate	0d9461e	1f2751d9b88787f3	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-15T21:50:07Z	workstation	run	0d9461e	4856ae578d81355c	exit 0, 8.5 s	holds
+2026-12-15T21:50:16Z	workstation	sync	0d9461e	4856ae578d81355c	Require original target receipts, known monitoring peer outcomes and successful edge reads	holds
+2026-12-15T21:54:30Z	workstation	mutate	0d9461e	4856ae578d81355c	killed 26, survived 1, invalid 0. 27 planted. Report in verify/mutation/workstation.txt	killed 26 of 27
+2026-12-15T21:55:10Z	inventory	run	9b994ba	1f2751d9b88787f3	exit 0, 0.2 s	holds
+2026-12-15T21:55:10Z	inventory	sync	9b994ba	1f2751d9b88787f3	Confirm inventory with final withdrawal fixtures	holds
+2026-12-15T21:55:14Z	inventory	mutate	9b994ba	1f2751d9b88787f3	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-15T21:55:14Z	workstation	run	9b994ba	788fc257e4862110	exit 0, 9.4 s	holds
+2026-12-15T21:55:23Z	workstation	sync	9b994ba	788fc257e4862110	An unrecorded live or unreadable monitor blocks withdrawal even with a healthy policy	holds
+2026-12-15T21:59:27Z	workstation	mutate	9b994ba	788fc257e4862110	killed 27, survived 0, invalid 0. 27 planted. Report in verify/mutation/workstation.txt	killed 27 of 27
