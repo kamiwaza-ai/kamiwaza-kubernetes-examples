@@ -224,3 +224,14 @@ ts	id	event	commit	hash	note	result
 2026-12-15T23:24:21Z	dashboard-queries	run	07f2a54	6e69856bfa141b48	exit 0, 0.2 s	holds
 2026-12-15T23:24:21Z	dashboard-queries	sync	07f2a54	6e69856bfa141b48	Check named extension scope, unavailable Ready and scrape target coverage alongside existing query cases	holds
 2026-12-15T23:24:23Z	dashboard-queries	mutate	07f2a54	6e69856bfa141b48	killed 7, survived 0, invalid 0. 7 planted. Report in verify/mutation/dashboard-queries.txt	killed 7 of 7
+2026-12-15T23:32:26Z	waived-readme-md	retire	7ff5a70		The root guide contains executable archive preparation. The inventory rule only verifies navigation. Verify mirror substitution separately.	retired
+2026-12-15T23:32:26Z	waived-verification-md	retire	7ff5a70		The active inventory rule supersedes the original navigation waiver.	retired
+2026-12-15T23:32:26Z	inventory	run	7ff5a70	e8112a36da71de19	exit 0, 0.1 s	holds
+2026-12-15T23:32:27Z	inventory	sync	7ff5a70	e8112a36da71de19	Check the six named import limits and navigation after receipt instructions changed	holds
+2026-12-15T23:32:30Z	inventory	mutate	7ff5a70	e8112a36da71de19	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-15T23:32:30Z	job-contracts	run	7ff5a70	b98094aaa611509a	exit 0, 0.8 s	holds
+2026-12-15T23:32:31Z	job-contracts	sync	7ff5a70	b98094aaa611509a	Recheck the manager receipt producer after binding platform verification to the installation result	holds
+2026-12-15T23:32:37Z	job-contracts	mutate	7ff5a70	b98094aaa611509a	killed 13, survived 0, invalid 0. 13 planted. Report in verify/mutation/job-contracts.txt	killed 13 of 13
+2026-12-15T23:32:37Z	workstation	run	7ff5a70	de8ed1f464d53b16	exit 0, 9.3 s	holds
+2026-12-15T23:32:47Z	workstation	sync	7ff5a70	de8ed1f464d53b16	Refuse reinstalled managers in the shared administrator overlay and retention recovery guards	holds
+2026-12-15T23:37:26Z	workstation	mutate	7ff5a70	de8ed1f464d53b16	killed 29, survived 0, invalid 0. 29 planted. Report in verify/mutation/workstation.txt	killed 29 of 29

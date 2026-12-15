@@ -24,5 +24,5 @@ every defect
   killed    extensions/persistent-multiservice/workflow-check.yaml:181  edit: evict a foreign worker. exit 1
   killed    operator/metadata-catalog/base/catalog-checks.yaml:167  edit: accept a creation response as a read. exit 1
   killed    operator/production-secure/policy-check.yaml:75  edit: accept a same-name replacement platform. exit 1
-  killed    operator/quickstart/README.md:344  edit: omit the manager Deployment identity from the quickstart handoff. exit 1
+  killed    operator/quickstart/README.md:354  edit: omit the manager Deployment identity from the quickstart handoff. exit 1
   killed    networking/controlled-outbound-access/egress-checks.yaml:29  edit: let the outbound check start after the client leaves. exit 1

@@ -1,11 +1,11 @@
 $ python3 -m unittest discover -s tests -p test_workstation_checks.py
 mutate workstation
-files monitoring/grafana-prometheus/tomo/connect-tomo.sh, troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh, extensions/remove-check.sh, security/ldap/keycloak-federation/keycloak-declarative-common.sh, security/ldap/keycloak-federation/apply-keycloak-ldap.sh, operations/apply-overrides-reinstall/compare-release.py, operator/quickstart/verify.sh, security/certificate-lifecycle/README.md
-planted 27 edits from the list you wrote.
-killed    27. The check failed on a planted defect.
+files monitoring/grafana-prometheus/tomo/connect-tomo.sh, troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh, extensions/remove-check.sh, security/ldap/keycloak-federation/keycloak-declarative-common.sh, security/ldap/keycloak-federation/apply-keycloak-ldap.sh, operations/apply-overrides-reinstall/compare-release.py, operator/quickstart/verify.sh, security/certificate-lifecycle/README.md, operator/retention-recovery/README.md, operations/apply-overrides-reinstall/README.md
+planted 29 edits from the list you wrote.
+killed    29. The check failed on a planted defect.
 survived  0. The check passed with the defect in place.
 invalid   0. The edit left code that does not parse, so it was not run.
-score     27 of 27 caught of the defects that ran, 100%.
+score     29 of 29 caught of the defects that ran, 100%.
 
 What this cannot show. A survivor is a defect the check did not notice, or an edit that changes nothing a person could see (an equivalent defect). Only a reader can tell which.
 A count is about the defects planted and says nothing about the ones that were not.
@@ -40,3 +40,5 @@ every defect
   killed    extensions/remove-check.sh:21  edit: accept cleanup in a replaced namespace. exit 1
   killed    troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh:195  edit: report a required edge read failure as success. exit 1
   killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:199  edit: retire the policy despite an unrecorded monitor. exit 1
+  killed    operator/retention-recovery/README.md:58  edit: accept a reinstalled manager when changing policy. exit 1
+  killed    operations/apply-overrides-reinstall/README.md:54  edit: accept a reinstalled manager when changing policy. exit 1
