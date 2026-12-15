@@ -1,6 +1,6 @@
 # Tomo monitoring
 
-> See [Tomo monitoring verification](../../../VERIFICATION.md#tomo-monitoring) for observed results and unverified steps.
+> [No Tomo database query was run with the intended dashboard reader.](../../../VERIFICATION.md#tomo-monitoring)
 
 `connect-tomo.sh` connects every installed Tomo extension to this monitoring stack for two dashboards:
 

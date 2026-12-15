@@ -1,6 +1,6 @@
 # LDAP + Keycloak federation (read-only)
 
-> See [LDAP verification](../../VERIFICATION.md#ldap) for observed results and unverified steps.
+> [The standalone reader checks passed. No realm was changed.](../../VERIFICATION.md#ldap)
 
 **Scenario:** federate a directory into Kamiwaza through Keycloak, **read-only**, with a referenced bind credential and every image pinned by digest. A lab directory stands in for the customer-owned one so the federation can be exercised end to end.
 

@@ -16,15 +16,9 @@ The operator is under release verification. Use these workflows on disposable or
 
 The manager never installs CRDs, StorageClasses, ingress controllers, certificate controllers, device plugins, or registries during reconciliation.
 
-## One shared installation
+## Choose the installation
 
-Install the manager once through the [quickstart](quickstart/#4-install-the-shared-manager).
-All other scenarios reuse that Helm release. A scenario-specific
-`operator-values.yaml` is an overlay for the same release, not instructions to
-install another operator. Pass it after the quickstart operator values, with a
-new `adminPolicy.revision`. Apply policy changes through the
-[chart upgrade workflow](chart-upgrades/) and wait for the manager rollout
-before applying namespaced scenario resources.
+Read the scenario prerequisites before selecting a manager or platform. Use the [quickstart](quickstart/#4-install-the-shared-manager) in that environment. For a permitted change to a shared manager, preserve the installed policy, merge lists and use a new `adminPolicy.revision`. Follow the [chart upgrade workflow](chart-upgrades/) and wait for rollout. Never apply a dedicated test policy to a shared installation.
 
 ## Scenario index
 
@@ -45,6 +39,16 @@ before applying namespaced scenario resources.
 
 Product-level tenant and workroom isolation lives under
 [multi-tenancy](../multi-tenancy/), not under operator installation examples.
+
+Additional scenarios:
+
+- [First chat](first-chat/): check artifact access and run a completion.
+- [Failure diagnosis](failure-diagnosis/): test one failure at a time. The identity outage requires a dedicated manager and disposable platform.
+- [Retention and recovery](retention-recovery/): verify retained identities on a disposable installation.
+- [Lifecycle journeys](lifecycle-journeys/): rehearse an adoption in isolation.
+- [Production security](production-secure/): qualify a strict profile.
+- [Deployment profiles](deployment-profiles/): compare runtime requirements.
+- [Metadata catalog](metadata-catalog/): verify ingest and retained data.
 
 ## Common prerequisites
 

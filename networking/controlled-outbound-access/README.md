@@ -1,6 +1,6 @@
 # Controlled outbound access
 
-> See [Controlled egress verification](../../VERIFICATION.md#controlled-egress) for observed results and unverified steps.
+> [Policy checks passed. Live enforcement needs an approved proxy.](../../VERIFICATION.md#controlled-egress)
 
 Let one extension reach one administrator-approved destination class through
 an external enforcing proxy. Direct, unlisted, IP-literal, and link-local

@@ -48,6 +48,15 @@ class ScenarioInventoryTest(unittest.TestCase):
         index_paths = re.findall(r"^\|[^|]+\|\s*\[[^]]+\]\(([^)]+)\)", index, re.M)
         self.assertCountEqual(entries, [path.rstrip("/") for path in index_paths])
         self.assertCountEqual(entries, [str(p) for p in directories if len(p.parts) == 2])
+        for category in ROOT.glob("*/README.md"):
+            name = category.parent.name
+            if name.startswith("."):
+                continue
+            self.assertIn(f"]({name}/README.md)", index)
+            destinations = {p.rstrip("/") for p in LINK.findall(visible(category))}
+            for path in directories:
+                if len(path.parts) == 2 and path.parts[0] == name:
+                    self.assertIn(path.name, destinations, str(category.relative_to(ROOT)))
         self.assertCountEqual(
             self.entries(supporting, require_limit=False),
             [str(p) for p in directories if len(p.parts) > 2],
@@ -66,7 +75,7 @@ class ScenarioInventoryTest(unittest.TestCase):
             target = "../" * len(Path(path).parts) + f"VERIFICATION.md#{anchor(title)}"
             self.assertIn(f"]({target})", guide, path)
             content = body.split("\n## ", 1)[0]
-            evidence, _, limit = content.partition("**Still requires:**")
+            evidence, _, limit = content.replace("**Scope:**", "**Still requires:**").partition("**Still requires:**")
             self.assertTrue(evidence.strip(), path)
             if require_limit:
                 self.assertTrue(limit.strip(), path)

@@ -28,6 +28,8 @@ This folder follows a scenario-first layout: one subdirectory per runnable secur
 | [migration](migration)           | N/A                                          | N/A                                | staged adoption of the transport planes  | absence of `transport` means today's behaviour; `expirationPolicy`                 | Three staged policy fragments, one accepted in Full and refused in regulated     |
 | [rotation-drain](rotation-drain) | N/A                                          | N/A                                | authority rotation, connection drain     | `expirationPolicy`, `maxConnectionAge`, `transport.kamiwaza.ai/rotate-authority`   | Transport policy fragment + rotation request patch + one refused fragment        |
 
+For issuer selection, renewal and key replacement, use [Certificate lifecycle](certificate-lifecycle/). Run rotation only on a dedicated installation.
+
 ## Structure expectations for new scenarios
 
 Keep each scenario self-contained:

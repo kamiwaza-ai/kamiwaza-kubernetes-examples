@@ -1,6 +1,6 @@
 # Rotation and drain: how a certificate change costs a restart, or does not
 
-> See [Rotation and drain verification](../../VERIFICATION.md#rotation-and-drain) for observed results and unverified steps.
+> [Offline overlap checks passed. Live drain and rejection of the retired key remain untested.](../../VERIFICATION.md#rotation-and-drain)
 
 **Scenario:** rotate a platform authority without dropping a request, and know before you start which workloads restart, which reload in place, and which drain their connections. The cost is a property of the consuming workload, not of the platform, so the platform publishes the matrix rather than assuming.
 

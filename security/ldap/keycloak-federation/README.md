@@ -1,6 +1,6 @@
 # Keycloak declarative LDAP federation (lab)
 
-> See [Keycloak LDAP federation verification](../../../VERIFICATION.md#keycloak-ldap-federation) for observed results and unverified steps.
+> [Federation was not run. Obtain approval for a disposable realm before continuing.](../../../VERIFICATION.md#keycloak-ldap-federation)
 
 Scripts and JSON that apply **read-only** directory federation to Keycloak. Run them from a workstation with `curl`, `jq`, and `kubectl` against `KEYCLOAK_URL`; see the [workstation federation procedure](../docs/OPERATOR_GUIDE.md#6a-from-your-workstation). Stop unless the reader checks passed and you have approval to change a disposable realm.
 

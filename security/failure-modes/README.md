@@ -1,6 +1,6 @@
 # Failure modes: what the platform says when something it does not own is missing
 
-> See [Transport failure modes verification](../../VERIFICATION.md#transport-failure-modes) for observed results and unverified steps.
+> [Offline refusal checks passed. Live failures require separate administrator-managed PKI.](../../VERIFICATION.md#transport-failure-modes)
 
 **Scenario:** read the transport plane's failure surface before you meet it in production. Every dependency the platform does not own — an external PKI, a certificate controller, the signer, an enforcing proxy, a Gateway — has a named outcome, a retry class, and an owner.
 

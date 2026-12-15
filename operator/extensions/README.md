@@ -1,6 +1,6 @@
 # Independent extension lifecycle
 
-> See [Independent extensions verification](../../VERIFICATION.md#independent-extensions) for observed results and unverified steps.
+> [The sample served protected requests and recovered after a digest mismatch.](../../VERIFICATION.md#independent-extensions)
 
 Apply one native `Extension` through the extension controller in the shared manager.
 

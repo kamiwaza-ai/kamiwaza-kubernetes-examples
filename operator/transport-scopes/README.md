@@ -1,6 +1,6 @@
 # Transport under a strict and a relaxed scope
 
-> See [Transport scopes verification](../../VERIFICATION.md#transport-scopes) for observed results and unverified steps.
+> [An earlier lab verified bundle distribution. Cross-scope enforcement remains untested.](../../VERIFICATION.md#transport-scopes)
 
 **Scenario:** the same transport contract on two installations that differ only in how much the manager may see — one namespace, or the whole cluster. Namespace scope and transport policy are separate decisions that have to agree, and this directory is where they meet.
 

@@ -1,6 +1,6 @@
 # Multi-zone scheduling and disruption
 
-> See [Multi-zone verification](../../VERIFICATION.md#multi-zone) for observed results and unverified steps.
+> [Admission passed. Placement and failure recovery require three real zones.](../../VERIFICATION.md#multi-zone)
 
 Claim high availability across three zones. Keep the application API healthy
 through one voluntary Pod eviction.

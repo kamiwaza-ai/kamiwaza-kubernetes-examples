@@ -1,6 +1,6 @@
 # Organization deployment profiles
 
-> See [Deployment profiles verification](../../VERIFICATION.md#deployment-profiles) for observed results and unverified steps.
+> [The three profiles passed admission. Placement and runtime behavior remain untested.](../../VERIFICATION.md#deployment-profiles)
 
 ## Purpose
 

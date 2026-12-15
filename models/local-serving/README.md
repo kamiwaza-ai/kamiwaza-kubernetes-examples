@@ -1,6 +1,6 @@
 # Local model-serving matrix
 
-> See [Local serving verification](../../VERIFICATION.md#local-serving) for observed results and unverified steps.
+> [Both GPU requests hit capacity limits. No model completion was measured.](../../VERIFICATION.md#local-serving)
 
 ## Purpose
 

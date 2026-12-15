@@ -1,6 +1,6 @@
 # Adoption rehearsal with a source fixture
 
-> See [Adoption rehearsal verification](../../VERIFICATION.md#adoption-rehearsal) for observed results and unverified steps.
+> [A lab fixture transferred a claim. It did not prove a service handoff.](../../VERIFICATION.md#adoption-rehearsal)
 
 ## Purpose
 

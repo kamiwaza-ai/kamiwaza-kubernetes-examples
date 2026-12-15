@@ -1,6 +1,6 @@
 # Preview and adopt an existing installation
 
-> See [Adoption verification](../../VERIFICATION.md#adoption) for observed results and unverified steps.
+> [Only the ownership and revision checks were reviewed. Use an isolated source installation.](../../VERIFICATION.md#adoption)
 
 Transfer explicitly selected resources from a supported Helmfile-managed
 Kamiwaza installation to the operator without changing retained identities.

@@ -1,6 +1,6 @@
 # Consent banner and pre-login consent gate
 
-> See [Consent banner verification](../../VERIFICATION.md#consent-banner) for observed results and unverified steps.
+> [The shared installation was read only. Changing the login page needs explicit approval.](../../VERIFICATION.md#consent-banner)
 
 **Scenario:** turn on the pre-login consent gate and the top and bottom handling banners on an operator-managed platform. Core stores this configuration in its database, and an administrator sets it through the Core security API.
 

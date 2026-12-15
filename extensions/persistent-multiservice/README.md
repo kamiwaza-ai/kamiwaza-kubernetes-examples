@@ -1,6 +1,6 @@
 # Persistent multi-service extension
 
-> See [Persistent extension verification](../../VERIFICATION.md#persistent-extension) for observed results and unverified steps.
+> [A worker recovered its result. The revised check Job passed admission only.](../../VERIFICATION.md#persistent-extension)
 
 ## Purpose
 

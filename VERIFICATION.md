@@ -2,7 +2,7 @@
 
 **47 scenarios and four supporting guides.** These checks do not qualify a release. The native tests used a three-node development installation reporting platform version `1.3.0`, not a signed `1.5.0` installation. They do not establish FIPS compliance or cold pulls of all images.
 
-**Native** means runtime behavior on that installation. **Lab** identifies a separate earlier environment. **Dry run** means the API evaluated the request without persisting it. **Offline** means a render, a focused test or a contract review.
+**Runtime** means an observed result. **Dry run** means the API evaluated the request without persisting it. **Native** identifies the development installation above. **Lab** identifies an earlier environment. **Offline** means a render, a focused test or a contract review.
 
 All 29 retained Kustomizations rendered with offline LDAP inputs. Server dry-runs accepted 25 resource instances after adapting names and namespaces: 13 model deployments, seven platforms, four extensions and one sandbox pool. These are not runtime results.
 
@@ -17,58 +17,59 @@ See the [native installation results](https://github.com/kamiwaza-ai/kamiwaza-ku
 Of 63 previous entries, 12 were retired, not passed:
 
 - The cluster API does not serve the proposed cross-cluster `FederationLink`. This does not affect [directory federation](security/ldap/).
-- The historical Helmfile trust guide, regional Bedrock override, demonstration PKI, edge anchor, extensions overview, trust webhook, external model proof of concept, ingress override and two offline Kaizen patches do not apply to the operator. Use [CA trust](security/tls-trust/), [egress](security/egress/) and [external TLS](security/external-edge/).
+- The regional Bedrock override is obsolete. Use the [hosted provider inputs](models/hosted-provider/#choose-one-variant) for the Region. The native check stopped at the missing credential.
+- The historical Helmfile trust guide, demonstration PKI, edge anchor, extensions overview, trust webhook, external model proof of concept, ingress override and two offline Kaizen patches do not apply to the operator. Use [CA trust](security/tls-trust/), [egress](security/egress/) and [external TLS](security/external-edge/).
 - The privileged debug Pod required broad access. Use [scoped diagnostics](troubleshooting/diagnostic-commands/) instead.
 
 ## Platform and lifecycle
 
 ### [Quickstart](operator/quickstart/)
 
-**Native:** Current-generation `Ready=True`, verifier and Helm test passed after upgrade. **Lab:** Fresh non-FIPS installation passed.
+**Runtime (native):** Current-generation `Ready=True`, verifier and Helm test passed after upgrade. **Runtime (lab):** Fresh non-FIPS installation passed.
 
 **Still requires:** A fresh install needs pullable signer, agent and proxy images and nodes that can run the pinned Keycloak FIPS image. Test the signed release separately.
 
 ### [First chat](operator/first-chat/)
 
-**Native dry run:** The CPU model passed server dry-run.
+**Dry run (native):** The CPU model passed server dry-run.
 
 **Still requires:** Approved artifact proxy, CA, current enforcement evidence, model startup and a real completion.
 
 ### [Reviewed images](operator/reviewed-image-inventory/)
 
-**Native:** Reviewed development pins matched both managers and eight running Core and frontend containers. **Offline:** Inventory selection and refusal tests.
+**Runtime (native):** Reviewed development pins matched both managers and eight running Core and frontend containers. **Offline:** Inventory selection and refusal tests.
 
 **Still requires:** Signed release metadata, provenance and live use of every selected pin.
 
 ### [Namespace scopes](operator/namespace-scopes/)
 
-**Native:** Manager could read in scope. Node reads, namespace creation, Pod exec and out-of-scope Deployment and Secret access were denied.
+**Runtime (native):** Manager could read in scope. Node reads, namespace creation, Pod exec and out-of-scope Deployment and Secret access were denied.
 
 **Still requires:** A disposable manager for same-namespace placement and watch changes on this build.
 
 ### [Chart upgrades](operator/chart-upgrades/)
 
-**Native:** Manager and application pins upgraded. Stored CRD version stayed `v1alpha1`. Authentication, migrations and scale worked afterward. Temporary Helm changes rolled back to the upgraded values.
+**Runtime (native):** Manager and application pins upgraded. Stored CRD version stayed `v1alpha1`. Authentication, migrations and scale worked afterward. Temporary Helm changes rolled back to the upgraded values.
 
 **Still requires:** A supported release pair with a schema transition. Policy rollback is not a platform downgrade.
 
 ### [Declarative serving](operator/model-serving/)
 
-**Native:** A deleted child Deployment returned with a new UID under the same model. Pause and stop conditions matched intent.
+**Runtime (native):** A deleted child Deployment returned with a new UID under the same model. Pause and stop conditions matched intent.
 
 **Still requires:** Real inference, matching Core inventory, authorized routing, denial and withdrawal.
 
 ### [Independent extensions](operator/extensions/)
 
-**Native:** A web extension reached Ready and served health 200. The protected route returned 401 without credentials and 200 with them. `DigestMismatch` cleared after restoring the package.
+**Runtime (native):** A web extension reached Ready and served health 200. The protected route returned 401 without credentials and 200 with them. `DigestMismatch` cleared after restoring the package.
 
 **Still requires:** Test the intended application image and policy at the target site.
 
 ### [Drift repair](operator/drift-repair/)
 
-**Lab:** Frontend replacement changed its UID and restored HTTPS 200. Generation, storage, Secrets, Jobs and model and extension roots did not change.
+**Runtime (lab):** Frontend replacement changed its UID and restored HTTPS 200. Generation, storage, Secrets, Jobs and model and extension roots did not change.
 
-**Still requires:** Stateful recovery is a separate procedure.
+**Still requires:** Repeat stateless frontend replacement on the native build. See [retention and recovery](#retention-and-recovery) for stateful data.
 
 ### [Adoption](operator/adoption/)
 
@@ -84,31 +85,31 @@ Of 63 previous entries, 12 were retired, not passed:
 
 ### [Deletion](operator/deletion/)
 
-**Lab:** `RetainData` preserved PVC, credential and database identities.
+**Runtime (lab):** `RetainData` preserved PVC, credential and database identities.
 
 **Still requires:** Reinstall with exact images, Ready service and successful sign-in.
 
 ### [Registry](operator/registry/)
 
-**Native:** A restricted 1 GiB fixture refused anonymous access (401). Authenticated push and pull succeeded. Manifest and blob bytes matched by digest after Pod replacement.
+**Runtime (native):** A restricted 1 GiB fixture refused anonymous access (401). Authenticated push and pull succeeded. Manifest and blob bytes matched by digest after Pod replacement.
 
 **Still requires:** Documented 100 GiB capacity, trusted node pull and platform model-registry integration.
 
 ### [Transport scopes](operator/transport-scopes/)
 
-**Offline:** Conflicting scope rejected. **Lab:** Both approved namespaces had matching bundle digests and revisions, no authority Secret and no default account access to manager Secrets.
+**Offline:** Conflicting scope rejected. **Runtime (lab):** Both approved namespaces had matching bundle digests and revisions, no authority Secret and no default account access to manager Secrets.
 
 **Still requires:** Repeat distribution on the native build and test cross-scope traffic enforcement.
 
 ### [Production secure](operator/production-secure/)
 
-**Native dry run:** Secure profile inputs passed dry-run.
+**Dry run (native):** Secure profile inputs passed dry-run.
 
 **Still requires:** Isolated strict installation, protected traffic and fail-closed identity.
 
 ### [Deployment profiles](operator/deployment-profiles/)
 
-**Native dry run:** Development, production and restricted inputs passed dry-run.
+**Dry run (native):** Development, production and restricted inputs passed dry-run.
 
 **Still requires:** Real failure domains, strict denials and runtime behavior for each profile.
 
@@ -126,36 +127,38 @@ Of 63 previous entries, 12 were retired, not passed:
 
 ### [Adoption rehearsal](operator/lifecycle-journeys/)
 
-**Lab:** The fixture demonstrated preview rejection and a PVC transfer.
+**Runtime (lab):** The fixture demonstrated preview rejection and a PVC transfer.
 
 **Still requires:** Real service handoff. A synthetic source cannot prove a version upgrade.
 
 ### [Failure diagnosis](operator/failure-diagnosis/)
 
-- **Native dry run:** The API rejected `Running` and accepted `running`. Neither request changed a resource.
-- **Native:** A missing digest produced `ImagePullBackOff` and a 99-GPU request produced `NoFit`. Both reached Ready after targeted repairs without forced ownership. Neither fixture serves a model.
-- **Native:** An isolated `TLSRoute` reported `NoMatchingListenerHostname`, then `Accepted=True` and `ResolvedRefs=True` after repair.
-- **Native:** The [missing-Secret check](#hosted-providers) reported `ProviderCredentialPending`. Credential repair and inference remain untested.
+- **Dry run (native):** The API rejected `Running` and accepted `running`. Neither request changed a resource.
+- **Runtime (native):** A missing digest produced `ImagePullBackOff` and a 99-GPU request produced `NoFit`. Both reached Ready after targeted repairs without forced ownership. Neither fixture serves a model.
+- **Runtime (native):** An isolated `TLSRoute` reported `NoMatchingListenerHostname`, then `Accepted=True` and `ResolvedRefs=True` after repair.
+- **Runtime (native):** The [missing-Secret check](operator/failure-diagnosis/#missing-secret) reported `ProviderCredentialPending`. Credential repair and inference remain untested.
 
-**Still requires:** A disposable platform for storage policy rejection and a runtime configurator for OIDC. `ProviderIntentUntranslatable` blocks the outage case before issuer contact.
+**Still requires:** A disposable platform for storage policy rejection. The OIDC case requires a dedicated manager, a disposable platform and a runtime configurator. `ProviderIntentUntranslatable` blocks the outage case before issuer contact.
 
 ## Models, extensions, scheduling and networking
 
 ### [Local serving](models/local-serving/)
 
-**Native:** NVIDIA and AMD requests reported insufficient capacity. AMD pause scaled to zero, resume returned to `NoFit`, and stop reported `Stopped`. **Native dry run:** CPU and GPU manifests.
+**Runtime (native):** NVIDIA and AMD requests reported insufficient capacity. AMD pause scaled to zero, resume returned to `NoFit`, and stop reported `Stopped`. **Dry run (native):** CPU and GPU manifests.
 
 **Still requires:** Approved artifact access, real CPU and GPU completions, and lifecycle checks while serving.
 
 ### [Hosted providers](models/hosted-provider/)
 
-**Native:** All five providers reported `ProviderCredentialPending` without a Secret. None created a serving workload. **Lab:** OpenRouter reached `HostedByProvider` with a test value.
+**Runtime (native):** All five providers reported `ProviderCredentialPending` without a Secret. None created a serving workload. **Runtime (lab):** OpenRouter reached `HostedByProvider` with a test value.
 
 **Still requires:** Authorized credentials, provider inference, Core projection and withdrawal. Neither status proves provider access.
 
 ### [Webhook connector](extensions/http-webhook-connector/)
 
-**Native:** Missing platform authorization and invalid signature each returned 401. Two valid requests returned 202 and left one record. A second key survived receiver downtime and connector replacement, then drained once. **Offline:** After the staging fix, a local process replacement test recovered both keys, stored no extra key and drained the queue.
+**Runtime (native):** Missing platform authorization and invalid signature each returned 401. Two valid requests returned 202 and left one record. A second key survived receiver downtime and connector replacement, then drained once. **Offline:** After the staging fix, a local process replacement test recovered both keys, stored no extra key and drained the queue.
+
+**Dry run (native):** The API accepted the revised bundle reference, receiver Deployment and four check phases.
 
 **Still requires:** Run the revised bundle and credential Job together on a cluster. The native result used a separate client before the staging fix.
 
@@ -167,37 +170,39 @@ Of 63 previous entries, 12 were retired, not passed:
 
 ### [Persistent extension](extensions/persistent-multiservice/)
 
-**Native:** Worker preceded API. Repeat submissions returned 201 then 200. A replacement worker read the original result. The workflow and webhook state claims kept their UIDs after root deletion.
+**Runtime (native):** Worker preceded API. Repeat submissions returned 201 then 200. A replacement worker read the original result. The workflow and webhook state claims kept their UIDs after root deletion.
 
-**Still requires:** The test used a UID-guarded eviction, not a namespace-wide eviction role. Test other storage classes separately.
+**Dry run (native):** The API accepted the revised workflow Job. The runtime test used a separate client and UID-guarded eviction.
+
+**Still requires:** Run the revised Job in a disposable namespace. Test other storage classes separately.
 
 ### [API autoscaling](scheduling/application-api-autoscaling/)
 
-**Native:** 31,613 successful requests. Ready replicas tracked 2, 4, 3, 2, 1 without losing platform readiness in the isolated run. Fixed scale returned to two.
+**Runtime (native):** 31,613 successful requests. Ready replicas tracked 2, 4, 3, 2, 1 without losing platform readiness in the isolated run. Fixed scale returned to two.
 
 **Still requires:** Metrics outage and recovery. Allow time for downscale stabilization; a ten-minute run timed out.
 
 ### [Multi-zone](scheduling/multi-zone/)
 
-**Native dry run:** Placement inputs passed dry-run.
+**Dry run (native):** Placement inputs passed dry-run.
 
 **Still requires:** Three real zones, volume placement, disruption and recovery. Three unlabelled nodes are not three zones.
 
 ### [Gateway access](networking/gateway-api-external-access/)
 
-**Native:** Internal Gateway programmed, TLSRoute accepted and references resolved. Verified TLS passthrough to 9443, discovery, authenticated 200 and anonymous 401.
+**Runtime (native):** Internal Gateway programmed, TLSRoute accepted and references resolved. Verified TLS passthrough to 9443, discovery, authenticated 200 and anonymous 401.
 
 **Still requires:** Public DNS, external listener and browser sign-in.
 
 ### [Controlled egress](networking/controlled-outbound-access/)
 
-**Offline:** Policy loaded. **Lab dry run:** API admission.
+**Offline:** Policy loaded. **Dry run (lab):** API admission.
 
 **Still requires:** Approved enforcing proxy, current conformance evidence, permitted request, denied bypasses and evidence expiry.
 
 ### [Service access](networking/external-access/)
 
-**Native:** Loopback HTTPS verified the certificate, frontend, issuer and signing keys. Protected inventory returned 200 with valid authorization and 401 for absent or malformed authorization.
+**Runtime (native):** Loopback HTTPS verified the certificate, frontend, issuer and signing keys. Protected inventory returned 200 with valid authorization and 401 for absent or malformed authorization.
 
 **Still requires:** External traffic and public DNS.
 
@@ -205,19 +210,19 @@ Of 63 previous entries, 12 were retired, not passed:
 
 ### [Authentication](security/authentication/)
 
-**Native:** Built-in API sign-in and protected access passed.
+**Runtime (native):** Built-in API sign-in and protected access passed.
 
 **Still requires:** Browser sign-in. The reviewed operator has no runtime configurators for the enterprise OIDC, SAML or LDAP profiles.
 
 ### [Certificate lifecycle](security/certificate-lifecycle/)
 
-**Lab:** Eight cert-manager Certificates reached Ready.
+**Runtime (lab):** Eight cert-manager Certificates reached Ready.
 
 **Still requires:** Renewal and consumer transition for each issuance mode.
 
 ### [Consent banner](security/consent-banner/)
 
-**Native:** Public flags matched the administrator document, `embed.js` returned 200 and anonymous admin access returned 401. **Lab:** Settings changed and were restored.
+**Runtime (native):** Public flags matched the administrator document, `embed.js` returned 200 and anonymous admin access returned 401. **Runtime (lab):** Settings changed and were restored.
 
 **Still requires:** Approved browser test of modal, acceptance and both banners. Shared login settings stayed unchanged.
 
@@ -229,13 +234,13 @@ Of 63 previous entries, 12 were retired, not passed:
 
 ### [ReBAC](security/rebac/)
 
-**Native:** Five workroom cycles returned 404 before grant, 200 after grant and 404 after revoke. The control stayed denied and the owner retained access.
+**Runtime (native):** Five workroom cycles returned 404 before grant, 200 after grant and 404 after revoke. The control stayed denied and the owner retained access.
 
 **Still requires:** Cross-tenant checks and producer-owned plan, apply and removal.
 
 ### [LDAP](security/ldap/)
 
-**Native:** Reader saw three fixture users, no password attributes and LDAP write refusal 50. Checks passed after Pod replacement and repeat bootstrap. Two immediate checks could not connect; a later bind passed before reimport.
+**Runtime (native):** Reader saw three fixture users, no password attributes and LDAP write refusal 50. Checks passed after Pod replacement and repeat bootstrap. Two immediate checks could not connect; a later bind passed before reimport.
 
 **Still requires:** The [LDAP operator runbook](security/ldap/docs/OPERATOR_GUIDE.md) still needs approved Keycloak federation, sign-in and group checks. Require a successful bind, not just TCP readiness.
 
@@ -273,43 +278,45 @@ Of 63 previous entries, 12 were retired, not passed:
 
 ### [Configuration and reinstall](operations/apply-overrides-reinstall/)
 
-**Native:** Changed and restored operator and tenant settings. Original Helm values and existing PVC identities matched afterward.
+**Runtime (native):** Changed and restored operator and tenant settings. Original Helm values and existing PVC identities matched afterward.
 
 **Still requires:** Data-preserving uninstall and reinstall on exact images in isolation.
 
 ### [Backup and restore](operations/backup-restore/)
 
-**Native:** Both logical archives passed a read-through. **Lab:** Separate restores matched 323 Core and 100 Keycloak public tables, sampled row counts and extension versions.
+**Runtime (native):** Both logical archives passed a read-through. **Runtime (lab):** Separate restores matched 323 Core and 100 Keycloak public tables, sampled row counts and extension versions.
 
 **Still requires:** Writer quiescence, application recovery and independent snapshot restore.
 
 ### [Platform observability](monitoring/platform-observability/)
 
-**Native:** Restricted collector accepted 126 log records. With zero endpoints, platform stayed Ready and inventory returned 200. A replacement collector received 2 spans, 86 metric points and 7 log records. Export returned to disabled.
+**Runtime (native):** Restricted collector accepted 126 log records. With zero endpoints, platform stayed Ready and inventory returned 200. A replacement collector received 2 spans, 86 metric points and 7 log records. Export returned to disabled.
+
+**Dry run (native):** The API accepted the revised counter Job.
 
 **Still requires:** Run the revised counter Job. The test measured resumption, not lossless delivery or a remote backend.
 
 ### [Grafana and Prometheus](monitoring/grafana-prometheus/)
 
-**Native:** Standalone Grafana accepted the dashboard resources. **Offline:** Monitoring manifests and chart values.
+**Runtime (native):** Standalone Grafana accepted the dashboard resources. **Offline:** Monitoring manifests and chart values.
 
 **Still requires:** Monitoring CRDs, stack rollout, target health, TLS, RBAC and real series.
 
 ### [Tomo workrooms](multi-tenancy/tomo-shared-workrooms/)
 
-**Native:** Core workroom grants and revocation only.
+**Runtime (native):** Core workroom grants and revocation only.
 
 **Still requires:** Real catalog app, healthy model, three users, shared chat and cross-tenant denial.
 
 ### [Health probes](troubleshooting/healthcheck-probe/)
 
-**Native:** Wrong path returned 404, kubelet restarted the container with exit 0, and the corrected probe returned 200 with no replacement restart.
+**Runtime (native):** Wrong path returned 404, kubelet restarted the container with exit 0, and the corrected probe returned 200 with no replacement restart.
 
-**Still requires:** Applies to this fixture only.
+**Scope:** The restart and recovery check is complete for this fixture only.
 
 ### [Diagnostics](troubleshooting/diagnostic-commands/)
 
-**Native:** No errors. One warning for existing sandbox controller restarts. **Lab:** Earlier diagnostics detected missing etcd and edge endpoints.
+**Runtime (native):** No errors. One warning for existing sandbox controller restarts. **Runtime (lab):** Earlier diagnostics detected missing etcd and edge endpoints.
 
 **Still requires:** Investigate restart history separately from current readiness.
 
@@ -317,11 +324,11 @@ Of 63 previous entries, 12 were retired, not passed:
 
 ### [Grafana dashboards](monitoring/grafana-prometheus/dashboards/)
 
-**Native:** Grafana 13.2.2 created and returned all ten v2 resources (201 and 200). Titles and 191 element identifiers matched. No visual, datasource or disabled-component checks.
+**Runtime (native):** Grafana 13.2.2 created and returned all ten v2 resources (201 and 200). Titles and 191 element identifiers matched. No visual, datasource or disabled-component checks.
 
 ### [Tomo monitoring](monitoring/grafana-prometheus/tomo/)
 
-Requires the installed application schema, telemetry and least-privilege database access.
+No query against a Tomo database was recorded. Verify that a dashboard query returns the expected series through the intended reader role on an installation with the application schema and telemetry.
 
 ### [Keycloak LDAP federation](security/ldap/keycloak-federation/)
 

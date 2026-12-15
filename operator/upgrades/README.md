@@ -1,6 +1,6 @@
 # Controlled platform upgrade
 
-> See [Controlled upgrade verification](../../VERIFICATION.md#controlled-upgrade) for observed results and unverified steps.
+> [Only the upgrade gates were reviewed. Use an isolated source with a tested restore.](../../VERIFICATION.md#controlled-upgrade)
 
 Request the exact supported forward upgrade and observe preflight, versioned
 Jobs, and staged convergence.

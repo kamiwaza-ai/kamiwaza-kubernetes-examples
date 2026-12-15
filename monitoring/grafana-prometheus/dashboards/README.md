@@ -1,6 +1,6 @@
 # Kamiwaza Grafana dashboards
 
-> See [Grafana dashboards verification](../../../VERIFICATION.md#grafana-dashboards) for observed results and unverified steps.
+> [Grafana returned all ten resources. Live queries and visual checks remain open.](../../../VERIFICATION.md#grafana-dashboards)
 
 Ten Grafana dashboards for a platform reconciled by the Kamiwaza platform operator: eight for the platform, and two for the Tomo extension.
 

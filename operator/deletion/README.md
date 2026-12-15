@@ -1,6 +1,6 @@
 # Delete a platform and retain data
 
-> See [Deletion verification](../../VERIFICATION.md#deletion) for observed results and unverified steps.
+> [An earlier lab retained data. Reinstallation and sign-in still need an isolated test.](../../VERIFICATION.md#deletion)
 
 Uninstall the platform release with the default `RetainData` policy. Verify that PVCs, generated Secrets, database contents, and independent extension and model roots stay. Then install the release again and verify that the new platform uses the retained data.
 

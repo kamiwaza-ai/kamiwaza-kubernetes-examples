@@ -1,6 +1,6 @@
 # Isolated tool sandbox
 
-> See [Tool sandbox verification](../../VERIFICATION.md#tool-sandbox) for observed results and unverified steps.
+> [The contract was reviewed offline. Tool execution needs an isolated extension-managed sandbox.](../../VERIFICATION.md#tool-sandbox)
 
 ## Purpose
 

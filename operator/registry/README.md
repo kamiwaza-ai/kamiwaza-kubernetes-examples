@@ -1,6 +1,6 @@
 # Administrator-owned development registry
 
-> See [Registry verification](../../VERIFICATION.md#registry) for observed results and unverified steps.
+> [Content survived replacement on 1 GiB. The 100 GiB setup and trusted node pull remain untested.](../../VERIFICATION.md#registry)
 
 Deploy a small authenticated OCI registry for isolated development clusters.
 

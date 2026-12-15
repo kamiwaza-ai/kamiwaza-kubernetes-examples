@@ -1,6 +1,6 @@
 # Retention, deletion, and recovery
 
-> See [Retention and recovery verification](../../VERIFICATION.md#retention-and-recovery) for observed results and unverified steps.
+> [Offline retention checks passed. Recovery still needs an isolated platform.](../../VERIFICATION.md#retention-and-recovery)
 
 ## Purpose
 

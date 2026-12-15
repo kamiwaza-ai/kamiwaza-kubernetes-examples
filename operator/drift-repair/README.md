@@ -1,6 +1,6 @@
 # Managed workload drift repair
 
-> See [Drift repair verification](../../VERIFICATION.md#drift-repair) for observed results and unverified steps.
+> [An earlier lab recovered the frontend. Native replacement is untested.](../../VERIFICATION.md#drift-repair)
 
 Prove that the operator restores a replaceable platform Deployment after deletion. Retained Secrets must not rotate. Completed lifecycle Jobs must not run again.
 

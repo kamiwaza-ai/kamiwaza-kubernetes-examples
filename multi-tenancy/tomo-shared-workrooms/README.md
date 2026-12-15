@@ -1,6 +1,6 @@
 # Tomo shared-workroom isolation
 
-> See [Tomo workrooms verification](../../VERIFICATION.md#tomo-workrooms) for observed results and unverified steps.
+> [Core grants and revocation passed. Shared chat and cross-tenant isolation remain untested.](../../VERIFICATION.md#tomo-workrooms)
 
 Deploy the real Tomo application from the Kamiwaza application catalog, then prove that two tenants share the main platform and its published models without sharing private agents, conversations, files, or credentials.
 

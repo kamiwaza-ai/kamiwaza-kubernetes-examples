@@ -1,6 +1,6 @@
 # Apply configuration changes, reinstall, and uninstall
 
-> See [Configuration and reinstall verification](../../VERIFICATION.md#configuration-and-reinstall) for observed results and unverified steps.
+> [Restored settings matched. Reinstallation needs a disposable target.](../../VERIFICATION.md#configuration-and-reinstall)
 
 Change the configuration of a running platform, reinstall it, or uninstall it.
 Helm is the complete install interface (ADR-0066). Every change goes through

@@ -1,6 +1,6 @@
 # Egress: closed by default, opened by named destination classes
 
-> See [Egress classes verification](../../VERIFICATION.md#egress-classes) for observed results and unverified steps.
+> [Policy validation passed offline. Network enforcement remains untested.](../../VERIFICATION.md#egress-classes)
 
 **Scenario:** let the platform reach the outside world without giving any workload an open path. Egress starts closed, opens one named destination class at a time, and enforces each class differently depending on who dials it.
 

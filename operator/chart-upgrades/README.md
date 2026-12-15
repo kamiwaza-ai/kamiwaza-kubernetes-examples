@@ -1,6 +1,6 @@
 # Upgrade the operator Helm release
 
-> See [Chart upgrades verification](../../VERIFICATION.md#chart-upgrades) for observed results and unverified steps.
+> [The development upgrade passed without a CRD storage version change.](../../VERIFICATION.md#chart-upgrades)
 
 Upgrade the shared manager chart without confusing operator lifecycle with
 `KamiwazaPlatform.spec.version`.

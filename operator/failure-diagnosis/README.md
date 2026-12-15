@@ -1,6 +1,6 @@
 # Condition-driven failure diagnosis
 
-> See [failure diagnosis results](../../VERIFICATION.md#failure-diagnosis) for observed behavior and remaining limits.
+> [Image, placement and route repairs passed. The identity case requires a dedicated manager.](../../VERIFICATION.md#failure-diagnosis)
 
 ## Purpose
 

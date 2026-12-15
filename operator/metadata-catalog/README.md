@@ -1,6 +1,6 @@
 # Metadata Catalog opt-in
 
-> See [Metadata Catalog verification](../../VERIFICATION.md#metadata-catalog) for observed results and unverified steps.
+> [Offline controller checks passed. Live ingest and recovery need an isolated catalog.](../../VERIFICATION.md#metadata-catalog)
 
 ## Purpose
 

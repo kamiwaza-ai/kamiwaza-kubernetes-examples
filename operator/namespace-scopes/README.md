@@ -1,6 +1,6 @@
 # Manager placement and namespace scope
 
-> See [Namespace scopes verification](../../VERIFICATION.md#namespace-scopes) for observed results and unverified steps.
+> [Namespace access checks passed. Watch changes need a disposable manager.](../../VERIFICATION.md#namespace-scopes)
 
 Choose where the shared manager runs and which namespaces it can watch. Placement, watch scope, and target mutation authority are separate administrator decisions.
 

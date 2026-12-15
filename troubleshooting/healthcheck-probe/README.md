@@ -1,6 +1,6 @@
 # Healthcheck probe kills a healthy container
 
-> See [Health probes verification](../../VERIFICATION.md#health-probes) for observed results and unverified steps.
+> [The wrong path triggered a restart. The corrected probe returned 200.](../../VERIFICATION.md#health-probes)
 
 **Scenario:** a pod logs that it started successfully (e.g. `✓ Ready`) but Kubernetes
 keeps restarting it into `CrashLoopBackOff`. The container's last state is

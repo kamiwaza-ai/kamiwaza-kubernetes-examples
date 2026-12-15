@@ -1,6 +1,6 @@
 # Fresh platform quickstart
 
-> See [Quickstart verification](../../VERIFICATION.md#quickstart) for observed results and unverified steps.
+> [The upgraded platform passed. Fresh installation was tested only in an earlier non-FIPS lab.](../../VERIFICATION.md#quickstart)
 
 Install one Kamiwaza platform with two Helm releases. The manager runs in
 `kamiwaza-examples-system` and watches only the dedicated

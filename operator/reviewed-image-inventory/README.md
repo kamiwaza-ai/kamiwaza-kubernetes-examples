@@ -1,6 +1,6 @@
 # Apply a reviewed image inventory
 
-> See [Reviewed images verification](../../VERIFICATION.md#reviewed-images) for observed results and unverified steps.
+> [Running development pins matched. Signed release provenance remains unverified.](../../VERIFICATION.md#reviewed-images)
 
 Use the image inventory shipped with a Kamiwaza release to create auditable
 `KamiwazaPlatform.spec.images.pinned` intent. This workflow works for every

@@ -1,6 +1,6 @@
 # Declarative model serving
 
-> See [Declarative serving verification](../../VERIFICATION.md#declarative-serving) for observed results and unverified steps.
+> [The controller recreated a deleted workload. Inference remains untested.](../../VERIFICATION.md#declarative-serving)
 
 Observe how a served model is deployed in this release, and prove that the serving controller restores its own desired state after a child object is deleted.
 
