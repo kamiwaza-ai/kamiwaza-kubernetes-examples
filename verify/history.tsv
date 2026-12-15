@@ -196,3 +196,14 @@ ts	id	event	commit	hash	note	result
 2026-12-15T21:55:14Z	workstation	run	9b994ba	788fc257e4862110	exit 0, 9.4 s	holds
 2026-12-15T21:55:23Z	workstation	sync	9b994ba	788fc257e4862110	An unrecorded live or unreadable monitor blocks withdrawal even with a healthy policy	holds
 2026-12-15T21:59:27Z	workstation	mutate	9b994ba	788fc257e4862110	killed 27, survived 0, invalid 0. 27 planted. Report in verify/mutation/workstation.txt	killed 27 of 27
+2026-12-15T23:02:35Z	job-contracts	amend	2c871e7	2018e1631b327957	was {"property":"Require secure policy agreement, fresh workflow results, new telemetry and a successful continuity sample for every marker.","covers":"tests/test_example_jobs.py,operator/production-secure/policy-check.yaml,extensions/persistent-multiservice/workflow-check.yaml,monitoring/platform-observability/telemetry-check.yaml,scheduling/multi-zone/service-continuity-check.yaml,extensions/isolated-tool-sandbox/tool-check.yaml,security/authentication/variants/built-in/auth-checks.yaml,operator/lifecycle-journeys/adoption/pre-change-check.yaml","command":"python3 -m unittest discover -s tests -p test_example_jobs.py","level":"sampled"} evidence: Execute both catalog HTTP handlers, reject redirects and validate expected read and creation statuses.	unchecked
+2026-12-15T23:02:35Z	dashboard-queries	add	2c871e7	17a4c7946547e48b	Dashboard queries isolate namespaces and members and distinguish missing traffic from measured zero.	unchecked
+2026-12-15T23:02:35Z	inventory	run	2c871e7	b518b313ff1af161	exit 0, 0.1 s	holds
+2026-12-15T23:02:35Z	inventory	sync	2c871e7	b518b313ff1af161	Check links after operational receipt and test instructions	holds
+2026-12-15T23:02:38Z	inventory	mutate	2c871e7	b518b313ff1af161	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-15T23:02:38Z	job-contracts	run	2c871e7	2018e1631b327957	exit 0, 0.3 s	holds
+2026-12-15T23:02:39Z	job-contracts	sync	2c871e7	2018e1631b327957	Confirm original and recovered worker controller chains and catalog HTTP response contracts	holds
+2026-12-15T23:02:42Z	job-contracts	mutate	2c871e7	2018e1631b327957	killed 10, survived 0, invalid 0. 10 planted. Report in verify/mutation/job-contracts.txt	killed 10 of 10
+2026-12-15T23:02:42Z	dashboard-queries	run	2c871e7	17a4c7946547e48b	exit 0, 0.1 s	holds
+2026-12-15T23:02:42Z	dashboard-queries	sync	2c871e7	17a4c7946547e48b	Execute the eight shipped PromQL scenarios with promtool 2.53.3	holds
+2026-12-15T23:02:43Z	dashboard-queries	mutate	2c871e7	17a4c7946547e48b	killed 4, survived 0, invalid 0. 4 planted. Report in verify/mutation/dashboard-queries.txt	killed 4 of 4

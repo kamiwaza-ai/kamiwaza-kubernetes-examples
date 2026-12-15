@@ -35,7 +35,7 @@ every defect
   killed    tests/test_scenario_inventory.py:46  edit: accepted identities do not match supported scenarios. exit 1
   killed    security/tls-trust/README.md:5  edit: custom CA link rendered as inline code. exit 1
   killed    operator/README.md:38  edit: category link inside inline code. exit 1
-  killed    operator/quickstart/README.md:359  edit: incorrect cleanup fragment. exit 1
+  killed    operator/quickstart/README.md:365  edit: incorrect cleanup fragment. exit 1
   killed    README.md:59  edit: hide root category link in inline code. exit 1
   killed    README.md:59  edit: inactive category image. exit 1
   killed    README.md:59  edit: inactive category escape. exit 1

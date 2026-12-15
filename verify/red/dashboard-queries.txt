@@ -1,0 +1,24 @@
+# made by 100x verify mutate
+# command: python3 tests/verify_dashboard_queries.py
+# defect: monitoring/grafana-prometheus/dashboards/kam-04-data-infrastructure.json:279 edit: misreport member quota
+# exit: 1
+# digest: 8b7c97b9a1883238
+FAIL  dashboard-queries. a planted defect made the check fail at monitoring/grafana-prometheus/dashboards/kam-04-data-infrastructure.json:279: edit: misreport member quota (exit 1)
+Unit Testing:  queries.yaml
+  FAILED:
+    expr: "10 * max(etcd_mvcc_db_total_size_in_bytes{job=\"core-etcd\", namespace=\"lab\"} / on (instance) (etcd_server_quota_backend_bytes{job=\"core-etcd\", namespace=\"lab\"} > 0))", time: 2m,
+        exp: {} 9E+01
+        got: {} 9E+00
+
+
+Traceback (most recent call last):
+  File "<project>/tests/verify_dashboard_queries.py", line 67, in <module>
+    main()
+    ~~~~^^
+  File "<project>/tests/verify_dashboard_queries.py", line 63, in main
+    subprocess.run(["promtool", "test", "rules", path.name], cwd=directory, check=True)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/subprocess.py", line 577, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command '['promtool', 'test', 'rules', 'queries.yaml']' returned non-zero exit status 1.
