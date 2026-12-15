@@ -37,7 +37,7 @@ require_cmd() {
 }
 
 # Wrap curl for optional TLS skip (local dev: cert-manager / mkcert not in system trust store).
-# Set KEYCLOAK_INSECURE_TLS=1 only when you accept MITM risk (e.g. https://localhost:8443 through a port-forward).
+# Only the explicit loopback port-forward may use the local TLS exception.
 kc_curl() {
   local insecure=()
   case "${KEYCLOAK_INSECURE_TLS:-}" in
@@ -57,6 +57,21 @@ kc_decl_load_env() {
   local mode="${1:-apply}"
   local namespace="${KAMIWAZA_NAMESPACE:-kamiwaza}"
   export KEYCLOAK_URL="${KEYCLOAK_URL:-https://localhost:8443}"
+  case "$KEYCLOAK_URL" in
+  https://localhost:8443) ;;
+  https://*)
+    case "${KEYCLOAK_INSECURE_TLS:-}" in
+    1 | true | TRUE | yes | YES)
+      echo 'Unverified TLS is restricted to the localhost:8443 lab forward' >&2
+      return 1
+      ;;
+    esac
+    ;;
+  *)
+    echo 'Keycloak requires HTTPS' >&2
+    return 1
+    ;;
+  esac
   # The operator's durable master-realm administrator. Its password is in the
   # platform Secret kamiwaza-user-admin (key password).
   export KEYCLOAK_ADMIN="${KEYCLOAK_ADMIN:-admin}"

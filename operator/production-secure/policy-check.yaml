@@ -37,7 +37,7 @@ roleRef:
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: platform-policy-check
+  generateName: platform-policy-check-
   namespace: kw-production-secure
 spec:
   backoffLimit: 3
@@ -96,6 +96,7 @@ spec:
               print(
                   json.dumps(
                       {
+                          "platformUID": platform["metadata"]["uid"],
                           "readyReason": ready["reason"],
                           "observedGeneration": ready["observedGeneration"],
                       }

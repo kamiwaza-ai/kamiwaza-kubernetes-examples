@@ -1,11 +1,11 @@
 $ python3 -m unittest discover -s tests -p test_workstation_checks.py
 mutate workstation
-files monitoring/grafana-prometheus/tomo/connect-tomo.sh, troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh
-planted 3 edits from the list you wrote.
-killed    3. The check failed on a planted defect.
+files monitoring/grafana-prometheus/tomo/connect-tomo.sh, troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh, extensions/remove-check.sh
+planted 5 edits from the list you wrote.
+killed    5. The check failed on a planted defect.
 survived  0. The check passed with the defect in place.
 invalid   0. The edit left code that does not parse, so it was not run.
-score     3 of 3 caught of the defects that ran, 100%.
+score     5 of 5 caught of the defects that ran, 100%.
 
 What this cannot show. A survivor is a defect the check did not notice, or an edit that changes nothing a person could see (an equivalent defect). Only a reader can tell which.
 A count is about the defects planted and says nothing about the ones that were not.
@@ -15,4 +15,6 @@ The automatic edits read JavaScript and TypeScript. --edits takes a list of edit
 every defect
   killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:377  edit: ignore failed discovery. exit 1
   killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:175  edit: share PodMonitor between namespaces. exit 1
-  killed    troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh:165  edit: hide denied read. exit 1
+  killed    troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh:168  edit: hide denied read. exit 1
+  killed    extensions/remove-check.sh:46  edit: delete replacement instead of original. exit 1
+  killed    troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh:23  edit: allow ambiguous installations. exit 1

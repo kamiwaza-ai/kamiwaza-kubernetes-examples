@@ -12,10 +12,12 @@
 - `kubectl` read access to the platform and operator namespaces, including Services and EndpointSlices. The etcd and PostgreSQL checks also need `pods/exec` in the platform namespace.
 
 ```bash
-export NS=kamiwaza                 # namespace of the KamiwazaPlatform
-export OPERATOR_NS=kamiwaza-system # namespace of the operator release
-export PLATFORM="$(kubectl -n "${NS}" get kamiwazaplatforms.platform.kamiwaza.ai -o jsonpath='{.items[0].metadata.name}')"
+export NS=kamiwaza-examples
+export OPERATOR_NS=kamiwaza-examples-system
+export PLATFORM=kamiwaza
 ```
+
+Match these quickstart values to the selected installation record before running diagnostics. Without `KAMIWAZA_PLATFORM`, the script requires exactly one platform in the selected namespace.
 
 ## Quick start
 

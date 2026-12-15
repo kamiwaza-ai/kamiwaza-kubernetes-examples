@@ -107,7 +107,7 @@ Use curl 7.84 or later. During an exclusive change window, create a new provider
 export FEDERATION_STATE="$(mktemp -d)/federation"
 (
   cd keycloak-federation || exit 1
-  KEYCLOAK_INSECURE_TLS=1 bash apply-keycloak-ldap.sh
+  KEYCLOAK_URL=https://localhost:8443 KEYCLOAK_INSECURE_TLS=1 bash apply-keycloak-ldap.sh
 )
 ```
 
@@ -141,7 +141,7 @@ No mapper assigns a group, role, or tenant the directory does not state. A user 
 4. Decode the token: `realm_access.roles` should include **`user`** and **`admin`**.
 
 ```bash
-(cd keycloak-federation && KEYCLOAK_INSECURE_TLS=1 bash validate-keycloak-ldap.sh)
+(cd keycloak-federation && KEYCLOAK_URL=https://localhost:8443 KEYCLOAK_INSECURE_TLS=1 bash validate-keycloak-ldap.sh)
 ```
 
 `validate-keycloak-ldap.sh` checks that the live provider still reports `editMode: READ_ONLY`, `syncRegistrations: false`, and the read-only bind account — a configuration that drifted in the Admin Console is caught here.

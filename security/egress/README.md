@@ -10,7 +10,7 @@ Every host in this directory is under `example.invalid`, which RFC 6761 guarante
 
 ## The shape
 
-Administrator policy declares destination classes in the operator Helm values, under `adminPolicy.transport.egress`. A `KamiwazaExtension` selects a class **by name** in `spec.networking.destinationClassRefs` and defines no host, credential, proxy, or exception of its own. No selected class means no external allowance. Model serving does not select classes per `ModelDeployment`: the platform's own model clients use the approved `ModelArtifactRegistry` and `ModelProvider` classes, and served model runtimes reach the outside only through the approved enforcing proxy.
+Administrator policy declares destination classes in the operator Helm values, under `adminPolicy.transport.egress`. A `Extension` selects a class **by name** in `spec.networking.destinationClassRefs` and defines no host, credential, proxy, or exception of its own. No selected class means no external allowance. Model serving does not select classes per `ModelDeployment`: the platform's own model clients use the approved `ModelArtifactRegistry` and `ModelProvider` classes, and served model runtimes reach the outside only through the approved enforcing proxy.
 
 Four networks are denied in every profile and no policy can shorten the list: loopback, link-local, cloud metadata, and unapproved private ranges.
 

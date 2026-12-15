@@ -66,22 +66,18 @@ Automatic renewal, manual rotation, and the rollouts they cause are all confined
 
 ## Prerequisites
 
-- The shared operator installation from the [quickstart](../../operator/quickstart/), with the platform `kamiwaza` Ready in `kamiwaza-examples` and the domain `kamiwaza-examples.example.com`. Replace both in the fragment with your values.
+- A dedicated disposable operator installation from the [quickstart](../../operator/quickstart/), with the platform `kamiwaza` Ready in `kamiwaza-examples` and the domain `kamiwaza-examples.example.com`. Replace both in the fragment with your values.
 - Your operator values file (`operator-values.local.yaml` in the quickstart).
 - An administrator-owned control that protects pod-to-pod traffic in the platform namespace, such as a service mesh. The fragment declares the Ray internal hop as `MeshDelegated` and `AdminAttested`; see [../migration/](../migration/#why-stage-1-is-more-than-one-field).
 
 ## Applying the policy
 
-The fragment is a values file for the operator release. Apply it on top of your values, with a new revision:
+Use the fragment only on a dedicated PlatformIssued test manager. Record the installed revision and reconcile the proposed rotation settings with its full values. Preserve issuance, existing trust targets, authorities, maintenance windows and image pins. Set a new policy revision. Review the rendered changes against the installation record. Stop on any unrelated change or intervening upgrade.
 
 ```bash
-export CHART_REPOSITORY=oci://registry.example.com/kamiwaza   # as in the quickstart
-helm upgrade kamiwaza-platform-operator \
-  "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  --namespace kamiwaza-examples-system \
-  --values operator-values.local.yaml \
-  --values security/rotation-drain/transport-policy-fragment.yaml \
-  --set adminPolicy.revision=examples-rotation-r1 \
+helm upgrade kamiwaza-platform-operator "${OPERATOR_CHART:?Set the installed chart path}" \
+  --namespace kamiwaza-examples-system --reuse-values \
+  --values "${ROTATION_VALUES:?Set the reviewed rotation overlay}" \
   --rollback-on-failure --timeout=10m
 helm test kamiwaza --namespace kamiwaza-examples --timeout 35m
 ```

@@ -9,15 +9,22 @@
 #   ./kamiwaza-diagnostics.sh | tee "diagnostics-$(date +%Y%m%d-%H%M).txt"
 #
 # Inputs:
-#   KAMIWAZA_NAMESPACE   namespace of the KamiwazaPlatform (default: kamiwaza)
+#   KAMIWAZA_NAMESPACE   namespace of the KamiwazaPlatform (default: kamiwaza-examples)
 #   KAMIWAZA_PLATFORM    name of the KamiwazaPlatform (default: the only one)
-#   OPERATOR_NAMESPACE   namespace of the operator release (default: kamiwaza-system)
+#   OPERATOR_NAMESPACE   namespace of the operator release (default: kamiwaza-examples-system)
 set -euo pipefail
 
-NAMESPACE="${KAMIWAZA_NAMESPACE:-kamiwaza}"
-OPERATOR_NAMESPACE="${OPERATOR_NAMESPACE:-kamiwaza-system}"
-PLATFORM="${KAMIWAZA_PLATFORM:-$(kubectl -n "$NAMESPACE" get kamiwazaplatforms.platform.kamiwaza.ai \
-  -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)}"
+NAMESPACE="${KAMIWAZA_NAMESPACE:-kamiwaza-examples}"
+OPERATOR_NAMESPACE="${OPERATOR_NAMESPACE:-kamiwaza-examples-system}"
+PLATFORM="${KAMIWAZA_PLATFORM:-}"
+if [[ -z $PLATFORM ]]; then
+  PLATFORM=$(kubectl -n "$NAMESPACE" get kamiwazaplatforms.platform.kamiwaza.ai \
+    -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}')
+  if [[ -z $PLATFORM || $PLATFORM == *$'\n'* ]]; then
+    echo "Set KAMIWAZA_PLATFORM: expected exactly one platform in $NAMESPACE" >&2
+    exit 1
+  fi
+fi
 
 if [ -t 1 ]; then
   GREEN='\033[0;32m'
@@ -68,39 +75,35 @@ fi
 # ---------------------------------------------------------------
 section "KamiwazaPlatform"
 # ---------------------------------------------------------------
-if [ -z "$PLATFORM" ]; then
-  fail "no KamiwazaPlatform in namespace $NAMESPACE"
-else
-  GEN=$(kubectl -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" -o jsonpath='{.metadata.generation}')
-  OBSERVED=$(kubectl -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" -o jsonpath='{.status.observedGeneration}')
-  READY=$(kubectl -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" \
-    -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}/{.status.conditions[?(@.type=="Ready")].reason}')
-  if [ "$GEN" != "$OBSERVED" ]; then
-    warn "$PLATFORM: observedGeneration $OBSERVED is behind generation $GEN"
-  fi
-  case "$READY" in
-  True/*) pass "$PLATFORM Ready=$READY" ;;
-  *) fail "$PLATFORM Ready=$READY" ;;
-  esac
-  echo "  Conditions:"
-  kubectl -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" \
-    -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\n"}{end}' | indent
-  NOT_READY=$(kubectl -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" \
-    -o jsonpath='{range .status.components[*]}{.name}{"\t"}{.state}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}' |
-    awk -F'\t' '$2 != "Ready" && $2 != "DisabledByPlan"')
-  if [ -n "$NOT_READY" ]; then
-    warn "components not Ready:"
-    echo "$NOT_READY" | indent
-  else
-    pass "all enabled components Ready"
-  fi
-  ADVISORIES=$(kubectl -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" \
-    -o jsonpath='{range .status.advisories[*]}{.capability}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}')
-  [ -z "$ADVISORIES" ] || {
-    echo "  Advisories (information):"
-    echo "$ADVISORIES" | indent
-  }
+GEN=$(kubectl -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" -o jsonpath='{.metadata.generation}')
+OBSERVED=$(kubectl -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" -o jsonpath='{.status.observedGeneration}')
+READY=$(kubectl -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" \
+  -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}/{.status.conditions[?(@.type=="Ready")].reason}')
+if [ "$GEN" != "$OBSERVED" ]; then
+  warn "$PLATFORM: observedGeneration $OBSERVED is behind generation $GEN"
 fi
+case "$READY" in
+True/*) pass "$PLATFORM Ready=$READY" ;;
+*) fail "$PLATFORM Ready=$READY" ;;
+esac
+echo "  Conditions:"
+kubectl -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" \
+  -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\n"}{end}' | indent
+NOT_READY=$(kubectl -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" \
+  -o jsonpath='{range .status.components[*]}{.name}{"\t"}{.state}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}' |
+  awk -F'\t' '$2 != "Ready" && $2 != "DisabledByPlan"')
+if [ -n "$NOT_READY" ]; then
+  warn "components not Ready:"
+  echo "$NOT_READY" | indent
+else
+  pass "all enabled components Ready"
+fi
+ADVISORIES=$(kubectl -n "$NAMESPACE" get kamiwazaplatform "$PLATFORM" \
+  -o jsonpath='{range .status.advisories[*]}{.capability}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}')
+[ -z "$ADVISORIES" ] || {
+  echo "  Advisories (information):"
+  echo "$ADVISORIES" | indent
+}
 
 # ---------------------------------------------------------------
 section "Pods"

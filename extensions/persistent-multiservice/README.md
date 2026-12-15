@@ -127,10 +127,11 @@ Use a disposable cluster for these checks.
 
 ## Cleanup
 
-Check `helm history` against both recorded revisions. Roll back only with administrator approval while this run's revision is still the latest deployed revision with no later revision. Otherwise review the current policy and remove only unused test entries. Never overwrite a later change. Remove the test resources below before narrowing the watch scope.
+Check `helm history` against both recorded revisions. Roll back only with administrator approval while this run's revision is still the latest deployed revision with no later revision. Otherwise review the current policy and remove only unused test entries. Never overwrite a later change. Remove the test resources below before narrowing the watch scope. Check the original Extension and bundle identities first. An expired Job needs no removal. A changed identity stops cleanup. Never proceed after a failed receipt check.
 
 ```bash
-kubectl delete -f workflow-check.yaml --ignore-not-found
+set -euo pipefail
+bash ../remove-check.sh kw-persistent-extension "${receipt:?Set the original receipt file}"
 kubectl -n kw-persistent-extension delete extension/persistent-workflow --wait=true
 kubectl -n kw-persistent-extension delete configmap/extension-bundle-2e5795d05fb8
 

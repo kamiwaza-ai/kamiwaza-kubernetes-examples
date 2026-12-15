@@ -1,7 +1,7 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: extension-bundle-9480ee4d3095
+  name: extension-bundle-1dd9ad90738c
   namespace: kw-tool-sandbox
 data:
   bundle.yaml: |
@@ -14,7 +14,7 @@ data:
       - -c
       args:
       - |
-        import hashlib, json, os, ssl, threading, time, urllib.error, urllib.parse, urllib.request
+        import datetime, hashlib, json, os, ssl, threading, time, urllib.error, urllib.parse, urllib.request
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
         api = "https://{}:{}".format(
@@ -104,6 +104,14 @@ data:
             remove(name, uid)
 
 
+        def expired(item):
+            phase = item.get("status", {}).get("phase", "Pending")
+            if phase != "Pending":
+                return phase in ("Failed", "Succeeded")
+            created = datetime.datetime.fromisoformat(item["metadata"]["creationTimestamp"].replace("Z", "+00:00"))
+            return time.time() - created.timestamp() >= 120
+
+
         def recover_workers():
             selector = urllib.parse.urlencode({
                 "labelSelector": f"kamiwaza.io/sandbox=true,kamiwaza.io/parent-extension={parent}"
@@ -113,7 +121,7 @@ data:
                     for item in kube(pods + "?" + selector)["items"]:
                         metadata = item["metadata"]
                         if (metadata["name"].startswith("tool-") and not metadata.get("deletionTimestamp")
-                                and item.get("status", {}).get("phase") in ("Failed", "Succeeded")):
+                                and expired(item)):
                             remove(metadata["name"], metadata["uid"])
                 except (OSError, ValueError, KeyError) as error:
                     print("worker cleanup will retry:", type(error).__name__, flush=True)
@@ -213,5 +221,5 @@ spec:
   sandbox:
     poolRef: kamiwaza-sandbox
   package:
-    digest: sha256:9480ee4d30952aa89077fa335b633626eb9e232fd1013e733fb9631f54ea41ac
+    digest: sha256:1dd9ad90738c8fe4264efc572306b5513f3b209bb6716a1e0a55a37020a4ff02
   state: running

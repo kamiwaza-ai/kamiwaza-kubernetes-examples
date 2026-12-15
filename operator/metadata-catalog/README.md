@@ -63,16 +63,31 @@ The check Jobs use `/api/catalog` through Envoy, never the internal provider Ser
 
 ## Disable, retain, and re-enable
 
+Use the installation inventory to set `CATALOG_RETAINED` to a private file with one expected `pvc/name` or `secret/name` per line. Include every retained catalog claim and credential, not transient configuration. Confirm the list with the administrator before continuing.
+
 ```bash
+catalog_ids() {
+  grep -q '^pvc/' "${CATALOG_RETAINED:?}" || return 1
+  grep -q '^secret/' "$CATALOG_RETAINED" || return 1
+  while IFS= read -r resource || [[ -n $resource ]]; do
+    [[ $resource =~ ^(pvc|secret)/[a-z0-9.-]+$ ]] || return 1
+    kubectl -n kw-metadata-catalog get "$resource" -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' || return 1
+  done <"$CATALOG_RETAINED"
+}
+records=$(mktemp -d)
+catalog_ids >"$records/enabled"
 kubectl apply --server-side --field-manager=platform-operator-user -k disabled
 kubectl -n kw-metadata-catalog wait --timeout=15m \
   --for=jsonpath='{.status.components[?(@.name=="metadataCatalog")].reason}'=MetadataCatalogWithdrawn \
   kamiwazaplatform/kamiwaza
 kubectl -n kw-metadata-catalog get kamiwazaplatform kamiwaza \
   -o jsonpath='{.status.components[?(@.name=="metadataCatalog")].reason}{"\n"}'
-kubectl -n kw-metadata-catalog get pods,pvc
+catalog_ids >"$records/withdrawn"
+diff -u "$records/enabled" "$records/withdrawn"
 kubectl apply --server-side --field-manager=platform-operator-user -k base
 kubectl -n kw-metadata-catalog wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=30m
+catalog_ids >"$records/restored"
+diff -u "$records/enabled" "$records/restored"
 run_job query "$(<"$catalog_receipt")"
 ```
 
@@ -85,8 +100,12 @@ During a catalog-only dependency outage, Metadata Catalog reports a component-sp
 ## Cleanup
 
 ```bash
+catalog_ids >"$records/before-delete"
+diff -u "$records/enabled" "$records/before-delete"
+kubectl -n kw-metadata-catalog get kamiwazaplatform kamiwaza -o json | jq -e '.spec.deletionPolicy=="RetainData"'
 kubectl -n kw-metadata-catalog delete kamiwazaplatform/kamiwaza --wait=true --timeout=30m
-kubectl -n kw-metadata-catalog get pvc,secret -o custom-columns='KIND:kind,NAME:metadata.name,UID:metadata.uid'
+catalog_ids >"$records/retained"
+diff -u "$records/before-delete" "$records/retained"
 ```
 
 Keep the namespace. Deleting the Kustomization would delete it and defeat `RetainData`. Compare the retained identities to the pre-deletion inventory. Delete retained catalog data only through an approved application lifecycle.

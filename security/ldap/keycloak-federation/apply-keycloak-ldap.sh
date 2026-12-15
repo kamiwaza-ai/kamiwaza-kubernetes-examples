@@ -18,7 +18,7 @@
 #   ./apply-keycloak-ldap.sh
 #   # or
 #   export KEYCLOAK_URL=https://other.example
-#   export KEYCLOAK_INSECURE_TLS=1
+#   unset KEYCLOAK_INSECURE_TLS  # Verify the remote server using its trusted CA.
 #   ./apply-keycloak-ldap.sh
 
 set -euo pipefail

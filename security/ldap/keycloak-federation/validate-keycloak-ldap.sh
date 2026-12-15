@@ -101,20 +101,17 @@ echo "== Synchronization is bounded"
 # return an arbitrary number of entries. Asserting the bounds here is the point
 # of a validator — configuring them and never checking is how they get dropped
 # by a later edit without anyone noticing.
-for bound in pagination:true batchSizeForSync: connectionTimeout: readTimeout:; do
-  key="${bound%%:*}"
-  want="${bound#*:}"
-  got="$(echo "$LDAP_JSON" | jq -r "(.config.${key} // [])[0] // empty")"
-  if [[ -z $got ]]; then
-    echo "FAIL: ${key} is unset (synchronization would be unbounded)" >&2
-    fail=1
-  elif [[ -n $want && $got != "$want" ]]; then
-    echo "FAIL: ${key}='${got}' (expected ${want})" >&2
-    fail=1
-  else
-    echo "OK: ${key}=${got}"
-  fi
-done
+approved="$DECL_ROOT/$(mnf '.ldap_provider.config_file')"
+if ! jq -e --slurpfile expected "$approved" '
+  .config as $live | $live.pagination == ["true"] and
+    all(("batchSizeForSync", "connectionTimeout", "readTimeout");
+      . as $key | $live[$key] == $expected[0].config[$key] and
+      ($live[$key] | type == "array" and length == 1 and (.[0] | type == "string" and test("^[1-9][0-9]*$"))))' <<<"$LDAP_JSON" >/dev/null; then
+  echo "FAIL: pagination or synchronization limits differ from approved values" >&2
+  fail=1
+else
+  echo "OK: pagination and synchronization limits match"
+fi
 
 echo ""
 echo "== Group -> realm role mappings"

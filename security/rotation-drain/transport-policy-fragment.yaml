@@ -1,5 +1,5 @@
 # Rotation and drain, as policy. A Helm values file for the operator release;
-# apply it on top of your operator values (see the README).
+# reference only for a dedicated test manager. See the README.
 #
 # Two fields carry the whole drain contract, and neither looks like it:
 #

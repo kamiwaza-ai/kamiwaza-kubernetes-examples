@@ -56,6 +56,30 @@ kubectl() {
                 names.add(monitor['metadata']['name'])
         self.assertEqual(len(names), 2)
 
+    def test_cleanup_respects_replacement_and_expiry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            receipt = Path(tmp) / 'receipt'
+            receipt.write_text('Job tool-check original\n')
+            for current in ('original', 'replacement', ''):
+                result = run(ROOT / 'extensions/remove-check.sh', '''
+kubectl() {
+  case "$*" in
+    *'get jobs tool-check'*) echo "$CURRENT";;
+    'delete --raw /apis/batch/v1/namespaces/kw-tool-sandbox/jobs/tool-check -f -')
+      jq -er '.preconditions.uid' >&2;;
+    *) return 1;;
+  esac
+}''', 'kw-tool-sandbox', str(receipt), CURRENT=current)
+                self.assertEqual(result.returncode == 0, current != 'replacement')
+                self.assertEqual('original' in result.stderr, current == 'original')
+
+    def test_ambiguous_platform_selection_stops_before_diagnostics(self):
+        for names in ('', 'one\ntwo'):
+            result = run(DIAG, 'kubectl() { printf "%s" "$NAMES"; }', NAMES=names)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('expected exactly one platform', result.stderr)
+            self.assertNotIn('=== Operator', result.stdout)
+
     def test_unavailable_manager_and_denied_discovery(self):
         result = run(DIAG, '''
 kubectl() {
@@ -81,6 +105,14 @@ kubectl() {
 }""", KAMIWAZA_PLATFORM='lab')
         self.assertIn('missing or unreadable database Pod: core-postgres-0', result.stdout)
         self.assertIn('disabled by plan; skipping keycloak-postgres-0', result.stdout)
+
+    def test_remote_tls_exception_refused_before_setup(self):
+        result = run(LDAP / 'keycloak-declarative-common.sh', '''
+kubectl() { echo 'unexpected read' >&2; }
+trap 'kc_decl_load_env apply || exit 10' EXIT
+''', KEYCLOAK_INSECURE_TLS='1', KEYCLOAK_URL='https://example.invalid')
+        self.assertEqual(result.returncode, 10)
+        self.assertIn('restricted to the localhost', result.stderr)
 
     def test_explicit_false_and_invalid_federation_actions(self):
         with tempfile.TemporaryDirectory() as tmp:

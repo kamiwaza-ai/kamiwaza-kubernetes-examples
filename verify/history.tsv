@@ -69,3 +69,13 @@ ts	id	event	commit	hash	note	result
 2026-12-15T14:24:25Z	ldap-write	run	7bce3eb	e8f451b7cff84088	exit 0, 0.1 s	holds
 2026-12-15T14:24:25Z	ldap-write	sync	7bce3eb	e8f451b7cff84088	Reworded Job claim to match the specific description write refusal	holds
 2026-12-15T14:24:25Z	ldap-write	mutate	7bce3eb	e8f451b7cff84088	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/ldap-write.txt	killed 1 of 1
+2026-12-15T14:37:30Z	workstation	amend	b29f1b7	984b8fe0b8e2109a	was {"property":"Scope monitoring by source, honor explicit false for directory operations and distinguish missing databases and failed reads from healthy resources.","covers":"tests/test_workstation_checks.py,monitoring/grafana-prometheus/tomo/connect-tomo.sh,monitoring/grafana-prometheus/tomo/reporting.sql,security/ldap/keycloak-federation/keycloak-declarative-common.sh,security/ldap/keycloak-federation/apply-keycloak-ldap.sh,security/ldap/keycloak-federation/validate-keycloak-ldap.sh,security/ldap/keycloak-federation/revert-keycloak-ldap.sh,troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh","command":"python3 -m unittest discover -s tests -p test_workstation_checks.py","level":"sampled"} evidence: Round 8 covers guarded check cleanup, TLS prerequisites and explicit platform selection.	unchecked
+2026-12-15T14:37:31Z	inventory	run	b29f1b7	192e88366f9a7198	exit 0, 0.1 s	holds
+2026-12-15T14:37:31Z	inventory	sync	b29f1b7	192e88366f9a7198	Reject inactive backlinks and reference-only measurements	holds
+2026-12-15T14:37:33Z	inventory	mutate	b29f1b7	192e88366f9a7198	killed 15, survived 0, invalid 0. 15 planted. Report in verify/mutation/inventory.txt	killed 15 of 15
+2026-12-15T14:37:33Z	workstation	run	b29f1b7	984b8fe0b8e2109a	exit 0, 0.4 s	holds
+2026-12-15T14:37:33Z	workstation	sync	b29f1b7	984b8fe0b8e2109a	Expired and replaced Jobs, target ambiguity, TLS prerequisite and earlier controls	holds
+2026-12-15T14:37:36Z	workstation	mutate	b29f1b7	984b8fe0b8e2109a	killed 5, survived 0, invalid 0. 5 planted. Report in verify/mutation/workstation.txt	killed 5 of 5
+2026-12-15T14:37:36Z	job-contracts	run	b29f1b7	82eadd0e5c4cbadd	exit 0, 0.3 s	holds
+2026-12-15T14:37:37Z	job-contracts	sync	b29f1b7	82eadd0e5c4cbadd	Observe the exact checked platform identity and current generation	holds
+2026-12-15T14:37:38Z	job-contracts	mutate	b29f1b7	82eadd0e5c4cbadd	killed 5, survived 0, invalid 0. 5 planted. Report in verify/mutation/job-contracts.txt	killed 5 of 5

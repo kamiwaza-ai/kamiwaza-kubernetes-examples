@@ -135,17 +135,20 @@ transition() {
   if [[ $state == running ]]; then
     kubectl -n "$NS" wait modeldeployment/smollm2 --timeout=20m \
       --for="jsonpath={.status.phase}=${EXPECTED_PHASE:-Ready}"
-  else
-    kubectl -n "$NS" wait deployment/smollm2 --timeout=5m --for=jsonpath='{.spec.replicas}'=0
-  fi
-  if [[ $state == running ]]; then
     check_model running "$EXPECTED_PHASE" >/dev/null
   else
+    local deadline=$((SECONDS + 300)) child
+    while :; do
+      child=$(kubectl -n "$NS" get deployment/smollm2 --request-timeout=10s -o json)
+      jq -e --arg uid "$MODEL_UID" 'any(.metadata.ownerReferences[]; .controller and .uid==$uid)' <<<"$child" >/dev/null
+      if jq -e '.status.observedGeneration==.metadata.generation and .spec.replicas==0 and
+        (.status.replicas // 0)==0 and (.status.readyReplicas // 0)==0' <<<"$child" >/dev/null; then
+        break
+      fi
+      if ((SECONDS >= deadline)); then echo 'Scale-down timed out' >&2; return 1; fi
+      sleep 2
+    done
     check_model "$state" inactive >/dev/null
-    kubectl -n "$NS" get deployment/smollm2 -o json |
-      jq -e --arg uid "$MODEL_UID" 'any(.metadata.ownerReferences[]; .controller and .uid==$uid) and
-        .status.observedGeneration==.metadata.generation and .spec.replicas==0 and
-        (.status.replicas // 0)==0 and (.status.readyReplicas // 0)==0'
   fi
 }
 transition paused running "$EXPECTED_PHASE"

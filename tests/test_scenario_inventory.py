@@ -74,11 +74,14 @@ class ScenarioInventoryTest(unittest.TestCase):
             paths.append(path)
             guide = visible(ROOT / path / "README.md")
             target = "../" * len(Path(path).parts) + f"VERIFICATION.md#{anchor(title)}"
-            self.assertIn(f"]({target})", guide, path)
+            active = re.sub(r"(`+).*?\1", "", guide, flags=re.S)
+            self.assertRegex(active, r"(?<![!\\])\[[^\]\n]+\]\(" + re.escape(target) + r"\)", path)
             content = body.split("\n## ", 1)[0]
             evidence, _, limit = content.replace("**Scope:**", "**Still requires:**").partition("**Still requires:**")
             for text in (evidence, limit) if require_limit else (evidence,):
                 text = re.sub(r"\*\*[^*\n]+:\*\*", "", text)
+                text = re.sub(r"^\s*\[[^\]]+\]:.*$", "", text, flags=re.M)
+                text = re.sub(r"\[([^]]*)\]\([^)]+\)", r"\1", text)
                 text = html.unescape(re.sub(r"<[^>]*>", "", text))
                 self.assertRegex(text, r"\w", path)
         return paths

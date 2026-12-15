@@ -1,6 +1,6 @@
 # Platform operator scenarios
 
-These scenarios exercise the declarative Kamiwaza lifecycle provided by the Kamiwaza Platform Operator. They use one shared manager with separate controllers for `KamiwazaPlatform`, `KamiwazaExtension`, and `ModelDeployment` resources.
+These scenarios exercise the declarative Kamiwaza lifecycle provided by the Kamiwaza Platform Operator. They use one shared manager with separate controllers for `KamiwazaPlatform`, `Extension`, and `ModelDeployment` resources.
 
 The quickstart uses two Helm releases. `kamiwaza-platform-operator` owns the CRDs, the manager, and administrator policy. `kamiwaza-platform` owns one `KamiwazaPlatform`.
 
@@ -11,7 +11,7 @@ The operator is under release verification. Use these workflows on disposable or
 | Actor                 | Owns                                                                                                                                 |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | Cluster administrator | Operator release, CRDs, administrator policy, watched namespaces, shared prerequisites, external Secrets, and optional RBAC overlays |
-| Platform user         | Platform release values and `KamiwazaExtension` intent in approved namespaces                                                        |
+| Platform user         | Platform release values and `Extension` intent in approved namespaces                                                                |
 | Shared manager        | Platform children, extension children, model workloads, status, and continuous drift repair within installed authority               |
 
 The manager never installs CRDs, StorageClasses, ingress controllers, certificate controllers, device plugins, or registries during reconciliation.

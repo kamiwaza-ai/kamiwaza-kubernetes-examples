@@ -71,11 +71,16 @@ kubectl apply -k monitoring/grafana-prometheus/servicemonitors/
 # Kamiwaza dashboards (auto-loaded by Grafana sidecar)
 kubectl apply -k monitoring/grafana-prometheus/dashboards/
 
-# Postgres exporter
+```
+
+**Optional PostgreSQL exporter.** Skip it unless the DBA has provisioned `platform_metrics` with only the required monitoring privileges and a dedicated `postgres-exporter-login` Secret. Never use the Core owner account. Require a verified TLS connection, a matching Service DNS name and the site CA mounted for the exporter. Review the target chart’s rendered connection settings before installing. If the server cannot meet these requirements, leave the exporter disabled and mark its panels unverified.
+
+```bash
 helm upgrade --install postgres-exporter \
   prometheus-community/prometheus-postgres-exporter \
   --version 8.2.0 -n kamiwaza \
-  -f monitoring/grafana-prometheus/exporters/postgres-exporter-values.yaml
+  -f monitoring/grafana-prometheus/exporters/postgres-exporter-values.yaml \
+  -f "${EXPORTER_TLS_VALUES:?Set the reviewed site TLS configuration}"
 ```
 
 Resolve the existing operator release from your installation record. Its namespace can differ from the platform namespace. Verify the chart and release in that namespace. Stop on any mismatch. The quickstart uses `kamiwaza-platform-operator` in `kamiwaza-examples-system`.

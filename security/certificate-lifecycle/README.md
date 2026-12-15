@@ -63,12 +63,20 @@ kubectl -n "${NS}" wait --for=condition=Ready \
   kamiwazaplatforms.platform.kamiwaza.ai/kamiwaza --timeout=30m
 
 # The handshake check.
-kubectl apply -f variants/${MODE}/certificate-checks.yaml
-kubectl -n "${NS}" wait --for=condition=complete job/certificate-check --timeout=5m
-kubectl -n "${NS}" logs job/certificate-check
+set -euo pipefail
+handshake() {
+  local job name uid
+  job=$(kubectl -n "$NS" create -f "variants/$MODE/certificate-checks.yaml" -o json) || return 1
+  name=$(jq -er .metadata.name <<<"$job") || return 1
+  uid=$(jq -er .metadata.uid <<<"$job") || return 1
+  kubectl -n "$NS" wait --for=condition=complete "job/$name" --timeout=5m >&2 || return 1
+  kubectl -n "$NS" logs "job/$name" || return 1
+  test "$uid" = "$(kubectl -n "$NS" get job "$name" -o jsonpath='{.metadata.uid}')"
+}
+handshake
 ```
 
-The check completes one TLS handshake to the platform domain with only the published `kamiwaza-trust-bundle`, and prints the bundle's SHA-256 digest.
+The check completes one TLS handshake to the platform domain with only the published `kamiwaza-trust-bundle`, and prints the SHA-256 digests of the served leaf and trust bundle.
 
 Read the transport state:
 
@@ -113,19 +121,28 @@ kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o json |
 
 Stop if either annotation remains. Otherwise submit the new request.
 
-For key replacement:
+For key replacement, select a listener whose leaf is issued by the **Server** authority being replaced. An independent front-door certificate cannot prove that rotation. Clear any previous completed request first. Record the active Server generation and issuer fingerprint from the administrator’s authority record. Record the baseline listener and bundle before requesting replacement:
 
 ```bash
+before=$(handshake)
+printf '%s\n' "$before"
 sed "s/namespace: kw-cert-platform/namespace: ${NS}/" rotation/replace-key.yaml |
   kubectl apply --server-side --field-manager=platform-operator-user -f -
-kubectl -n "${NS}" get configmap kamiwaza-trust-bundle \
-  -o jsonpath='{.metadata.labels.transport\.kamiwaza\.ai/bundle-digest}{"\n"}'
-kubectl -n "${NS}" delete job certificate-check --ignore-not-found
-kubectl apply -f variants/${MODE}/certificate-checks.yaml
-kubectl -n "${NS}" wait --for=condition=complete job/certificate-check --timeout=5m
 ```
 
-The phases are ordered: publish the replacement and retiring anchors, issue leaves under the replacement, prove every consumer generation, then retire the old anchor. Keep the handshake green throughout. Rotation does not revoke credentials already issued. Revoke through the issuing authority's incident procedure.
+Wait for the approved window. Watch the authority ledger and trust component, not just platform Ready. Stop at the approved window's deadline and report incomplete if deferred or if evidence is missing. Record the replacement Server generation, the overlap with the retiring anchor, consumer adoption and final retirement. Require a different generation for this request, a new issuer fingerprint and `TransportReady` after retirement. Compare each with the issuer's records. Do not count an unrelated ledger update.
+
+Run `handshake` during overlap and after each observed phase. Record timestamps and failures. These are discrete samples. Only a separate continuous traffic record can support an uninterrupted-service claim. After retirement, set `EXPECTED_LEAF_SHA256` to the lowercase DER digest from the new generation’s issuance record, not from the observed connection:
+
+```bash
+after=$(handshake)
+printf '%s\n' "$after"
+[[ ${EXPECTED_LEAF_SHA256:?} =~ ^[0-9a-f]{64}$ ]]
+[[ $before != *" leaf_sha256=$EXPECTED_LEAF_SHA256 "* ]]
+[[ $after == *" leaf_sha256=$EXPECTED_LEAF_SHA256 "* ]]
+```
+
+Rotation does not revoke issued credentials. Use the issuing authority's incident procedure for revocation.
 
 When another party holds the key (`ControllerIssued`, `AdministratorSupplied`), the same request reports that party's action. Replace the declared material or fulfil the certificate intent. The operator does not seize or synthesize the key.
 
@@ -140,7 +157,8 @@ kubectl -n kamiwaza-examples-system rollout restart deployment/kamiwaza-platform
 Reconciliation resumes the observed phase from the ledger ConfigMap, without duplicate key generation or early anchor retirement. Malformed input, trust mismatch, and issuer timeout keep the last valid identity and report a cause-specific reason.
 
 ```bash
-kubectl -n "${NS}" delete job certificate-check --ignore-not-found
+# Handshake Jobs expire automatically. Confirm the original dedicated release and retention policy.
+kubectl -n "$NS" get kamiwazaplatform kamiwaza -o json | jq -e '.spec.deletionPolicy == "RetainData"'
 helm uninstall kamiwaza --namespace "${NS}"
 kubectl -n "${NS}" get pvc
 ```

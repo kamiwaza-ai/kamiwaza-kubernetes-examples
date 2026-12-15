@@ -1,9 +1,10 @@
 # Overlay for release 1, the kamiwaza-platform-operator chart.
 #
-# Pass this file after ../../operator/quickstart/operator-values.yaml. Helm
-# merges maps but replaces lists. Each approved sink is an object with name,
+# Fresh dedicated installation only. For an upgrade, merge the sink and modes
+# into the current lists under a new revision. Each entry has a name,
 # endpoint, and protocol (grpc or http/protobuf).
 adminPolicy:
+  revision: examples-collector-r1
   observability:
     allowedModes:
       - Disabled

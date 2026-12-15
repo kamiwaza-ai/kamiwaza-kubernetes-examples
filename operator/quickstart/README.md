@@ -322,17 +322,7 @@ matches `spec.version`. A fresh quickstart has no `ModelDeployment` objects.
 
 ## Cleanup
 
-Use the [deletion and retention](../deletion/) workflow. Remove release 2 first:
-
-```bash
-helm uninstall kamiwaza --namespace kamiwaza-examples
-kubectl -n kamiwaza-examples wait --for=delete kamiwazaplatform/kamiwaza --timeout=10m
-```
-
-This deletes the `KamiwazaPlatform`. Under `deletionPolicy: RetainData`, its
-volumes and credentials stay, and a later install of the same platform adopts
-them. Do not uninstall release 1 before the platform finalizer completes.
-Uninstalling release 1 keeps the CRDs and every custom resource.
+Start with [Confirm the policy and capture the baseline](../deletion/#1-confirm-the-policy-and-capture-the-baseline). Verify the recorded release, cluster ID, platform UID and live `RetainData` policy before uninstall. Stop if any differ. Keep the manager running until the platform finalizer completes.
 
 ## Validate changes to the inputs
 

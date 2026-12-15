@@ -51,34 +51,23 @@ kubectl -n kamiwaza-examples rollout status deployment/otel-collector --timeout=
 
 ## 2. Approve the sink
 
-Install release 1 as the quickstart shows, with this overlay after the
-quickstart values.
+Record both installed release revisions. Use `operator-values.yaml` as a reference. Merge the collector into the complete installed `approvedSinks` list and preserve existing modes. Choose a new `adminPolicy.revision`. Review the effective diff. Stop if any other policy, watch, image or sink changes, or if another revision intervenes.
 
 ```bash
-helm upgrade --install kamiwaza-platform-operator \
-  "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  "${chart_version_args[@]}" \
-  --namespace kamiwaza-examples-system \
-  --values ../../operator/quickstart/operator-values.local.yaml \
-  --values operator-values.yaml \
-  --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
-  --set-json 'image.pullSecrets=["kamiwaza-image-pull"]' \
-  --rollback-on-failure \
-  --timeout=10m
+helm upgrade kamiwaza-platform-operator "${OPERATOR_CHART:?Set the installed operator chart path}" \
+  --namespace kamiwaza-examples-system --reuse-values \
+  --values "${SINK_VALUES:?Set the reviewed site overlay}" \
+  --rollback-on-failure --timeout=10m
 ```
 
 ## 3. Select the sink
 
-Upgrade release 2 with this overlay after the quickstart values:
+Only change a dedicated test platform with export disabled. Preserve all other release values.
 
 ```bash
-helm upgrade --install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  "${chart_version_args[@]}" \
-  --namespace kamiwaza-examples \
-  --values ../../operator/quickstart/platform-values.local.yaml \
-  --values platform-values.yaml \
-  --rollback-on-failure \
-  --timeout=10m
+helm upgrade kamiwaza "${PLATFORM_CHART:?Set the installed platform chart path}" \
+  --namespace kamiwaza-examples --reuse-values --values platform-values.yaml \
+  --rollback-on-failure --timeout=10m
 kubectl -n kamiwaza-examples wait --for=condition=Ready \
   kamiwazaplatform/kamiwaza --timeout=30m
 ```
@@ -129,7 +118,15 @@ kubectl -n kamiwaza-examples get kamiwazaplatform kamiwaza \
 `kamiwaza_operator_blocked_platforms`, and
 `kamiwaza_operator_unavailable_extensions`. To scrape the endpoint, see
 [grafana-prometheus](../grafana-prometheus/). Apply the dashboard in the
-namespace that your Grafana sidecar watches. If you opt in, use `kubectl create -n "$DASHBOARD_NS" -f dashboard.yaml -o jsonpath='{.metadata.uid}'` and save the namespace and created UID. Stop on a collision.
+namespace that your Grafana sidecar watches. For opt-in only, save the actual namespace and created UID:
+
+```bash
+dashboard_receipt=$(mktemp)
+printf 'Dashboard receipt: %s\n' "$dashboard_receipt"
+kubectl create --dry-run=client -f dashboard.yaml -o json |
+  jq --arg ns "${DASHBOARD_NS:?Set the watched namespace}" '.metadata.namespace=$ns' |
+  kubectl create -f - -o jsonpath='{.metadata.namespace}{" "}{.metadata.uid}{"\n"}' >"$dashboard_receipt"
+```
 
 ## Sink outage
 
@@ -157,7 +154,7 @@ Repeat step 4 on the replacement. Require a new counter increase, not a previous
 
 ## Disable export
 
-Upgrade release 2 without `platform-values.yaml`. The quickstart sets
+Restore the complete recorded platform values if the test upgrade is still current. Otherwise merge only the previous observability settings into the latest values. Do not rely on omitting an overlay with `--reuse-values`. The quickstart sets
 `observability.mode: Disabled`. The component reports `TelemetryDisabled`, and
 Core gets `OTEL_SDK_DISABLED=true`.
 
@@ -181,6 +178,7 @@ done <"${collector_receipts:?}"
 Only if you created the optional dashboard, use its original receipt separately:
 
 ```bash
+read -r DASHBOARD_NS DASHBOARD_UID <"${dashboard_receipt:?}"
 jq -n --arg uid "${DASHBOARD_UID:?Set the original dashboard UID}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
   kubectl delete --raw "/api/v1/namespaces/${DASHBOARD_NS:?}/configmaps/kamiwaza-platform-dashboard" -f - >/dev/null
 ```

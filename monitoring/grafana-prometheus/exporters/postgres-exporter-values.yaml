@@ -5,14 +5,9 @@
 #   helm upgrade --install postgres-exporter prometheus-community/prometheus-postgres-exporter \
 #     --version 8.2.0 -n kamiwaza -f exporters/postgres-exporter-values.yaml
 #
-# The platform operator creates Secret `core-postgres` (key `password`) in the
-# platform namespace for the durable-data database. The exporter reads it by
-# reference; the value never leaves the Secret.
-#
-# The exporter connects as the database owner `core`, because the operator
-# provisions no read-only monitoring role. Create a `pg_monitor` role and point
-# `user` and `passwordSecret` at it when the owner credential must stay with
-# Core alone.
+# Optional: require a dedicated monitoring login and separate Secret.
+# Review grants, server DNS and the verified CA mount with the DBA first.
+# Do not use the Core owner credential or disable TLS verification.
 #
 # The platform's ingress floor admits only its own callers to PostgreSQL.
 # `servicemonitors/scrape-networkpolicies.yaml` admits this exporter by its
@@ -24,11 +19,11 @@ config:
   datasource:
     host: core-postgres
     port: "5432"
-    user: core
+    user: platform_metrics
     database: kamiwaza
-    sslmode: disable
+    sslmode: verify-full
     passwordSecret:
-      name: core-postgres
+      name: postgres-exporter-login
       key: password
 
 serviceMonitor:

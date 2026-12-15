@@ -31,23 +31,27 @@ A reinstall with the same `spec.clusterID` binds retained data to the new platfo
 ## 1. Confirm the policy and capture the baseline
 
 ```bash
+set -euo pipefail
+umask 077
+baseline=$(mktemp -d)
 NS=kamiwaza-examples
+helm -n "$NS" history kamiwaza --max 1
 kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
   -o custom-columns=UID:.metadata.uid,CLUSTER:.spec.clusterID,POLICY:.spec.deletionPolicy,VERSION:.status.currentVersion
 OLD_UID="$(kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')"
 test -n "${OLD_UID}"
 kubectl -n "${NS}" get pvc,secret -l "platform.kamiwaza.ai/uid=${OLD_UID}" \
   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid,VERSION:.metadata.resourceVersion \
-  > /tmp/deletion-retained-before.txt
+  > "$baseline"/deletion-retained-before.txt
 kubectl -n "${NS}" exec core-postgres-0 -- \
   psql -U core -d postgres -tAc 'select system_identifier from pg_control_system()' \
-  > /tmp/deletion-core-db-before.txt
+  > "$baseline"/deletion-core-db-before.txt
 kubectl -n "${NS}" exec keycloak-postgres-0 -- \
   psql -U keycloak -d postgres -tAc 'select system_identifier from pg_control_system()' \
-  > /tmp/deletion-identity-db-before.txt
+  > "$baseline"/deletion-identity-db-before.txt
 kubectl -n "${NS}" get kamiwazaextensions.extensions.kamiwaza.io,extensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io \
   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid \
-  > /tmp/deletion-roots-before.txt
+  > "$baseline"/deletion-roots-before.txt
 ```
 
 Require `POLICY` to be `RetainData`. The PostgreSQL system identifier is created once by `initdb`. The same value after recovery proves that the database was not initialized again.
@@ -57,6 +61,9 @@ Require `POLICY` to be `RetainData`. The PostgreSQL system identifier is created
 Do not uninstall the operator release first. The manager must run the platform finalizer.
 
 ```bash
+kubectl -n "$NS" get kamiwazaplatform kamiwaza -o json |
+  jq -e --arg uid "${OLD_UID:?}" --arg cluster "${EXPECTED_CLUSTER_ID:?Set the recorded cluster ID}" '
+    .metadata.uid == $uid and .spec.clusterID == $cluster and .spec.deletionPolicy == "RetainData"'
 helm -n "${NS}" uninstall kamiwaza
 kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
   -o jsonpath='{range .status.retainedResources[*]}{.identity.kind}{"\t"}{.identity.name}{"\t"}{.reason}{"\n"}{end}'
@@ -70,12 +77,12 @@ The second command shows the retained inventory while the finalizer runs. It can
 ```bash
 kubectl -n "${NS}" get pvc,secret -l "platform.kamiwaza.ai/uid=${OLD_UID}" \
   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid,VERSION:.metadata.resourceVersion \
-  > /tmp/deletion-retained-after.txt
-diff /tmp/deletion-retained-before.txt /tmp/deletion-retained-after.txt
+  > "$baseline"/deletion-retained-after.txt
+diff "$baseline"/deletion-retained-before.txt "$baseline"/deletion-retained-after.txt
 kubectl -n "${NS}" get kamiwazaextensions.extensions.kamiwaza.io,extensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io \
   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid \
-  > /tmp/deletion-roots-after.txt
-diff /tmp/deletion-roots-before.txt /tmp/deletion-roots-after.txt
+  > "$baseline"/deletion-roots-after.txt
+diff "$baseline"/deletion-roots-before.txt "$baseline"/deletion-roots-after.txt
 kubectl -n "${NS}" get deployments -l app.kubernetes.io/managed-by=kamiwaza-platform-operator
 ```
 
@@ -105,15 +112,15 @@ kubectl -n "${NS}" get pvc,secret -l "platform.kamiwaza.ai/uid=${NEW_UID}" \
 kubectl -n "${NS}" get pvc,secret -l "platform.kamiwaza.ai/uid=${OLD_UID}" -o name
 kubectl -n "${NS}" exec core-postgres-0 -- \
   psql -U core -d postgres -tAc 'select system_identifier from pg_control_system()' \
-  | diff /tmp/deletion-core-db-before.txt -
+  | diff "$baseline"/deletion-core-db-before.txt -
 kubectl -n "${NS}" exec keycloak-postgres-0 -- \
   psql -U keycloak -d postgres -tAc 'select system_identifier from pg_control_system()' \
-  | diff /tmp/deletion-identity-db-before.txt -
+  | diff "$baseline"/deletion-identity-db-before.txt -
 ```
 
 Pass criteria:
 
-- Every PVC and Secret UID from `/tmp/deletion-retained-before.txt` now carries the new platform UID label.
+- Every PVC and Secret UID from `"$baseline"/deletion-retained-before.txt` now carries the new platform UID label.
 - No PVC or Secret still carries the old platform UID label. Known operator gap: the generated `kamiwaza-svc-credentials` Secret keeps the old label, because the operator's retained Secret list does not name it. Record it if it shows. A later `DeleteAll` does not select it.
 - Both database system identifiers are unchanged.
 - You can sign in with the same administrator credential as before.

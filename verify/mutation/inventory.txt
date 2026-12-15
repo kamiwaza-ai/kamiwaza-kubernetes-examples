@@ -1,11 +1,11 @@
 $ python3 -m unittest discover -s tests -p test_scenario_inventory.py
 mutate inventory
 files VERIFICATION.md, README.md, operator/first-chat/README.md, operator/README.md
-planted 13 edits from the list you wrote.
-killed    13. The check failed on a planted defect.
+planted 15 edits from the list you wrote.
+killed    15. The check failed on a planted defect.
 survived  0. The check passed with the defect in place.
 invalid   0. The edit left code that does not parse, so it was not run.
-score     13 of 13 caught of the defects that ran, 100%.
+score     15 of 15 caught of the defects that ran, 100%.
 
 What this cannot show. A survivor is a defect the check did not notice, or an edit that changes nothing a person could see (an equivalent defect). Only a reader can tell which.
 A count is about the defects planted and says nothing about the ones that were not.
@@ -26,3 +26,5 @@ every defect
   killed    VERIFICATION.md:96  edit: invisible prerequisite. exit 1
   killed    VERIFICATION.md:34  edit: entity whitespace only. exit 1
   killed    VERIFICATION.md:32  edit: hide anchor in tilde fence. exit 1
+  killed    operator/first-chat/README.md:3  edit: literal instead of clickable handoff. exit 1
+  killed    VERIFICATION.md:94  edit: reference definition instead of measurement. exit 1

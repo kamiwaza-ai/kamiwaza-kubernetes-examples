@@ -58,17 +58,29 @@ if ((rc > 1)); then echo 'Preview failed' >&2; exit "$rc"; fi
 Review exit 1 as changes and 0 as no changes. Stop on any other result. Apply only after approval.
 
 ```bash
+set -euo pipefail
 kubectl apply --server-side --field-manager=platform-operator-user -k .
 kubectl -n kw-production-secure wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=45m
-kubectl -n kw-production-secure wait --for=condition=complete job/platform-policy-check --timeout=30m
-kubectl -n kw-production-secure logs job/platform-policy-check
+# Prepare only the reviewed namespaced check permissions on this dedicated installation.
+checks=$(kubectl create --dry-run=client -f policy-check.yaml -o json |
+  jq -s '[.[] | if .kind == "List" then .items[] else . end]')
+jq '{apiVersion:"v1",kind:"List",items:map(select(.kind != "Job"))}' <<<"$checks" |
+  kubectl apply --server-side --field-manager=policy-check-admin -f -
+job=$(jq '.[] | select(.kind == "Job")' <<<"$checks" | kubectl create -f - -o json)
+name=$(jq -er .metadata.name <<<"$job")
+uid=$(jq -er .metadata.uid <<<"$job")
+kubectl -n kw-production-secure wait --for=condition=complete "job/$name" --timeout=30m
+result=$(kubectl -n kw-production-secure logs "job/$name")
+test "$uid" = "$(kubectl -n kw-production-secure get job "$name" -o jsonpath='{.metadata.uid}')"
+kubectl -n kw-production-secure get kamiwazaplatform kamiwaza -o json |
+  jq -e --argjson checked "$result" '.metadata.uid == $checked.platformUID and .metadata.generation == $checked.observedGeneration'
 kubectl -n kw-production-secure get kamiwazaplatform kamiwaza \
   -o jsonpath='{range .status.components[*]}{.name}{"\t"}{.state}{"\t"}{.reason}{"\n"}{end}'
 ```
 
 ## Verification
 
-- `Ready=True` at the current generation. The check Job prints only the condition reason and the generation. It never reads Secrets.
+- `Ready=True` at the current generation. The check Job prints only the platform UID, condition reason and generation. It never reads Secrets.
 - Every component reports `Ready` or `DisabledByPlan`. `metadataCatalog` and `observability` report `DisabledByPlan`.
 - The transport signer runs in the operator namespace, and the trust bundle exists:
 
@@ -85,7 +97,8 @@ blocked. Do not patch status or remove finalizers to bypass the condition.
 ## Cleanup
 
 ```bash
-kubectl -n kw-production-secure delete job/platform-policy-check kamiwazaplatform/kamiwaza
+# The generated check Job expires automatically. Keep approved RBAC until all checks finish.
+kubectl -n kw-production-secure delete kamiwazaplatform/kamiwaza
 kubectl -n kw-production-secure get pvc,secret
 ```
 

@@ -37,11 +37,11 @@ def run_check(path, replies):
 class JobTest(unittest.TestCase):
     def test_secure_platform_and_unpinned_image(self):
         platform = yaml.safe_load((SECURE / "platform.yaml").read_text())
-        platform["metadata"]["generation"] = 2
+        platform["metadata"].update(generation=2, uid="platform-one")
         platform["status"] = {"conditions": [dict(type="Ready", status="True", observedGeneration=2, reason="Ready")]}
         job = SECURE / "policy-check.yaml"
         output, _ = run_check(job, [response(platform)])
-        self.assertEqual(json.loads(output), {"observedGeneration": 2, "readyReason": "Ready"})
+        self.assertEqual(json.loads(output), {"platformUID": "platform-one", "observedGeneration": 2, "readyReason": "Ready"})
         platform["spec"]["images"]["pinned"][0]["ref"] = "example.invalid/image@sha256:abc"
         with self.assertRaisesRegex(SystemExit, "digest-pinned"):
             run_check(job, [response(platform)])

@@ -34,11 +34,20 @@ isolated rehearsal. Replace both only after selecting the reviewed release.
 
 ## 1. Capture current state
 
+Use a private directory outside the checkout. Match both release identities and record their deployed revisions before continuing.
+
 ```bash
+set -euo pipefail
+umask 077
+work=$(mktemp -d)
+helm history kamiwaza -n kamiwaza-examples
+helm get values kamiwaza -n kamiwaza-examples -o yaml >"$work/platform-values.before.yaml"
 helm status kamiwaza-platform-operator -n kamiwaza-examples-system
 helm history kamiwaza-platform-operator -n kamiwaza-examples-system
 helm get values kamiwaza-platform-operator -n kamiwaza-examples-system -o yaml \
-  >operator-values.before.yaml
+  >"$work/operator-values.before.yaml"
+cp "$work/operator-values.before.yaml" "$work/operator-values.target.yaml"
+cp "$work/platform-values.before.yaml" "$work/platform-values.target.yaml"
 kubectl -n kamiwaza-examples-system get deployment kamiwaza-platform-operator \
   -o custom-columns=IMAGE:.spec.template.spec.containers[0].image,AVAILABLE:.status.availableReplicas
 kubectl get crd \
@@ -61,33 +70,28 @@ values.
 ## 2. Review and render the target
 
 ```bash
-export CHART_REPOSITORY=oci://registry.example.com/kamiwaza
-export CHART_VERSION=0.1.0 # Replace with the target release version.
-read -rp "Operator image digest (sha256:...): " OPERATOR_IMAGE_DIGEST
-
-helm show chart "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  --version "${CHART_VERSION}"
-helm show values "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  --version "${CHART_VERSION}" >operator-values.defaults.yaml
-helm template kamiwaza-platform-operator \
-  "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  --version "${CHART_VERSION}" \
-  --namespace kamiwaza-examples-system \
-  --values ../quickstart/operator-values.local.yaml \
-  --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
-  --set-json 'image.pullSecrets=["kamiwaza-image-pull"]' \
-  >operator-rendered.yaml
-helm diff --help >/dev/null 2>&1 && helm diff upgrade kamiwaza-platform-operator \
-  "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  --version "${CHART_VERSION}" \
-  --namespace kamiwaza-examples-system \
-  --values ../quickstart/operator-values.local.yaml \
-  --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
-  --set-json 'image.pullSecrets=["kamiwaza-image-pull"]'
+: "${CHART_REPOSITORY:?Set the signed target repository}" "${CHART_VERSION:?Set the exact target chart version}"
+for chart in kamiwaza-platform-operator kamiwaza-platform; do
+  helm show chart "$CHART_REPOSITORY/$chart" --version "$CHART_VERSION"
+  helm show values "$CHART_REPOSITORY/$chart" --version "$CHART_VERSION" >"$work/$chart.defaults.yaml"
+done
 ```
 
-`helm diff` is an optional plugin. Without it, compare `operator-rendered.yaml`
-with `helm get manifest kamiwaza-platform-operator -n kamiwaza-examples-system`.
+Reconcile each `.target.yaml` file with the target schema and defaults. Set the release-published manager digest in that file. Preserve all pull Secrets, watches, administrator policies, overlays, platform identity, data and application version. Review any proposed migration separately.
+
+```bash
+operator_args=(kamiwaza-platform-operator "$CHART_REPOSITORY/kamiwaza-platform-operator" --version "$CHART_VERSION" --namespace kamiwaza-examples-system --values "$work/operator-values.target.yaml")
+platform_args=(kamiwaza "$CHART_REPOSITORY/kamiwaza-platform" --version "$CHART_VERSION" --namespace kamiwaza-examples --values "$work/platform-values.target.yaml")
+helm template "${operator_args[@]}" >"$work/operator.next"
+helm template "${platform_args[@]}" >"$work/platform.next"
+helm get manifest kamiwaza-platform-operator -n kamiwaza-examples-system >"$work/operator.live"
+helm get manifest kamiwaza -n kamiwaza-examples >"$work/platform.live"
+for release in operator platform; do
+  diff -u "$work/$release.live" "$work/$release.next" || test "$?" -eq 1
+done
+```
+
+Stop on render errors or any unexpected difference. Confirm each original revision is still current immediately before its upgrade. Repeat review if any input changed.
 
 Review the rendered CRDs, ServiceAccount, manager Deployment, admin policy
 ConfigMap, Roles, RoleBindings, and optional overlays. Verify that the manager
@@ -101,13 +105,7 @@ revision. A changed policy needs a new `adminPolicy.revision`.
 ## 3. Upgrade the operator release
 
 ```bash
-helm upgrade kamiwaza-platform-operator \
-  "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  --version "${CHART_VERSION}" \
-  --namespace kamiwaza-examples-system \
-  --values ../quickstart/operator-values.local.yaml \
-  --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
-  --set-json 'image.pullSecrets=["kamiwaza-image-pull"]' \
+helm upgrade "${operator_args[@]}" \
   --rollback-on-failure \
   --timeout=10m
 ```
@@ -127,11 +125,7 @@ the platform values against the schema the new manager serves. Prove
 readiness with `helm test`:
 
 ```bash
-helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" \
-  --namespace kamiwaza-examples \
-  --values ../quickstart/platform-values.local.yaml \
-  --timeout=5m
+helm upgrade "${platform_args[@]}" --timeout=5m
 helm test kamiwaza --namespace kamiwaza-examples --timeout 35m
 ```
 
