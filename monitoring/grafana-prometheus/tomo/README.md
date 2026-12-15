@@ -36,23 +36,30 @@ The function bodies are plain SQL text, so PostgreSQL records no dependency on T
 
 Use Bash 4+, `kubectl`, `sha256sum`, OpenSSL and `jq`. Use a dedicated database server per install. Reserve the example's object names and restrict writes to the monitoring administrator. Verify that no old connection uses those names. Do not connect existing independently managed readers or shared databases.
 
-```bash
-monitoring/grafana-prometheus/tomo/connect-tomo.sh --namespace kamiwaza --monitoring-namespace monitoring
-```
-
 Use Bash, jq, GNU timeout and a PodMonitor CRD supporting `portNumber`. Reads have a 15-second request limit. Database exec has a 45-second wall-clock limit and 5-second kill grace. A database failure leaves the scrape in place. Inspect staged resources before rerunning.
 
 The script discovers served `Extension` and [catalog `KamiwazaExtension`](../../../multi-tenancy/tomo-shared-workrooms/) resources labelled `extensions.kamiwaza.io/name=kaizen`. Add `--extension NAME` to select one. The same name in both kinds is ambiguous and stops the run. Use a DNS label of at most 63 characters. Verify the actual Pods before connecting: native `kamiwaza.io/extension` and `kamiwaza.io/component`, or catalog `extensions.kamiwaza.io/deployment-id` and `extensions.kamiwaza.io/service`. Require `api-backend` (8000), `background-worker` and `document-worker` (9100) and, for the database, `postgres`. If the selected release uses different labels, components or ports, stop. In the stack values keep only served Extension kinds and their corresponding list/watch grants. Require the recording rule `kamiwaza_extension_pod_labels` and check the actual Prometheus targets before trusting dashboards. Failed discovery stops the run. Empty discovery leaves existing connections untouched. Each connection uses the source namespace and Extension name as its identity. The first 24 hexadecimal characters of their SHA-256 hash identify the PodMonitor, datasource Secret and Grafana UID. Both dashboards select **Tomo · namespace/install**.
 
-By default only step 1 runs. For steps 2 and 3, require DBA approval, an encrypted database listener with a certificate for `<install>-reporting-db.<namespace>.svc.cluster.local` and its CA trusted by Grafana. Verify the server name and chain from Grafana first. If that cannot be established, leave database integration off. Do not reuse an older plaintext datasource.
+**Before making any change**, reserve an exclusive deployment window. For every selected installation review the effective ingress policies on the API, both workers and, for database access, PostgreSQL. Confirm that each Pod is already ingress-isolated and that separate policies admit every required application caller, including the application's database client. A first ingress policy can interrupt existing callers. Stop if any allowance or isolation is unknown. Have a member run an authenticated request and confirm a successful application database read before and after each stage. If either fails, withdraw only this connection and investigate.
+
+Set `TOMO_INGRESS_REVIEWED` to the reviewed source namespace only after those checks. Do not leave it exported.
 
 ```bash
-monitoring/grafana-prometheus/tomo/connect-tomo.sh --namespace kamiwaza --extension "${INSTALL:?}" --database
+TOMO_INGRESS_REVIEWED=kamiwaza monitoring/grafana-prometheus/tomo/connect-tomo.sh --namespace kamiwaza --monitoring-namespace monitoring
+```
+
+By default only step 1 runs. For steps 2 and 3, require DBA approval, an encrypted database listener with a certificate for `<install>-reporting-db.<namespace>.svc.cluster.local` and its CA trusted by Grafana. Verify the server name and chain from Grafana first. If that cannot be established, leave database integration off. Do not reuse an older plaintext datasource.
+
+Obtain `DB_CONTROLLER_UID` from the reviewed direct controller of this installation's database Pod. Verify its owner chain up to the selected extension first. Obtain `DB_SYSTEM_ID` from the DBA's provisioning record. Require a single Ready, nonterminating database Pod and no concurrent rollout. The database stage checks EndpointSlice Pod identities before writes and before publishing. If the Service has not converged, verify it and rerun.
+
+```bash
+TOMO_INGRESS_REVIEWED=kamiwaza DB_CONTROLLER_UID="${DB_CONTROLLER_UID:?}" DB_SYSTEM_ID="${DB_SYSTEM_ID:?}" \
+  monitoring/grafana-prometheus/tomo/connect-tomo.sh --namespace kamiwaza --extension "${INSTALL:?}" --database
 ```
 
 1. A PodMonitor and NetworkPolicy admit Prometheus to the API and worker metrics. Port 8000 also serves the authenticated member API.
-2. The script stages a dedicated datasource Secret before provisioning PostgreSQL. A transaction creates `grafana_reader` and `tomo_reporting` together. It records the connection key and Secret UID in both comments. A mismatch, including an existing unmarked role or schema, stops database setup. The reader gets reporting function access, a six-connection limit and a 15-second statement timeout.
-3. The script labels the Secret for Grafana and applies the database Service and ingress policy. Check that Grafana can query the reporting functions and that Prometheus sees the selected namespace and install. Successful configuration alone does not prove either query works.
+2. The script applies the Service and ingress policy, verifies endpoints and stages a dedicated datasource Secret before provisioning PostgreSQL. A transaction creates `grafana_reader` and `tomo_reporting` together. It records the connection key and Secret UID in both comments. A mismatch, including an existing unmarked role or schema, stops database setup. The reader gets reporting function access, a six-connection limit and a 15-second statement timeout **by default at login**. Sessions can change the timeout. Require a DBA-enforced query budget and verify it with the actual reader if a hard limit is necessary.
+3. The script rechecks endpoints and labels the Secret for Grafana. Check that Grafana can query the reporting functions and that Prometheus sees the selected namespace and install. Successful configuration alone does not prove either query works.
 
 ## Retry and remove
 
@@ -68,6 +75,6 @@ This withdraws the matching scrape, Service and network policies. It replaces th
 
 ## Boundaries
 
-- Grafana reads each Tomo database directly. That couples kam-09 and kam-10 to Tomo's schema, and crosses each install's isolation for one role and one port. The functions, the read-only role, the connection limit, and the statement timeout keep that crossing narrow; withdraw network access with `--remove` and retire the reader separately.
+- Grafana reads each Tomo database directly. That couples kam-09 and kam-10 to Tomo's schema, and crosses each install's isolation for one role and one port. The functions, the read-only role, and the connection limit keep that crossing narrow; withdraw network access with `--remove` and retire the reader separately.
 - The optional datasource requires `verify-full`. Metrics-only runs do not withdraw a previously installed datasource.
 - Anyone who can edit dashboards in Grafana can call the functions with their own SQL. They return no content and no identity, but they do reveal usage volume, timing, and one member's activity pattern under a pseudonymous key.

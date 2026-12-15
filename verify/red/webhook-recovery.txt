@@ -2,17 +2,17 @@
 # command: python3 -m unittest discover -s tests -p test_webhook_check.py
 # defect: extensions/http-webhook-connector/webhook-check.yaml:81 edit: accept stale records
 # exit: 1
-# digest: 6a964814df11965d
+# digest: 8eba750a6ce2d68d
 FAIL  webhook-recovery. a planted defect made the check fail at extensions/http-webhook-connector/webhook-check.yaml:81: edit: accept stale records (exit 1)
-E..
+.E..
 ======================================================================
 ERROR: test_preexisting_record_cannot_pass_as_delivery (test_webhook_check.WebhookCheckTest.test_preexisting_record_cannot_pass_as_delivery)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "<project>/tests/test_webhook_check.py", line 50, in test_preexisting_record_cannot_pass_as_delivery
+  File "<project>/tests/test_webhook_check.py", line 79, in test_preexisting_record_cannot_pass_as_delivery
     self.run_phase("normal", [1], [])
     ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
-  File "<project>/tests/test_webhook_check.py", line 34, in run_phase
+  File "<project>/tests/test_webhook_check.py", line 63, in run_phase
     exec(SCRIPT, {})
     ~~~~^^^^^^^^^^^^
   File "<string>", line 54, in <module>
@@ -28,6 +28,6 @@ Traceback (most recent call last):
 StopIteration
 
 ----------------------------------------------------------------------
-Ran 3 tests in 0.053s
+Ran 4 tests in 0.064s
 
 FAILED (errors=1)

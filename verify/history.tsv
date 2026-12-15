@@ -96,3 +96,16 @@ ts	id	event	commit	hash	note	result
 2026-12-15T18:21:00Z	inventory	run	cb1500b	ebd6b011861b9457	exit 0, 0.1 s	holds
 2026-12-15T18:21:00Z	inventory	sync	cb1500b	ebd6b011861b9457	Require an opening evidence handoff before procedure text	holds
 2026-12-15T18:21:02Z	inventory	mutate	cb1500b	ebd6b011861b9457	killed 19, survived 0, invalid 0. 19 planted. Report in verify/mutation/inventory.txt	killed 19 of 19
+2026-12-15T18:34:48Z	webhook-recovery	amend	41262a2	d21006e6d60f7896	was {"property":"Reject preexisting event records and separate offline submission from delivery observation.","covers":"extensions/http-webhook-connector/webhook-check.yaml,tests/test_webhook_check.py","command":"python3 -m unittest discover -s tests -p test_webhook_check.py","level":"sampled"} evidence: Simultaneous duplicate submissions store one key and report one creation	unchecked
+2026-12-15T18:34:48Z	webhook-recovery	run	41262a2	d21006e6d60f7896	exit 0, 0.2 s	holds
+2026-12-15T18:34:48Z	webhook-recovery	sync	41262a2	d21006e6d60f7896	Use an atomic key constraint for concurrent retries	holds
+2026-12-15T18:34:49Z	webhook-recovery	mutate	41262a2	d21006e6d60f7896	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/webhook-recovery.txt	killed 3 of 3
+2026-12-15T18:34:50Z	job-contracts	run	41262a2	8aa9f3e0550a8184	exit 0, 0.3 s	holds
+2026-12-15T18:34:50Z	job-contracts	sync	41262a2	8aa9f3e0550a8184	Use a fresh generated name for the authentication Job	holds
+2026-12-15T18:34:52Z	job-contracts	mutate	41262a2	8aa9f3e0550a8184	killed 7, survived 0, invalid 0. 7 planted. Report in verify/mutation/job-contracts.txt	killed 7 of 7
+2026-12-15T18:34:52Z	inventory	run	41262a2	f625bc0073623a6b	exit 0, 0.1 s	holds
+2026-12-15T18:34:53Z	inventory	sync	41262a2	f625bc0073623a6b	Match the reviewed retained identities and totals independent of the current tree	holds
+2026-12-15T18:34:55Z	inventory	mutate	41262a2	f625bc0073623a6b	killed 20, survived 0, invalid 0. 20 planted. Report in verify/mutation/inventory.txt	killed 20 of 20
+2026-12-15T18:34:55Z	workstation	run	41262a2	bf3aaed009f12917	exit 0, 0.8 s	holds
+2026-12-15T18:34:56Z	workstation	sync	41262a2	bf3aaed009f12917	Require approved platform and database identity and a complete directory sync	holds
+2026-12-15T18:35:06Z	workstation	mutate	41262a2	bf3aaed009f12917	killed 9, survived 0, invalid 0. 9 planted. Report in verify/mutation/workstation.txt	killed 9 of 9

@@ -1,6 +1,6 @@
 # Scenario verification status
 
-**47 scenarios and four supporting guides.** These checks do not qualify a release. The native tests used a three-node development installation reporting platform version `1.3.0`, not a signed `1.5.0` installation. They do not establish FIPS compliance or cold pulls of all images.
+**47 scenarios and 4 supporting guides.** These checks do not qualify a release. The native tests used a three-node development installation reporting platform version `1.3.0`, not a signed `1.5.0` installation. They do not establish FIPS compliance or cold pulls of all images.
 
 **Runtime** means an observed result. **Dry run** means the API evaluated the request without persisting it. **Native** identifies the development installation above. **Lab** identifies an earlier environment. **Offline** means a render, a focused test or a contract review.
 

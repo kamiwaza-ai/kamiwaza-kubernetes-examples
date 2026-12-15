@@ -58,21 +58,28 @@ created=$(<"$receipt")
 MODEL_UID=$(jq -er '.metadata.uid | select(length > 0)' <<<"$created")
 MODEL_ID=$(jq -er '.spec.deploymentId' <<<"$created")
 printf 'Created UID %s, deployment ID %s\n' "$MODEL_UID" "$MODEL_ID"
-kubectl -n "$NS" wait modeldeployment/smollm2 --timeout=20m --for="jsonpath={.status.phase}=$EXPECTED_PHASE"
 check_model() {
-  kubectl -n "$NS" get modeldeployment smollm2 -o json |
+  kubectl --request-timeout=10s -n "$NS" get modeldeployment smollm2 -o json |
     jq -e --argjson original "$created" --arg state "$1" --arg phase "$2" '
       def lane: [.metadata.uid, .spec.deploymentId, .spec.modelId, .spec.gpuCount, .spec.requiredVendor,
         [.spec.carriedPodTemplate.spec.containers[] | select(.name=="server").image]];
       select(lane == ($original | lane) and .spec.state == $state and
         .status.observedGeneration == .metadata.generation and
         (if $phase == "NoFit" then .status.phase == "NoFit" and .status.noFit.reason == "insufficient_capacity"
-         elif $phase == "Ready" then .status.phase == "Ready" and any(.status.conditions[]; .type=="Ready" and .status=="True")
+         elif $phase == "Ready" then .metadata.generation as $g | .status.phase == "Ready" and
+           any(.status.conditions[]; .type=="Ready" and .status=="True" and .observedGeneration==$g)
          else .metadata.generation as $generation | any(.status.conditions[];
              .type=="Ready" and .status=="False" and .observedGeneration==$generation and
              .reason==(if $state=="paused" then "Paused" else "Stopped" end)) end))'
 }
-check_model running "$EXPECTED_PHASE" >/dev/null
+wait_running() {
+  local deadline=$((SECONDS + 1200))
+  until check_model running "${EXPECTED_PHASE:?}" >/dev/null; do
+    (( SECONDS < deadline )) || return 1
+    sleep 5
+  done
+}
+wait_running
 ```
 
 For `NoFit`, skip inference and proceed to Lifecycle. If a wait fails, inspect placement. Recover `MODEL_UID` for cleanup with `MODEL_UID=$(jq -er .metadata.uid "$receipt")` using the printed private receipt path, not the live name. Do not run inference without a current Ready condition.
@@ -133,9 +140,7 @@ transition() {
   kubectl -n "$NS" wait modeldeployment/smollm2 --timeout=5m \
     --for="jsonpath={.status.observedGeneration}=$generation"
   if [[ $state == running ]]; then
-    kubectl -n "$NS" wait modeldeployment/smollm2 --timeout=20m \
-      --for="jsonpath={.status.phase}=${EXPECTED_PHASE:-Ready}"
-    check_model running "$EXPECTED_PHASE" >/dev/null
+    wait_running
   else
     local deadline=$((SECONDS + 300)) child
     while :; do

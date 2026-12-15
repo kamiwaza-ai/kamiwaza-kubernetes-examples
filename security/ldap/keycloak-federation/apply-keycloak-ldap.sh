@@ -33,12 +33,19 @@ require_cmd curl
 require_cmd jq
 load_manifest
 
-print_zero_sync_hint() {
-  local sync_json="$1"
-  local added updated
-  added="$(echo "$sync_json" | jq -r '.added // 0')"
-  updated="$(echo "$sync_json" | jq -r '.updated // 0')"
-  [[ $added == "0" && $updated == "0" ]] || return 0
+check_sync() {
+  local sync_json=$1 counts
+  counts=$(jq -ec 'select([.added,.updated,.failed] | all(type=="number" and .>=0 and floor==.)) |
+    {added,updated,failed}' <<<"$sync_json") || {
+    echo 'Invalid sync result. Keep the receipt and review the realm.' >&2
+    return 1
+  }
+  echo "$counts"
+  jq -e '.failed==0' <<<"$counts" >/dev/null || {
+    echo 'Incomplete sync. Keep the receipt and reconcile the users and grants.' >&2
+    return 1
+  }
+  jq -e '.added==0 and .updated==0' <<<"$counts" >/dev/null || return 0
   cat <<EOF >&2
 
   note: sync reported 0 imported / 0 updated users. Common causes:
@@ -97,8 +104,7 @@ verify_declared_group_role_mappings "$TOKEN" || exit 1
 if [[ $sync_enabled == true ]]; then
   echo "  running user sync ($(mnf '.apply.sync_action // "triggerFullSync"'))..."
   SYNC_JSON="$(run_full_sync "$TOKEN" "$LDAP_CID")"
-  echo "$SYNC_JSON" | jq .
-  print_zero_sync_hint "$SYNC_JSON"
+  check_sync "$SYNC_JSON"
 fi
 
 echo "Done."

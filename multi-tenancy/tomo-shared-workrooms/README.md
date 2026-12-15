@@ -19,7 +19,7 @@ The current catalog identifier is `kaizen`; the displayed product name may be To
 
 ## Prerequisites
 
-1. A Ready platform with ReBAC enabled and community fallback disabled. Start with the [operator quickstart](../../operator/quickstart/), then apply the selected [authentication profile](../../security/authentication/).
+1. A Ready platform with ReBAC enabled and community fallback disabled. Require the approved identity configuration already in force and verify the [tenant claims](#2-verify-tenant-claims-before-deploying-tomo). Do not install a second manager. The authentication variant lab requires a separate cluster.
 2. At least one Ready model listed in the selected Core build and authorized for the test users. Prefer an administrator-deployed model. For a declarative model, verify both Core inventory and a permitted inference request. The quickstart does not deploy a model.
 3. Tomo present in the application catalog for the selected release.
 4. Three test identities:
@@ -32,13 +32,13 @@ Configure claims with the administrator-supported identity profile. See [ReBAC t
 
 ## 1. Verify the main platform and shared model
 
-The commands use the platform namespace `kamiwaza`:
+Set `PLATFORM_NS` from the selected installation receipt. The catalog namespace may differ:
 
 ```bash
-kubectl -n kamiwaza wait \
+kubectl -n "${PLATFORM_NS:?}" wait \
   --for=condition=Ready kamiwazaplatform/kamiwaza \
   --timeout=45m
-kubectl -n kamiwaza get modeldeployments.serving.kamiwaza.io \
+kubectl -n "${PLATFORM_NS:?}" get modeldeployments.serving.kamiwaza.io \
   -o custom-columns='NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,ID:.spec.deploymentId'
 ```
 
@@ -143,9 +143,9 @@ As the Tenant B user, verify that the workroom and all four resources remain una
 ```bash
 kubectl -n "${TOMO_NAMESPACE}" get kamiwazaextension "${TOMO_EXTENSION}" \
   -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\n"}{end}'
-kubectl -n kamiwaza get kamiwazaplatform kamiwaza \
+kubectl -n "${PLATFORM_NS:?}" get kamiwazaplatform kamiwaza \
   -o custom-columns='READY:.status.conditions[?(@.type=="Ready")].status,CURRENT:.status.currentVersion,OBSERVED:.status.observedGeneration'
-kubectl -n kamiwaza get modeldeployments.serving.kamiwaza.io
+kubectl -n "${PLATFORM_NS:?}" get modeldeployments.serving.kamiwaza.io
 ```
 
 The evidence must show one healthy main platform, the real Tomo extension Running, shared models Ready, same-tenant collaboration working, and cross-tenant direct access denied.

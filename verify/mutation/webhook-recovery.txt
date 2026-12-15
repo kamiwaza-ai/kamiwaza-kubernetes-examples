@@ -1,11 +1,11 @@
 $ python3 -m unittest discover -s tests -p test_webhook_check.py
 mutate webhook-recovery
-files extensions/http-webhook-connector/webhook-check.yaml
-planted 2 edits from the list you wrote.
-killed    2. The check failed on a planted defect.
+files extensions/http-webhook-connector/webhook-check.yaml, extensions/http-webhook-connector/receiver.yaml
+planted 3 edits from the list you wrote.
+killed    3. The check failed on a planted defect.
 survived  0. The check passed with the defect in place.
 invalid   0. The edit left code that does not parse, so it was not run.
-score     2 of 2 caught of the defects that ran, 100%.
+score     3 of 3 caught of the defects that ran, 100%.
 
 What this cannot show. A survivor is a defect the check did not notice, or an edit that changes nothing a person could see (an equivalent defect). Only a reader can tell which.
 A count is about the defects planted and says nothing about the ones that were not.
@@ -15,3 +15,4 @@ The automatic edits read JavaScript and TypeScript. --edits takes a list of edit
 every defect
   killed    extensions/http-webhook-connector/webhook-check.yaml:81  edit: accept stale records. exit 1
   killed    extensions/http-webhook-connector/webhook-check.yaml:91  edit: poll receiver in an outage. exit 1
+  killed    extensions/http-webhook-connector/receiver.yaml:88  edit: both concurrent submissions report creation. exit 1

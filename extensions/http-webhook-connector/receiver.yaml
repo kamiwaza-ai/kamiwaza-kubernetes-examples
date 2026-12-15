@@ -54,34 +54,38 @@ spec:
             - -c
           args:
             - |
-              import json, os
+              import json, os, sqlite3
+              from contextlib import closing
               from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-              os.makedirs("/data", exist_ok=True)
-              path = "/data/accepted"
+              path = "/data/accepted.sqlite3"
+              if os.path.exists("/data/accepted"):
+                  raise SystemExit("Use a fresh fixture volume. Preserve the previous receiver record.")
+              with closing(sqlite3.connect(path)) as db:
+                  db.execute("CREATE TABLE IF NOT EXISTS accepted (event TEXT PRIMARY KEY)")
 
 
               class Handler(BaseHTTPRequestHandler):
                   def do_GET(self):
                       key = self.path.rsplit("/", 1)[-1]
-                      values = open(path).read().splitlines() if os.path.exists(path) else []
-                      body = json.dumps(
-                          {"idempotencyKey": key, "accepted": values.count(key), "total": len(values)}
-                      ).encode()
+                      with closing(sqlite3.connect(path)) as db:
+                          count, total = db.execute(
+                              "SELECT count(*) FILTER (WHERE event=?), count(*) FROM accepted", (key,)
+                          ).fetchone()
+                      body = json.dumps({"idempotencyKey": key, "accepted": count, "total": total}).encode()
                       self.send_response(200)
                       self.end_headers()
                       self.wfile.write(body)
 
                   def do_POST(self):
                       self.rfile.read(int(self.headers.get("Content-Length", "0")))
-                      key = self.headers.get("Idempotency-Key", "")
-                      values = open(path).read().splitlines() if os.path.exists(path) else []
-                      if key and key not in values:
-                          open(path, "a").write(key + "\n")
-                          code = 201
-                      else:
-                          code = 200
-                      self.send_response(code)
+                      key = self.headers.get("Idempotency-Key")
+                      if not key:
+                          self.send_error(400)
+                          return
+                      with closing(sqlite3.connect(path)) as db, db:
+                          inserted = db.execute("INSERT INTO accepted VALUES (?) ON CONFLICT(event) DO NOTHING", (key,))
+                      self.send_response(201 if inserted.rowcount else 200)
                       self.end_headers()
 
                   def log_message(self, *args):

@@ -122,7 +122,7 @@ itself can predate the deletion.
 
 `spec.state` is what the owner wants the deployment to do. `stopped` is not deletion. The Service and the identity stay.
 
-Use the original First chat shell with its `created` JSON, `MODEL_UID` and `MODEL_ID`. Never reconstruct these from a live name. Stop if the receipt is missing. Set `EXPECTED_PHASE=Ready`. Use only the `check_model` function from [local serving setup](../../models/local-serving/#steps) and the `transition` function from [Lifecycle](../../models/local-serving/#lifecycle). Do not repeat creation or run the pause example. The lifecycle `check_model` replaces the simpler recovery check above.
+Use the original First chat shell with its `created` JSON, `MODEL_UID` and `MODEL_ID`. Never reconstruct these from a live name. Stop if the receipt is missing. Set `EXPECTED_PHASE=Ready`. Use the `check_model` and `wait_running` functions from [local serving setup](../../models/local-serving/#steps) and the `transition` function from [Lifecycle](../../models/local-serving/#lifecycle). Do not repeat creation or run the pause example. The lifecycle `check_model` replaces the simpler recovery check above.
 
 ```bash
 set -euo pipefail

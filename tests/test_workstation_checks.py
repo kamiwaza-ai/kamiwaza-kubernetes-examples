@@ -24,10 +24,33 @@ def run(script, commands, *args, **env):
 
 
 class WorkstationChecks(unittest.TestCase):
+    def test_replacement_cannot_receive_destructive_confirmation(self):
+        text = (ROOT / 'operator/retention-recovery/README.md').read_text()
+        helpers = 'revision()' + text.split('revision()', 1)[1].split('approved_platform "${OLD_UID')[0]
+        confirm = re.search(r'```bash\n(GENERATION=.*?)```', text, re.S)[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / 'confirm.sh'
+            script.write_text('set -euo pipefail\nNS=lab; platform=(kamiwaza chart)\n' + helpers + confirm)
+            for uid in ('approved', 'replacement'):
+                result = run(script, """
+helm() {
+  case "$*" in
+    *status*) echo '{"info":{"status":"deployed"},"version":3}';;
+    *upgrade*) echo "$CONFIRMATION";;
+  esac
+}
+kubectl() {
+  if [[ $1 == config ]]; then echo lab; return; fi
+  jq -n --arg uid "$LIVE_UID" '{metadata:{uid:$uid,generation:7},spec:{clusterID:"id",deletionPolicy:"DeleteAll"},
+    status:{conditions:[{type:"Blocked",status:"True",reason:"DestructiveConfirmationRequired",observedGeneration:7}]}}'
+}""", LIVE_UID=uid, NEW_UID='approved', EXPECTED_CLUSTER_ID='id', EXPECTED_REVISION='3', EXPECTED_CONTEXT='lab')
+                self.assertEqual(result.returncode == 0, uid == 'approved', result.stderr)
+                self.assertEqual(result.stdout.strip(), 'delete:approved:8' if uid == 'approved' else '')
+
     def test_deletion_requires_original_uid_and_revision(self):
         guide = (ROOT / 'operator/deletion/README.md').read_text()
         baseline, uninstall = re.findall(r'```bash\n(.*?)```', guide, re.S)[:2]
-        guard = baseline.split('kubectl -n "${NS}" get pvc,secret')[0]
+        guard = baseline.split('kubectl --request-timeout=15s -n "${NS}" get pvc,secret')[0]
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / 'delete.sh'
             script.write_text(guard + uninstall)
@@ -41,11 +64,12 @@ helm() {
 }
 kubectl() {
   case "$*" in
+    'config current-context') echo fixture;;
     *'get kamiwazaplatform kamiwaza -o json')
       echo '{"metadata":{"uid":"'"$UID_NOW"'"},"spec":{"clusterID":"id","deletionPolicy":"RetainData"}}';;
   esac
 }
-""", TMPDIR=tmp, OLD_UID='original', EXPECTED_CLUSTER_ID='id', EXPECTED_REVISION='2', UID_NOW=uid, REV=revision)
+""", TMPDIR=tmp, DB_DEADLINE='10', EXPECTED_CONTEXT='fixture', OLD_UID='original', EXPECTED_CLUSTER_ID='id', EXPECTED_REVISION='2', UID_NOW=uid, REV=revision)
                 approved = uid == 'original' and revision == '2'
                 self.assertEqual(result.returncode == 0, approved, result.stderr)
                 self.assertEqual('uninstalled' in result.stdout, approved)
@@ -78,7 +102,7 @@ kubectl() {
     *'apply -f -') cat > "$CAPTURE";;
     *) return 1;;
   esac
-}''', '--namespace', namespace, CAPTURE=str(capture), KIND=kind)
+}''', '--namespace', namespace, CAPTURE=str(capture), KIND=kind, TOMO_INGRESS_REVIEWED=namespace)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertNotIn('unexpected database discovery', result.stderr)
                 policy, monitor = yaml.safe_load_all(capture.read_text())
@@ -103,22 +127,29 @@ kubectl() {
         self.assertIn('Ambiguous Tomo', result.stderr)
         self.assertNotIn('unexpected', result.stderr)
 
-    def test_database_exec_deadline_keeps_scrape(self):
-        result = run(TOMO, """
+    def test_database_selection_and_exec_deadline(self):
+        pod = dict(metadata=dict(name='db', uid='pod', ownerReferences=[dict(controller=True, uid='db-owner')]),
+                   status=dict(phase='Running', conditions=[dict(type='Ready', status='True')]))
+        for pods in ([pod], [pod, pod], [pod | dict(status=dict(phase='Running', conditions=[]))],
+                     [pod | dict(metadata=pod['metadata'] | dict(deletionTimestamp='now'))],
+                     [pod | dict(metadata=pod['metadata'] | dict(ownerReferences=[]))]):
+            result = run(TOMO, """
 kubectl() {
   case "$*" in
     *api-resources*) echo extensions.extensions.kamiwaza.io;;
     *'get extensions.'*) echo lab;;
-    *'get pods'*) echo db;;
+    *'get pods'*) echo "$PODS";;
     *'apply -f -') cat >/dev/null; echo scraped >&2;;
     *) return 1;;
   esac
 }
-timeout() { return 124; }
-""", '--database', '--extension', 'lab')
-        self.assertEqual(result.returncode, 3, result.stderr)
-        self.assertIn('scraped', result.stderr)
-        self.assertIn('lab: database schema lookup failed', result.stderr)
+timeout() { echo attempted >&2; return 124; }
+""", '--database', '--extension', 'lab', TOMO_INGRESS_REVIEWED='kamiwaza', DB_CONTROLLER_UID='db-owner',
+                         DB_SYSTEM_ID='42', PODS=json.dumps(dict(items=pods)))
+            self.assertEqual(result.returncode, 3, result.stderr)
+            self.assertIn('scraped', result.stderr)
+            self.assertEqual('attempted' in result.stderr, pods == [pod])
+            self.assertIn('lab: database schema lookup failed' if pods == [pod] else 'require one approved', result.stderr)
 
     def test_cleanup_respects_replacement_and_expiry(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -229,6 +260,17 @@ trap 'DECL_ROOT=$TEST_ROOT; load_manifest; echo "$sync_enabled $removal_enabled"
                     self.assertEqual(result.stdout.strip(), f'{value} {value}'.lower())
                 else:
                     self.assertNotEqual(result.returncode, 0)
+
+    def test_partial_sync_is_not_success(self):
+        apply = (LDAP / 'apply-keycloak-ldap.sh').read_text()
+        check = re.search(r'check_sync\(\) \{.*?\n\}', apply, re.S)[0]
+        for counts in [dict(added=1, updated=0, failed=0), dict(added=1, updated=0, failed=2), {}, dict(failed=-1)]:
+            result = subprocess.run(['bash', '-c', check + '\ncheck_sync "$1"', 'sync', json.dumps(counts)],
+                                    capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode == 0, counts.get('failed') == 0)
+            if counts.get('failed') == 2:
+                self.assertEqual(json.loads(result.stdout), counts)
+                self.assertIn('Keep the receipt', result.stderr)
 
     def test_fixture_groups_must_be_empty(self):
         for endpoint in ('members', 'children', 'realmMappings', 'clientMappings'):

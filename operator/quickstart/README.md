@@ -315,8 +315,22 @@ Prove readiness with the platform release's own test. The test Pod waits for
 `Ready=True` at the current `observedGeneration`:
 
 ```bash
+set -euo pipefail
+umask 077
+context=$(kubectl config current-context)
+test "$context" = "${EXPECTED_CONTEXT:?Set the independently approved context}"
 helm test kamiwaza --namespace kamiwaza-examples --timeout 35m
-./verify.sh
+KAMIWAZA_NAMESPACE=kamiwaza-examples KAMIWAZA_MANAGER_NAMESPACE=kamiwaza-examples-system KAMIWAZA_PLATFORM_NAME=kamiwaza ./verify.sh
+record=$(mktemp -d /tmp/kamiwaza-install.XXXXXXXX)
+revision=$(helm -n kamiwaza-examples status kamiwaza -o json | jq -er 'select(.info.status=="deployed") | .version')
+test "$revision" = "${INSTALL_REVISION:?Set the revision returned by installation}"
+kubectl --request-timeout=15s -n kamiwaza-examples get kamiwazaplatform kamiwaza -o json |
+  jq -e --arg context "$context" --arg revision "$revision" '
+    select(.metadata.uid != null and (.spec.clusterID | length)>0) |
+    {context:$context, namespace:.metadata.namespace, release:"kamiwaza", revision:$revision,
+     platformUID:.metadata.uid, clusterID:.spec.clusterID}' >"$record/installation.json"
+test "$(kubectl config current-context)" = "$context"
+printf 'Private installation receipt: %s\n' "$record/installation.json"
 ```
 
 `verify.sh` checks that the manager is available and the platform is Ready
@@ -324,6 +338,8 @@ at the current generation. It also checks that `status.currentVersion`
 matches `spec.version`. A fresh quickstart has no `ModelDeployment` objects.
 
 ## Cleanup
+
+Preserve the private receipt in the approved installation record before leaving the change window. After approved changes, update the revision from the change result and retain the previous receipt. Existing installations need an equivalent independently maintained record. Never recreate approval from the live object. Set `EXPECTED_CONTEXT`, `EXPECTED_REVISION`, `OLD_UID` and `EXPECTED_CLUSTER_ID` from that record.
 
 Start with [Confirm the policy and capture the baseline](../deletion/#1-confirm-the-policy-and-capture-the-baseline). Verify the recorded release, cluster ID, platform UID and live `RetainData` policy before uninstall. Stop if any differ. Keep the manager running until the platform finalizer completes.
 

@@ -111,13 +111,19 @@ Success requires these results:
 
 ## Rollback boundary
 
-Before the Core database migration Job starts, recovery is possible. Roll back
-the platform release with `helm rollback kamiwaza` to restore the previous
-`spec.version`, then follow the source release procedure. After that Job
-starts, the controller refuses the version rollback
-(`ForwardOnlyDatastoreMigration`). Recovery then requires the administrator's
-pre-upgrade database backup and the edge-specific migration procedure. This
-release publishes no automated downgrade.
+A rollback is allowed only if the release-specific recovery procedure establishes that the Core database migration Job has not started and cannot start during rollback. A missing Job alone is not evidence. Confirm the recorded context, platform UID, namespace, release name, deployed revision and exact source history entry during the exclusive recovery window.
+
+```bash
+set -euo pipefail
+test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
+test "$(kubectl -n kamiwaza-examples get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')" = "${OLD_UID:?}"
+helm -n kamiwaza-examples status kamiwaza -o json |
+  jq -e --arg rev "${EXPECTED_REVISION:?}" '(.version | tostring)==$rev'
+[[ ${SOURCE_REVISION:?Set the approved pre-upgrade revision} =~ ^[1-9][0-9]*$ ]]
+helm -n kamiwaza-examples rollback kamiwaza "$SOURCE_REVISION" --timeout=10m
+```
+
+Follow the source release recovery checks. If migration started (`ForwardOnlyDatastoreMigration`) or its status is uncertain, **do not run rollback**. Use the administrator's pre-upgrade backup and the edge-specific migration procedure. No automated downgrade is published.
 
 ## Cleanup
 

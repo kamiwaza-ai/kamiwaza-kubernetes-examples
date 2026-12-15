@@ -81,10 +81,15 @@ The policy also requires `kamiwaza-registry-credentials` (keys `username` and `p
 4. For **built-in only**, wait for readiness before creating its Job:
 
    ```bash
+   set -euo pipefail
    kubectl -n kw-auth-built-in wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=30m
-   kubectl create -f variants/built-in/auth-checks.yaml
-   kubectl -n kw-auth-built-in wait --for=condition=Complete job/auth-check --timeout=5m
-   kubectl -n kw-auth-built-in logs job/auth-check
+   job=$(kubectl create -f variants/built-in/auth-checks.yaml -o json)
+   name=$(jq -er .metadata.name <<<"$job")
+   uid=$(jq -er .metadata.uid <<<"$job")
+   kubectl -n kw-auth-built-in wait --for=condition=Complete "job/$name" --timeout=5m
+   result=$(kubectl -n kw-auth-built-in logs "job/$name")
+   test "$uid" = "$(kubectl -n kw-auth-built-in get job "$name" -o jsonpath='{.metadata.uid}')"
+   printf '%s\n' "$result"
    ```
 
    For **OIDC, SAML or LDAP only**, do not create a check Job. Wait for the current refusal instead:
@@ -127,7 +132,7 @@ Every case must fail closed. Policy acceptance alone is not a passing authentica
 kubectl -n "kw-auth-${VARIANT}" get kamiwazaplatform/kamiwaza -o jsonpath='{.metadata.uid}{"\n"}'
 ```
 
-Stop on a mismatch. For built-in only, remove your `job/auth-check` first. Keep the namespace, claims and Secrets. Do not delete the Kustomization.
+Stop on a mismatch. For built-in only, wait for the generated check Job to expire. Keep the namespace, claims and Secrets. Do not delete the Kustomization.
 
 ```bash
 kubectl -n "kw-auth-${VARIANT}" delete kamiwazaplatform/kamiwaza --wait=true --timeout=30m

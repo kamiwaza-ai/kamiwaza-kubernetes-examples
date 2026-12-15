@@ -1,7 +1,7 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: auth-check
+  generateName: auth-check-
   namespace: kw-auth-built-in
 spec:
   backoffLimit: 1

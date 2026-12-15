@@ -11,8 +11,8 @@
 #      no privilege on any Tomo table: it can only call the reporting functions
 #      in reporting.sql, which return rows without message text, prompts, or
 #      identities, and name a member only by a keyed hash. The role is
-#      read-only, holds at most 6 connections, and every statement it runs is
-#      cancelled after 15 seconds, so a dashboard cannot load Tomo.
+#      read-only, with a six-connection limit. The 15-second statement
+#      timeout is a login default, not a hard limit.
 #   3. A Service with a stable name in front of that database, a NetworkPolicy
 #      admitting only the Grafana pods to it, and a Grafana datasource named
 #      "Tomo · <namespace>/<install>" that the datasource sidecar provisions.
@@ -89,8 +89,23 @@ connection_key() {
 
 running_db_pod() {
   kubectl --request-timeout=15s -n "$NAMESPACE" get pods -l "$install_label=$1,$component_label=postgres" \
-    --field-selector=status.phase=Running \
-    -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | sed -n 1p
+    -o json | jq -er --arg owner "${DB_CONTROLLER_UID:?}" '
+      .items | select(length==1) | .[0] |
+      select(.metadata.deletionTimestamp==null and .status.phase=="Running" and
+        any(.status.conditions[]; .type=="Ready" and .status=="True") and
+        any(.metadata.ownerReferences[]; .controller and .uid==$owner)) |
+      [.metadata.name,.metadata.uid] | @tsv'
+}
+
+check_reporting_target() {
+  local target
+  target=$(running_db_pod "$ext") || return 1
+  [[ $target == "$db_record" ]] || return 1
+  kubectl --request-timeout=15s -n "$NAMESPACE" get endpointslices.discovery.k8s.io \
+    -l "kubernetes.io/service-name=$ext-reporting-db" -o json |
+    jq -e --arg uid "$db_uid" '[.items[].endpoints[]] |
+      length>0 and all(.targetRef.kind=="Pod" and .targetRef.uid==$uid and
+        .conditions.ready==true and .conditions.terminating!=true)' >/dev/null
 }
 
 psql_superuser() {
@@ -228,6 +243,12 @@ grant_reader() {
   {
     cat <<SQL
 BEGIN;
+SELECT (system_identifier::text='$DB_SYSTEM_ID' AND NOT pg_is_in_recovery()
+        AND current_setting('transaction_read_only')='off') AS writable FROM pg_control_system() \gset
+\if :writable
+\else
+DO \$\$ BEGIN RAISE EXCEPTION 'Unexpected reporting database'; END \$\$;
+\endif
 \set owner '$owner'
 SELECT NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '$READER')
    AND to_regnamespace('tomo_reporting') IS NULL AS fresh \gset
@@ -261,12 +282,13 @@ SQL
 }
 
 connect_database() {
-  local ext="$1" key="$2" db tables database
-  db=$(running_db_pod "$ext") || return 1
-  if [ -z "$db" ]; then
-    echo "$ext: scraped; database not running yet, run again once it is"
+  local ext="$1" key="$2" db tables database db_record db_uid
+  db_record=$(running_db_pod "$ext") || {
+    echo "$ext: require one approved Ready database Pod" >&2
     return 1
-  fi
+  }
+  read -r db db_uid <<<"$db_record"
+  [[ -n $db && -n $db_uid ]] || return 1
   tables=$(
     psql_superuser "$db" <<'SQL'
 SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename IN
@@ -282,7 +304,6 @@ SQL
   fi
   database=$(timeout -k 5s 45s kubectl --request-timeout=15s -n "$NAMESPACE" exec "$db" -- printenv POSTGRES_DB) || return 1
   [[ $database =~ ^[A-Za-z0-9_-]+$ ]] || return 1
-  provision_reader "$ext" "$key" "$db" "$database" || return 1
   kubectl --request-timeout=15s apply -f - >/dev/null <<YAML || return 1
 # Admit the Grafana pods, and nothing else, to this install's database.
 apiVersion: networking.k8s.io/v1
@@ -329,6 +350,11 @@ spec:
       targetPort: 5432
       protocol: TCP
 YAML
+  check_reporting_target || {
+    echo "$ext: reporting endpoints do not match yet" >&2
+    return 1
+  }
+  provision_reader "$ext" "$key" "$db" "$database" || return 1
   echo "$NAMESPACE/$ext: monitoring resources applied; verify the datasource in Grafana"
 }
 
@@ -382,7 +408,9 @@ YAML
     select(contains("\n      sslmode: verify-full\n")) |
     capture("\n      password: (?<pw>[0-9a-f]{64})\n?$").pw' <<<"$receipt") || return 1
   [[ $password =~ ^[a-f0-9]{64}$ ]] || return 1
+  check_reporting_target || return 1
   grant_reader "$db" "$password" "tomo:$key:$uid" || return 1
+  check_reporting_target || return 1
   kubectl --request-timeout=15s -n "$MONITORING_NAMESPACE" label secret "$secret" grafana_datasource=1 --overwrite --resource-version="$version" >/dev/null || return 1
 }
 
@@ -421,6 +449,16 @@ fi
 if [[ -z $names ]]; then
   echo "No Tomo install in namespace $NAMESPACE. Existing connections unchanged."
   exit 0
+fi
+[[ ${TOMO_INGRESS_REVIEWED:-} == "$NAMESPACE" ]] || {
+  echo "Verify existing ingress isolation and required callers for $NAMESPACE before connecting" >&2
+  exit 2
+}
+if [[ $DATABASE == true ]]; then
+  [[ -n ${DB_CONTROLLER_UID:-} && ${DB_SYSTEM_ID:-} =~ ^[0-9]+$ ]] || {
+    echo 'Supply the approved database controller UID and PostgreSQL system identifier' >&2
+    exit 2
+  }
 fi
 mapfile -t installs <<<"$names"
 pending=0

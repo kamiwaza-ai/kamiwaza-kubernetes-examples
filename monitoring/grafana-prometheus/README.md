@@ -121,10 +121,10 @@ helm upgrade "$manager" "${OPERATOR_CHART:?Set the installed chart path}" \
 
 The operator chart creates its own ServiceMonitor and PrometheusRule in the operator namespace. It requires the Prometheus Operator CRDs, so install kube-prometheus-stack first.
 
-The Tomo command below installs metrics scraping only. Database-backed panels require a separate per-install opt-in and verified TLS. Disconnect each install explicitly before removal. See [tomo/README.md](tomo/README.md) for what it grants:
+First complete the [Tomo ingress and caller checks](tomo/#connect). The Tomo command below installs metrics scraping only. Database-backed panels require a separate per-install opt-in and verified TLS. Disconnect each install explicitly before removal. See [tomo/README.md](tomo/README.md) for what it grants:
 
 ```bash
-monitoring/grafana-prometheus/tomo/connect-tomo.sh
+TOMO_INGRESS_REVIEWED=kamiwaza monitoring/grafana-prometheus/tomo/connect-tomo.sh
 ```
 
 ## Already have Prometheus + Grafana?

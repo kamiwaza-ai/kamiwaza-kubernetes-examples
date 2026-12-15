@@ -12,16 +12,19 @@ Use a Ready platform and a reviewed kube context. Store the output in approved, 
 set -euo pipefail
 umask 077
 NS=kamiwaza-examples
+[[ ${DUMP_DEADLINE:?Set a positive site-sized limit in seconds per dump} =~ ^[1-9][0-9]*$ ]]
 backup_dir=$(mktemp -d "${BACKUP_ROOT:?Set an approved backup directory}/kamiwaza.XXXXXXXX")
-kubectl -n "$NS" exec core-postgres-0 -c postgres -- \
-  pg_dump -U core -d kamiwaza --format=custom >"$backup_dir/core.dump"
-kubectl -n "$NS" exec keycloak-postgres-0 -c postgres -- \
-  pg_dump -U keycloak -d keycloak --format=custom >"$backup_dir/keycloak.dump"
-pg_restore --file=/dev/null "$backup_dir/core.dump"
-pg_restore --file=/dev/null "$backup_dir/keycloak.dump"
+timeout -k 10s "$DUMP_DEADLINE" kubectl -n "$NS" exec core-postgres-0 -c postgres -- \
+  pg_dump -U core -d kamiwaza --format=custom >"$backup_dir/core.partial"
+timeout -k 10s "$DUMP_DEADLINE" kubectl -n "$NS" exec keycloak-postgres-0 -c postgres -- \
+  pg_dump -U keycloak -d keycloak --format=custom >"$backup_dir/keycloak.partial"
+for db in core keycloak; do
+  pg_restore --file=/dev/null "$backup_dir/$db.partial"
+done
+for db in core keycloak; do mv "$backup_dir/$db.partial" "$backup_dir/$db.dump"; done
 ```
 
-Discard incomplete output if a command fails. Record source version, time, and checksums with the backup. Unlike `--list`, `--file=/dev/null` reads the archive payloads without sending SQL to a database. Use a compatible PostgreSQL client. The native test piped each dump directly into this check with `pipefail`; it did not test backup storage or restoration.
+Use GNU timeout. Exit 124 or 137 indicates a timeout. On any failure, treat the entire set as incomplete. Never restore a partial archive. Record source version, time, and checksums with the backup. Unlike `--list`, `--file=/dev/null` reads the archive payloads without sending SQL to a database. Use a compatible PostgreSQL client. The native test piped each dump directly into this check with `pipefail`; it did not test backup storage or restoration.
 
 ## 2. Restore both databases on an independent target
 

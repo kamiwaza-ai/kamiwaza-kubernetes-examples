@@ -2,6 +2,9 @@ import io
 import json
 import os
 import unittest
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -14,6 +17,32 @@ SCRIPT = yaml.safe_load(JOB.read_text())["spec"]["template"]["spec"]["containers
 
 
 class WebhookCheckTest(unittest.TestCase):
+    def test_concurrent_receiver_replays_are_atomic(self):
+        for filename in ("receiver.yaml", "receiver-unavailable.yaml"):
+            docs = yaml.safe_load_all((JOB.parent / filename).read_text())
+            deployment = next(item for item in docs if item["kind"] == "Deployment")
+            code = deployment["spec"]["template"]["spec"]["containers"][0]["args"][0]
+            with tempfile.TemporaryDirectory() as tmp, patch("http.server.ThreadingHTTPServer"):
+                scope = {}
+                exec(code.replace("/data/", tmp + "/"), scope)
+                handler = scope["Handler"]
+                ready = Barrier(2, timeout=5)
+
+                def submit(_):
+                    statuses = []
+                    request = SimpleNamespace(headers={"Idempotency-Key": "retry"}, rfile=io.BytesIO(),
+                                              send_response=statuses.append, end_headers=lambda: None)
+                    ready.wait()
+                    handler.do_POST(request)
+                    return statuses[0]
+
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    self.assertCountEqual(pool.map(submit, range(2)), [200, 201])
+                output = io.BytesIO()
+                handler.do_GET(SimpleNamespace(path="/retry", wfile=output, send_response=lambda code: None,
+                                               end_headers=lambda: None))
+                self.assertEqual(json.loads(output.getvalue()), dict(idempotencyKey="retry", accepted=1, total=1))
+
     def run_phase(self, phase, counts, statuses, key="new-event"):
         env = dict(PLATFORM_DOMAIN="example.invalid", EDGE_ADDRESS="edge.invalid",
                    EVENT_KEY=key, CHECK_PHASE=phase)

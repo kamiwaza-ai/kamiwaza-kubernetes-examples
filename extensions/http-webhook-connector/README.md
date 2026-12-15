@@ -69,6 +69,8 @@ kubectl -n kw-webhook rollout status deployment/webhook-receiver --timeout=5m
 check_delivery normal "$(openssl rand -hex 16)"
 ```
 
+The receiver now uses a SQLite primary key on a fresh retained volume with local filesystem locking. Preserve any earlier text log separately. The concurrent retry check is offline only.
+
 The Job must refuse an unsigned platform request, refuse a bad signature on an authorized request, and record one delivery after two valid submissions with the same idempotency key. No token or signature belongs in the logs.
 
 Use a fresh key for the outage. First prove that it is absent. If any step fails after scaling down, run `kubectl -n kw-webhook scale deployment/webhook-receiver --replicas=1` from a second terminal and wait for rollout. Do not count a failed check as delivery evidence.
@@ -91,7 +93,7 @@ kubectl -n kw-webhook rollout status deployment/webhook-receiver --timeout=5m
 check_delivery after "$key"
 ```
 
-Wait for an empty connector queue, then run `check_delivery after "$key"` again. With no other senders and the same append-only receiver volume, require the final `receiver records` total to exceed the `before` total by exactly one. The new key must account for that record. This rules out additional stored keys, not repeated network attempts.
+Wait for an empty connector queue, then run `check_delivery after "$key"` again. With no other senders and the same SQLite receiver volume, require the final `receiver records` total to exceed the `before` total by exactly one. The new key must account for that record. This rules out additional stored keys, not repeated network attempts.
 
 ## Cleanup
 

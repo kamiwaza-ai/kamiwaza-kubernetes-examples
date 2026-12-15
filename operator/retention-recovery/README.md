@@ -33,29 +33,46 @@ resources that it owns. Orphaned workloads can lose reachability or renewal.
 ## Prerequisites
 
 - The [quickstart](../quickstart/) is installed: operator release `kamiwaza-platform-operator` in `kamiwaza-examples-system` and platform release `kamiwaza` in `kamiwaza-examples`. The platform reports `Ready=True`.
-- Your local quickstart values files `operator-values.local.yaml` and `platform-values.local.yaml`, and the quickstart variables `CHART_REPOSITORY` and `CHART_VERSION`.
-- This directory's `operator-values.yaml` overlay.
+- A dedicated manager and exclusive change window for both namespaces through restoration. No other platforms, users, releases or automation may change this installation. Reserve a second administrator session for disarming cleanup even if the first session is lost.
+- The [installation receipt](../quickstart/#7-verify), both exact local chart packages (`PLATFORM_CHART`, `OPERATOR_CHART`), and independently approved operator revision `OP_REV`. Start with destructive policy and RBAC disabled. Verify the manager cannot perform destructive cleanup.
 
 ```bash
+set -euo pipefail
+umask 077
 NS=kamiwaza-examples
 OPERATOR_NS=kamiwaza-examples-system
-QUICKSTART=../quickstart
+proof=$(mktemp -d)
+printf 'Private recovery record: %s\n' "$proof"
+revision() {
+  helm -n "$1" status "$2" -o json | jq -er 'select(.info.status=="deployed") | .version'
+}
+approved_platform() {
+  test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}" || return 1
+  test "$(revision "$NS" kamiwaza)" = "${EXPECTED_REVISION:?}" || return 1
+  kubectl --request-timeout=15s -n "$NS" get kamiwazaplatform kamiwaza -o json |
+    jq -e --arg uid "${1:?}" --arg cluster "${EXPECTED_CLUSTER_ID:?}" '
+      select(.metadata.uid == $uid and .spec.clusterID == $cluster and .metadata.deletionTimestamp == null)'
+}
+approved_platform "${OLD_UID:?}" | jq -e '.spec.deletionPolicy == "RetainData" and (.spec.destructiveConfirmation // "") == ""'
+test "$(revision "$OPERATOR_NS" kamiwaza-platform-operator)" = "${OP_REV:?}"
+helm -n "$NS" get values kamiwaza --revision "$EXPECTED_REVISION" -o yaml >"$proof/platform.yaml"
+helm -n "$OPERATOR_NS" get values kamiwaza-platform-operator --revision "$OP_REV" -o yaml >"$proof/operator.yaml"
+platform=(kamiwaza "${PLATFORM_CHART:?}" -n "$NS" -f "$proof/platform.yaml")
+manager=(kamiwaza-platform-operator "${OPERATOR_CHART:?}" -n "$OPERATOR_NS" -f "$proof/operator.yaml")
 ```
+
+Before each upgrade, preview the exact arguments with `helm template --is-upgrade` and compare privately with the recorded release manifest. Require only the reviewed changes. Preserve the original values and receipt in both administrator sessions. After each upgrade record the revision returned by Helm. Update `EXPECTED_REVISION` for platform changes or `OP_REV` for operator changes only from that result. Never refresh approval from a live lookup. Stop on drift.
 
 ## Part 1: `RetainAll`
 
 ### 1. Select the policy
 
 ```bash
-helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  "${chart_version_args[@]}" --namespace "${NS}" \
-  --values "${QUICKSTART}/platform-values.local.yaml" \
-  --set spec.deletionPolicy=RetainAll
-timeout 300 sh -c 'until kubectl -n "$0" get kamiwazaplatform kamiwaza -o jsonpath="{.metadata.finalizers}" | grep -q "\"orphan\""; do sleep 5; done' "${NS}"
-OLD_UID="$(kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')"
+approved_platform "$OLD_UID" >/dev/null
+helm upgrade "${platform[@]}" --set spec.deletionPolicy=RetainAll
 ```
 
-The operator adds the Kubernetes `orphan` finalizer for `RetainAll`. The loop ends when the `orphan` finalizer is present. Do not continue if it times out.
+The operator adds the Kubernetes `orphan` finalizer. Wait for it before continuing. Record the new revision.
 
 ### 2. Capture the baseline
 
@@ -63,12 +80,14 @@ The operator adds the Kubernetes `orphan` finalizer for `RetainAll`. The loop en
 kubectl -n "${NS}" get deployments,statefulsets,services,pvc,secrets \
   -l "platform.kamiwaza.ai/uid=${OLD_UID}" \
   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid \
-  > /tmp/retainall-before.txt
+  > "$proof/retainall-before.txt"
+test -s "$proof/retainall-before.txt"
 ```
 
 ### 3. Uninstall with orphan propagation
 
 ```bash
+approved_platform "$OLD_UID" | jq -e '.spec.deletionPolicy=="RetainAll" and (.metadata.finalizers | index("orphan") != null)'
 helm -n "${NS}" uninstall kamiwaza --cascade orphan
 kubectl -n "${NS}" wait --for=delete kamiwazaplatform/kamiwaza --timeout=10m
 ```
@@ -81,8 +100,8 @@ Use `--cascade orphan`. The Helm default, `background`, sends an explicit backgr
 kubectl -n "${NS}" get deployments,statefulsets,services,pvc,secrets \
   -l "platform.kamiwaza.ai/uid=${OLD_UID}" \
   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid \
-  > /tmp/retainall-after.txt
-diff /tmp/retainall-before.txt /tmp/retainall-after.txt
+  > "$proof/retainall-after.txt"
+diff "$proof/retainall-before.txt" "$proof/retainall-after.txt"
 kubectl -n "${NS}" get deployments,statefulsets \
   -l "platform.kamiwaza.ai/uid=${OLD_UID}" \
   -o custom-columns=NAME:.metadata.name,OWNERS:.metadata.ownerReferences
@@ -124,109 +143,99 @@ jq -n --arg uid "${OBJECT_UID:?}" --arg rv "${OBJECT_VERSION:?}" \
 Verify the approved objects are gone and retained data identities match the baseline. Then reinstall:
 
 ```bash
-helm upgrade --install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  "${chart_version_args[@]}" --namespace "${NS}" \
-  --values "${QUICKSTART}/platform-values.local.yaml"
+helm install "${platform[@]}"
 helm -n "${NS}" test kamiwaza --timeout 35m
 NEW_UID="$(kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')"
+test -n "$NEW_UID" && test "$NEW_UID" != "$OLD_UID" || exit 1
 kubectl -n "${NS}" get pvc,secret -l "platform.kamiwaza.ai/uid=${NEW_UID}" \
   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid
 ```
 
-Pass criteria: `helm test` passes, and the PVC and Secret UIDs equal the ones in `/tmp/retainall-before.txt`. The same `spec.clusterID` lets the operator relabel the retained PVCs and Secrets with the new platform UID.
+Pass criteria: `helm test` passes, and the PVC and Secret UIDs equal the ones in `$proof/retainall-before.txt`. The same `spec.clusterID` lets the operator relabel the retained PVCs and Secrets with the new platform UID.
 
 ## Part 2: guarded `DeleteAll`
 
-### 6. Prove the policy denial
+### 6. Record the replacement and prove denial
 
-With the quickstart operator values, administrator policy denies `DeleteAll`:
+After recovery record the new installation receipt. Compare `NEW_UID` with that receipt, verify the same cluster ID and set `EXPECTED_REVISION` from the completed install. Keep `NEW_UID` fixed. Obtain independent approval of this specific disposable replacement. Review the protected inventory **before** changing either policy. Set `PROTECTED_SECRETS` to the space-separated administrator Secret names from the installation record, including all pull Secrets and a license only if installed.
 
 ```bash
-helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  "${chart_version_args[@]}" --namespace "${NS}" \
-  --values "${QUICKSTART}/platform-values.local.yaml" \
-  --set spec.deletionPolicy=DeleteAll
-kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
-  -o jsonpath='{range .status.conditions[?(@.type=="Blocked")]}{.status}{"\t"}{.reason}{"\t"}{.observedGeneration}{"\n"}{end}'
+approved_platform "${NEW_UID:?}" | jq -e '.spec.deletionPolicy=="RetainData"'
+read -ra protected <<<"${PROTECTED_SECRETS:?}"
+identities() {
+  kubectl --request-timeout=15s -n "$NS" get "$@" -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid --no-headers |
+    awk '{print $1 "\t" $2 "\t" $3}' | sort
+}
+owned() { identities pvc,secret -l "platform.kamiwaza.ai/uid=${NEW_UID:?}"; }
+protected_ids() {
+  for name in "${protected[@]}"; do identities secret "$name" || return 1; done | sort
+}
+owned >"$proof/owned"
+protected_ids >"$proof/protected"
+test -s "$proof/owned"
+test -s "$proof/protected"
+comm -12 "$proof/owned" "$proof/protected" >"$proof/overlap"
+test ! -s "$proof/overlap"
+roots=kamiwazaextensions.extensions.kamiwaza.io,extensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io
+identities "$roots" >"$proof/roots"
 ```
 
-Require `True	OperationNotAllowed` for the current generation. Do not delete the platform in this state.
+Compare every identity with the approved installation record. Stop on missing, overlapping or unexpected entries. Review this abort procedure with the second administrator before continuing:
+
+**Abort before uninstall:** Freeze changes on any failure, lost session or unexpected state. Confirm the approved UID, cluster ID and last successful revision before restoring the original platform values with `helm upgrade "${platform[@]}"` (no destructive overlay). Require `RetainData`, no confirmation and no destructive finalizer. Independently withdraw manager authority using Cleanup, even if the platform restore fails. On drift or unknown release state, do not overwrite another installation. Have the cluster administrator revoke destructive authority immediately and reconcile the failed release. Never leave the window unattended. Once deletion starts, do not retry uninstall or remove finalizers. Keep the administrator present through completion or release-specific incident recovery.
+
+```bash
+approved_platform "$NEW_UID" >/dev/null
+helm upgrade "${platform[@]}" --set spec.deletionPolicy=DeleteAll
+```
+
+Record the new revision. Require current-generation `Blocked=True` with reason `OperationNotAllowed` before granting authority. Never delete in this state.
 
 ### 7. Approve destructive cleanup in the operator release
 
+Use a reviewed copy of `operator-values.yaml` with a fresh policy revision. Require the diff to preserve unrelated operations and all other installed settings.
+
 ```bash
-helm upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  "${chart_version_args[@]}" --namespace "${OPERATOR_NS}" \
-  --values "${QUICKSTART}/operator-values.local.yaml" \
-  --values operator-values.yaml \
-  --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
-  --set-json 'image.pullSecrets=["kamiwaza-image-pull"]'
-kubectl -n "${OPERATOR_NS}" rollout status deployment/kamiwaza-platform-operator --timeout=5m
-kubectl -n "${NS}" get role kamiwaza-platform-operator-delete-data
-kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
-  -o jsonpath='{range .status.conditions[?(@.type=="Blocked")]}{.status}{"\t"}{.reason}{"\n"}{end}'
+approved_platform "$NEW_UID" | jq -e '.metadata.generation as $g | any(.status.conditions[];
+  .type=="Blocked" and .status=="True" and .reason=="OperationNotAllowed" and .observedGeneration==$g)'
+test "$(revision "$OPERATOR_NS" kamiwaza-platform-operator)" = "$OP_REV"
+helm upgrade "${manager[@]}" -f "${APPROVED_OVERLAY:?}"
+kubectl -n "$OPERATOR_NS" rollout status deployment/kamiwaza-platform-operator --timeout=5m
+kubectl -n "$NS" get role kamiwaza-platform-operator-delete-data
 ```
 
-Repeat the exact install flags of your quickstart operator release. Require reason `DestructiveConfirmationRequired`: policy now permits `DeleteAll`, but no confirmation exists.
+Record the manager revision and wait for current `DestructiveConfirmationRequired` on the same platform. Abort on timeout.
 
 ### 8. Confirm in one isolated update
 
-The token binds the live UID and the generation that the next spec update produces. One `helm upgrade` sends one update, so the generation advances by one.
-
 ```bash
-UID_NOW="$(kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')"
-GENERATION="$(kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.generation}')"
-CONFIRMATION="delete:${UID_NOW}:$((GENERATION + 1))"
-helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  "${chart_version_args[@]}" --namespace "${NS}" \
-  --values "${QUICKSTART}/platform-values.local.yaml" \
-  --set spec.deletionPolicy=DeleteAll \
-  --set-string spec.destructiveConfirmation="${CONFIRMATION}"
-kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
-  -o jsonpath='{.metadata.uid}{"\t"}{.metadata.generation}{"\t"}{.spec.destructiveConfirmation}{"\t"}{.metadata.finalizers}{"\n"}'
-kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
-  -o jsonpath='{range .status.conditions[?(@.type=="Blocked")]}{.status}{"\t"}{.reason}{"\n"}{end}'
+GENERATION=$(approved_platform "$NEW_UID" | jq -er '.metadata.generation as $g |
+  select(.spec.deletionPolicy=="DeleteAll" and any(.status.conditions[];
+    .type=="Blocked" and .status=="True" and .reason=="DestructiveConfirmationRequired" and .observedGeneration==$g)) | $g')
+CONFIRMATION="delete:${NEW_UID}:$((GENERATION + 1))"
+helm upgrade "${platform[@]}" --set spec.deletionPolicy=DeleteAll --set-string spec.destructiveConfirmation="$CONFIRMATION"
 ```
 
-Require all of these before you continue:
+Record the new platform revision and wait for current reconciliation. Never recompute approval on drift. Abort if the next checks fail.
 
-- The UID equals `UID_NOW`.
-- The generation equals `GENERATION + 1`.
-- The confirmation equals `CONFIRMATION`.
-- The finalizers include `platform.kamiwaza.ai/delete-retained-data`.
-- `Blocked` is not `True` for the current generation. Wait for current
-  reconciliation before checking this condition.
+### 9. Recheck and delete
 
-If the generation is different, a second update happened. Compute a new token and repeat this step. Never put the token in a checked-in file.
-
-### 9. Capture inventory and delete
-
-Use a protected working directory. Capture identities only, not Secret data. Include every administrator-owned Secret in the protected list. Stop if either list is incomplete or overlaps the other.
+**Irreversible:** obtain explicit approval to destroy exactly the recorded owned inventory. Recheck all identities before uninstall.
 
 ```bash
-set -euo pipefail
-umask 077
-proof=$(mktemp -d)
-identities() {
-  kubectl -n "$NS" get "$@" -o jsonpath='{range .items[*]}{.kind}{"\t"}{.metadata.name}{"\t"}{.metadata.uid}{"\n"}{end}' | sort
-}
-identities pvc,secret -l "platform.kamiwaza.ai/uid=${UID_NOW:?}" > "$proof/owned"
-identities secret kamiwaza-license kamiwaza-image-pull > "$proof/protected"
-test -s "$proof/owned"
-test -s "$proof/protected"
-cat "$proof/owned" "$proof/protected"
-kubectl -n "$NS" get kamiwazaextensions.extensions.kamiwaza.io,extensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io \
-  -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid > "$proof/roots"
-```
-
-**Destructive step.** Review both inventories and repeat the UID, generation and confirmation checks in step 8. Stop on drift. Proceed only with explicit approval to destroy the owned data.
-
-```bash
+owned | diff "$proof/owned" -
+protected_ids | diff "$proof/protected" -
+identities "$roots" | diff "$proof/roots" -
+test "$(revision "$OPERATOR_NS" kamiwaza-platform-operator)" = "$OP_REV"
+approved_platform "$NEW_UID" | jq -e --arg token "${CONFIRMATION:?}" --argjson gen "$((GENERATION + 1))" '
+  .metadata.generation==$gen and .spec.deletionPolicy=="DeleteAll" and .spec.destructiveConfirmation==$token and
+  (.metadata.finalizers | index("platform.kamiwaza.ai/delete-retained-data") != null) and
+  any(.status.conditions[]; .type=="Blocked" and .status=="False" and .observedGeneration==$gen)'
 helm -n "$NS" uninstall kamiwaza
 kubectl -n "$NS" wait --for=delete kamiwazaplatform/kamiwaza --timeout=15m
 ```
 
-Never remove a finalizer by hand. If deletion stops, read the `Blocked` condition and fix the named cause.
+Withdraw destructive manager authority immediately using Cleanup, before running the inventory checks.
 
 ### 10. Verify
 
@@ -238,27 +247,24 @@ while IFS=$'\t' read -r kind name uid; do
     exit 1
   fi
 done < "$proof/owned"
-identities secret kamiwaza-license kamiwaza-image-pull | diff "$proof/protected" -
-kubectl -n "$NS" get kamiwazaextensions.extensions.kamiwaza.io,extensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io \
-  -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid | diff "$proof/roots" -
+protected_ids | diff "$proof/protected" -
+identities "$roots" | diff "$proof/roots" -
 ```
 
 Require all originally owned names to be absent, even if the labels changed. A reused name needs separate investigation. Independent roots and each protected Secret must retain their original UIDs. These checks do not prove underlying storage erasure.
 
 ## Cleanup
 
-Restore the operator release with the quickstart values only. This turns `DeleteAll` approval off again:
+Compare the deployed manager revision with the exercise record. Use the saved complete manager values, with a fresh policy revision, not the example overlay. Review the full diff for the original operations and RBAC before applying it.
 
 ```bash
-helm upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  "${chart_version_args[@]}" --namespace "${OPERATOR_NS}" \
-  --values "${QUICKSTART}/operator-values.local.yaml" \
-  --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
-  --set-json 'image.pullSecrets=["kamiwaza-image-pull"]'
+test "$(revision "$OPERATOR_NS" kamiwaza-platform-operator)" = "$OP_REV"
+helm upgrade "${manager[@]}" --set-string adminPolicy.revision="${RESTORE_REVISION:?}"
+kubectl -n "$OPERATOR_NS" rollout status deployment/kamiwaza-platform-operator --timeout=5m
+helm -n "$OPERATOR_NS" get values kamiwaza-platform-operator --all -o json |
+  jq -e '.adminPolicy.operations.deleteAllAllowed==false and .rbac.destructiveCleanup.enabled==false'
+remaining=$(kubectl -n "$NS" get role kamiwaza-platform-operator-delete-data --ignore-not-found -o name)
+test -z "$remaining"
 ```
 
-Install the platform release again from the quickstart to get a fresh, empty platform.
-
-## Limits
-
-The operator performs no backup, snapshot, point-in-time restore, or data export. Recovery works only because retained volumes and create-once credentials stay compatible with the same `spec.clusterID`. Use storage-native and application-native backup systems for disaster recovery.
+Verify the effective manager policy revision and absence of destructive grants against the baseline. Escalate any failure to the cluster administrator before releasing the change window. Reinstallation is a separate decision.

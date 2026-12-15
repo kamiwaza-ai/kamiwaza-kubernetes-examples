@@ -8,6 +8,64 @@ ROOT = Path(__file__).resolve().parents[1]
 LINK = re.compile(r"\[[^]]+\]\(([^)#]+)\)")
 
 
+# Reviewed retained identities. Record any retirement in VERIFICATION.md before changing these sets.
+SCENARIOS = {
+    "extensions/http-webhook-connector",
+    "extensions/isolated-tool-sandbox",
+    "extensions/persistent-multiservice",
+    "models/hosted-provider",
+    "models/local-serving",
+    "monitoring/grafana-prometheus",
+    "monitoring/platform-observability",
+    "multi-tenancy/tomo-shared-workrooms",
+    "networking/controlled-outbound-access",
+    "networking/external-access",
+    "networking/gateway-api-external-access",
+    "operations/apply-overrides-reinstall",
+    "operations/backup-restore",
+    "operator/adoption",
+    "operator/chart-upgrades",
+    "operator/deletion",
+    "operator/deployment-profiles",
+    "operator/drift-repair",
+    "operator/extensions",
+    "operator/failure-diagnosis",
+    "operator/first-chat",
+    "operator/lifecycle-journeys",
+    "operator/metadata-catalog",
+    "operator/model-serving",
+    "operator/namespace-scopes",
+    "operator/production-secure",
+    "operator/quickstart",
+    "operator/registry",
+    "operator/retention-recovery",
+    "operator/reviewed-image-inventory",
+    "operator/transport-scopes",
+    "operator/upgrades",
+    "scheduling/application-api-autoscaling",
+    "scheduling/multi-zone",
+    "security/authentication",
+    "security/certificate-lifecycle",
+    "security/consent-banner",
+    "security/egress",
+    "security/external-edge",
+    "security/failure-modes",
+    "security/ldap",
+    "security/migration",
+    "security/rebac",
+    "security/rotation-drain",
+    "security/tls-trust",
+    "troubleshooting/diagnostic-commands",
+    "troubleshooting/healthcheck-probe",
+}
+SUPPORTING = {
+    "monitoring/grafana-prometheus/dashboards",
+    "monitoring/grafana-prometheus/tomo",
+    "security/ldap/keycloak-federation",
+    "security/ldap/ldap-samples",
+}
+
+
 def visible(path):
     text = re.sub(r"<!--.*?(?:-->|\Z)", "", path.read_text(), flags=re.S)
     return re.sub(r"^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?(?:^ {0,3}\1[ \t]*$|\Z)", "", text, flags=re.S | re.M)
@@ -36,6 +94,8 @@ class ScenarioInventoryTest(unittest.TestCase):
                     headings = re.findall(r"^#+ (.+)$", target, re.M)
                     anchors = [anchor(re.sub(r"\[([^]]+)\]\([^)]+\)", r"\1", h)) for h in headings]
                     self.assertEqual(anchors.count(fragment), 1, link)
+        self.assertIn(f"verification results for {len(SCENARIOS)} scenarios", index)
+        self.assertIn(f"**{len(SCENARIOS)} scenarios and {len(SUPPORTING)} supporting guides.**", report)
         index = index.split("## Scenario index\n")[1].split("## Scenario practices used here")[0]
         scenarios, supporting = report.split("## Platform and lifecycle\n")[1].split("## Supporting guides")
         guides = [
@@ -46,6 +106,8 @@ class ScenarioInventoryTest(unittest.TestCase):
         directories = [p.parent for p in guides if p.name == "README.md"]
         runbooks = [str(p) for p in guides if p.name != "README.md"]
         entries = self.entries(scenarios, require_limit=True)
+        self.assertCountEqual(entries, SCENARIOS)
+        self.assertCountEqual(self.entries(supporting, require_limit=False), SUPPORTING)
         index_paths = re.findall(r"^\|[^|]+\|\s*\[[^]]+\]\(([^)]+)\)", index, re.M)
         self.assertCountEqual(entries, [path.rstrip("/") for path in index_paths])
         self.assertCountEqual(entries, [str(p) for p in directories if len(p.parts) == 2])
@@ -59,7 +121,7 @@ class ScenarioInventoryTest(unittest.TestCase):
                 if len(path.parts) == 2 and path.parts[0] == name:
                     self.assertIn(path.name, destinations, str(category.relative_to(ROOT)))
         self.assertCountEqual(
-            self.entries(supporting, require_limit=False),
+            SUPPORTING,
             [str(p) for p in directories if len(p.parts) > 2],
         )
         self.assertCountEqual(runbooks, [p for p in LINK.findall(report) if p.endswith(".md")])
