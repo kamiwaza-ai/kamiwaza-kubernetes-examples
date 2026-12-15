@@ -57,8 +57,9 @@ kubectl() {
             (work / 'live.yaml').write_text(yaml.safe_dump(ordinary))
             (work / 'hooks.yaml').write_text(yaml.safe_dump(hook))
             ordinary['data']['mode'] = 'upgrade'
-            (work / 'next.yaml').write_text(yaml.safe_dump_all([ordinary, hook]))
-            result = subprocess.run(['python3', str(tool), tmp], check=True, capture_output=True, text=True)
+            (work / 'ordinary.yaml').write_text(yaml.safe_dump(ordinary))
+            (work / 'next.yaml').write_text(yaml.safe_dump(ordinary) + yaml.safe_dump(hook))
+            result = subprocess.run(['python3', '-I', '-S', str(tool), tmp], check=True, capture_output=True, text=True)
             self.assertNotIn('synthetic-marker', result.stdout + result.stderr)
             self.assertIn('upgrade', (work / 'live.diff').read_text())
             self.assertEqual((work / 'hooks.diff').read_text(), '')
@@ -138,12 +139,54 @@ COMMENT ON ROLE grafana_reader IS 'tomo:lab:fixture';
 CREATE SCHEMA tomo_reporting;
 CREATE TABLE tomo_reporting.member_key_secret(secret text);
 """
-        result = subprocess.run(['pg_virtualenv', '-t', 'psql', '-XAtq', '-v', 'ON_ERROR_STOP=1'],
-                                input=setup + check + "SELECT 'approved'; ALTER ROLE grafana_reader CONNECTION LIMIT -1;" + check,
-                                capture_output=True, text=True, timeout=30)
-        self.assertIn('approved', result.stdout.splitlines())
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('Unexpected reporting reader access', result.stderr)
+        for drift in (False, True):
+            sql_input = setup + check + "SELECT 'approved';"
+            if drift:
+                sql_input += "ALTER ROLE grafana_reader CONNECTION LIMIT -1;" + check
+            result = subprocess.run(['pg_virtualenv', '-t', 'psql', '-XAtq', '-v', 'ON_ERROR_STOP=1'],
+                                    input=sql_input, capture_output=True, text=True, timeout=30)
+            phase = 'unlimited reader' if drift else 'approved reader'
+            reason = next((msg for msg in ('Permission denied', 'Operation not permitted', 'could not start server',
+                'could not connect', 'command not found', 'No space left', 'Unexpected reporting reader access')
+                if msg.lower() in result.stderr.lower()), 'fixture setup or SQL failed')
+            diagnostic = f'{phase}: pg_virtualenv exit {result.returncode}: {reason}'
+            self.assertIn('approved', result.stdout.splitlines(), diagnostic)
+            if drift:
+                self.assertNotEqual(result.returncode, 0, diagnostic)
+                self.assertIn('Unexpected reporting reader access', result.stderr, diagnostic)
+            else:
+                self.assertEqual(result.returncode, 0, diagnostic)
+
+    def test_reconnect_rejects_datasource_drift_before_publication(self):
+        source = TOMO.read_text()
+        helpers = source[source.index('datasource_document()'):source.index('for namespace in "$NAMESPACE"')]
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / 'provision.sh'
+            script.write_text('set -euo pipefail\n' + helpers + '\nprovision_reader lab key db sample\n')
+            for drift in ('none', 'url', 'user', 'uid', 'extra'):
+                result = run(script, r"""
+NAMESPACE=lab; MONITORING_NAMESPACE=monitoring; READER=grafana_reader
+check_reporting_target() { return 0; }
+grant_reader() { echo granting; }
+kubectl() {
+  if [[ $* == *' label secret '* ]]; then echo published >&2; return; fi
+  local password document
+  printf -v password '%064d' 0
+  document=$(datasource_document)
+  case $DRIFT in
+    url) document=${document/reporting-db/unapproved};;
+    user) document=${document/grafana_reader/another};;
+    uid) document=${document/tomo-db-key/other};;
+    extra) document+=$'\n  - name: other';;
+  esac
+  printf '%s\n' "$document" | jq -Rs '{metadata:{uid:"one", resourceVersion:"3",labels:{
+    "app.kubernetes.io/name":"tomo-connection","monitoring.kamiwaza.ai/source":"lab",
+    "monitoring.kamiwaza.ai/extension":"lab"}}, data:{"tomo-datasource-key.yaml":(.|@base64)}}'
+}
+""", DRIFT=drift)
+                self.assertEqual(result.returncode == 0, drift == 'none', drift)
+                self.assertEqual('granting' in result.stdout, drift == 'none')
+                self.assertEqual('published' in result.stderr, drift == 'none')
 
     def test_discovery_failure_never_prunes(self):
         result = run(TOMO, '''

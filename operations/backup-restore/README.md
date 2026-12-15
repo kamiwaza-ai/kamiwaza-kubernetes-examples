@@ -6,7 +6,7 @@ The operator does not take backups or restore database rows. A `RetainData` rein
 
 ## 1. Capture logical backups
 
-Use a Ready platform and a reviewed kube context. Store the output in approved, encrypted backup storage outside the cluster. These archives contain private data. For a consistent application recovery point, coordinate the database exports and storage snapshots with the application and identity owners. The two commands below do not create one cross-service snapshot.
+Use a Ready platform. From the independently approved backup plan set `EXPECTED_CONTEXT`, `SOURCE_PLATFORM_UID`, `CORE_SYSTEM_ID`, `IDENTITY_SYSTEM_ID` and `RECOVERY_POINT`. Record the approved application and identity quiescence boundary. Do not derive approval from the following checks. Store the output in approved, encrypted backup storage outside the cluster. These archives contain private data. For a consistent application recovery point, coordinate the database exports and storage snapshots with the application and identity owners. The two commands below do not create one cross-service snapshot.
 
 ```bash
 set -euo pipefail
@@ -14,17 +14,36 @@ umask 077
 NS=kamiwaza-examples
 [[ ${DUMP_DEADLINE:?Set a positive site-sized limit in seconds per dump} =~ ^[1-9][0-9]*$ ]]
 backup_dir=$(mktemp -d "${BACKUP_ROOT:?Set an approved backup directory}/kamiwaza.XXXXXXXX")
-timeout -k 10s "$DUMP_DEADLINE" kubectl -n "$NS" exec core-postgres-0 -c postgres -- \
+check_source() {
+  test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$NS" get kamiwazaplatform kamiwaza -o json |
+    jq -e --arg uid "${SOURCE_PLATFORM_UID:?}" '.metadata.generation as $g | .metadata.uid==$uid and
+      any(.status.conditions[]; .type=="Ready" and .status=="True" and .observedGeneration==$g)' >/dev/null
+  for user in core keycloak; do
+    expected=${CORE_SYSTEM_ID:?}
+    if [[ $user == keycloak ]]; then expected=${IDENTITY_SYSTEM_ID:?}; fi
+    id=$(timeout -k 5s 30s kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" exec "${user}-postgres-0" -c postgres -- \
+      psql -X -U "$user" -d postgres -Atc 'select system_identifier from pg_control_system()')
+    test "$id" = "$expected"
+  done
+}
+check_source
+timeout -k 10s "$DUMP_DEADLINE" kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" exec core-postgres-0 -c postgres -- \
   pg_dump -U core -d kamiwaza --format=custom >"$backup_dir/core.partial"
-timeout -k 10s "$DUMP_DEADLINE" kubectl -n "$NS" exec keycloak-postgres-0 -c postgres -- \
+check_source
+timeout -k 10s "$DUMP_DEADLINE" kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" exec keycloak-postgres-0 -c postgres -- \
   pg_dump -U keycloak -d keycloak --format=custom >"$backup_dir/keycloak.partial"
 for db in core keycloak; do
   pg_restore --file=/dev/null "$backup_dir/$db.partial"
 done
+check_source
+printf '%s\n' "$EXPECTED_CONTEXT" "$NS" "$SOURCE_PLATFORM_UID" "$CORE_SYSTEM_ID" "$IDENTITY_SYSTEM_ID" \
+  "${RECOVERY_POINT:?}" "$(date -u +%FT%TZ)" >"$backup_dir/source.txt"
 for db in core keycloak; do mv "$backup_dir/$db.partial" "$backup_dir/$db.dump"; done
+(cd "$backup_dir" && sha256sum source.txt core.dump keycloak.dump >checksums.partial && mv checksums.partial SHA256SUMS)
 ```
 
-Use GNU timeout. Exit 124 or 137 indicates a timeout. On any failure, treat the entire set as incomplete. Never restore a partial archive. Record source version, time, and checksums with the backup. Unlike `--list`, `--file=/dev/null` reads the archive payloads without sending SQL to a database. Use a compatible PostgreSQL client. The native test piped each dump directly into this check with `pipefail`; it did not test backup storage or restoration.
+Use GNU timeout. Exit 124 or 137 indicates a timeout. On any failure, treat the entire set as incomplete. Accept only a complete pair with its protected `SHA256SUMS` record. Verify `sha256sum -c SHA256SUMS` in the private directory before restoring. Never restore a partial archive. Record source version, time, and checksums with the backup. Unlike `--list`, `--file=/dev/null` reads the archive payloads without sending SQL to a database. Use a compatible PostgreSQL client. The native test piped each dump directly into this check with `pipefail`; it did not test backup storage or restoration.
 
 ## 2. Restore both databases on an independent target
 

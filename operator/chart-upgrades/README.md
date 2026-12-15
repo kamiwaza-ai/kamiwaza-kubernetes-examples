@@ -39,7 +39,7 @@ Use a private directory outside the checkout. Match both release identities and 
 ```bash
 set -euo pipefail
 umask 077
-: "${COMPARE:?Absolute path of operations/apply-overrides-reinstall/compare-release.py (Python 3 and PyYAML)}"
+: "${COMPARE:?Absolute path of operations/apply-overrides-reinstall/compare-release.py (standard-library Python 3)}"
 # Set these values from the approved pre-upgrade installation record.
 check_release() {
   test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
@@ -95,7 +95,9 @@ Reconcile each `.target.yaml` file with the target schema and defaults. Set the 
 operator_args=(kamiwaza-platform-operator "$CHART_REPOSITORY/kamiwaza-platform-operator" --version "$CHART_VERSION" --namespace kamiwaza-examples-system --values "$work/operator-values.target.yaml")
 platform_args=(kamiwaza "$CHART_REPOSITORY/kamiwaza-platform" --version "$CHART_VERSION" --namespace kamiwaza-examples --values "$work/platform-values.target.yaml")
 mkdir "$work/operator" "$work/platform"
+helm --kube-context "$EXPECTED_CONTEXT" template "${operator_args[@]}" --is-upgrade --no-hooks >"$work/operator/ordinary.yaml"
 helm --kube-context "$EXPECTED_CONTEXT" template "${operator_args[@]}" --is-upgrade >"$work/operator/next.yaml"
+helm --kube-context "$EXPECTED_CONTEXT" template "${platform_args[@]}" --is-upgrade --no-hooks >"$work/platform/ordinary.yaml"
 helm --kube-context "$EXPECTED_CONTEXT" template "${platform_args[@]}" --is-upgrade >"$work/platform/next.yaml"
 review_release() {
   helm --kube-context "$EXPECTED_CONTEXT" get manifest "$1" -n "$2" --revision "$3" >"$4/live.yaml"
@@ -119,16 +121,15 @@ revision. A changed policy needs a new `adminPolicy.revision`.
 
 ## 3. Upgrade the operator release
 
+Before any write, classify this exact edge against the signed release’s CRD and storage compatibility record. This command never requests automatic rollback. For a schema transition, require a tested release-specific failure and forward-recovery plan, a recoverable backup, and administrator approval **before** upgrading. If the plan is absent, stop. On failure freeze platform changes and use that plan, not a generic downgrade.
+
 ```bash
 check_release kamiwaza-platform-operator kamiwaza-examples-system "$OP_REV"
 helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade "${operator_args[@]}" \
-  --rollback-on-failure \
-  --timeout=10m
+  --wait --timeout=10m
 ```
 
-`--rollback-on-failure` waits, and rolls back the release objects when the
-upgrade fails. It never reverses an application migration. When the target
-release changes a served schema, read its migration notes first.
+Automatic rollback is eligible only on a separately approved reversible edge with unchanged served schemas and no forward-only migration.
 
 `scripts/upgrade-crds.sh` in the operator release is only for a cluster whose
 administrator installed the chart with `crds.create=false` and owns the schemas

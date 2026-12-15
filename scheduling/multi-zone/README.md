@@ -191,6 +191,7 @@ restore=(kamiwaza "$CHART" -n kamiwaza-examples -f "$work/current.yaml")
 restore_dir=$(mktemp -d "$work/restore.XXXXXXXX")
 helm --kube-context "$EXPECTED_CONTEXT" get manifest kamiwaza -n kamiwaza-examples --revision "$EXERCISE_REVISION" >"$restore_dir/live.yaml"
 helm --kube-context "$EXPECTED_CONTEXT" get hooks kamiwaza -n kamiwaza-examples --revision "$EXERCISE_REVISION" >"$restore_dir/hooks.yaml"
+helm --kube-context "$EXPECTED_CONTEXT" template "${restore[@]}" --is-upgrade --no-hooks >"$restore_dir/ordinary.yaml"
 helm --kube-context "$EXPECTED_CONTEXT" template "${restore[@]}" --is-upgrade >"$restore_dir/next.yaml"
 python3 "${COMPARE:?}" "$restore_dir"
 ```

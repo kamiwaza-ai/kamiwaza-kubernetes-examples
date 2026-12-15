@@ -358,6 +358,29 @@ YAML
   echo "$NAMESPACE/$ext: monitoring resources applied; verify the datasource in Grafana"
 }
 
+datasource_document() {
+  cat <<YAML
+apiVersion: 1
+datasources:
+  - name: Tomo · $NAMESPACE/$ext
+    uid: tomo-db-$key
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: $ext-reporting-db.$NAMESPACE.svc.cluster.local:5432
+    user: $READER
+    editable: false
+    jsonData:
+      database: "$database"
+      sslmode: verify-full
+      postgresVersion: 1800
+      maxOpenConns: 4
+      maxIdleConns: 2
+      connMaxLifetime: 14400
+    secureJsonData:
+      password: $password
+YAML
+}
+
 provision_reader() {
   local ext="$1" key="$2" db="$3" database="$4" receipt uid password version
   local secret="tomo-datasource-$key" file="tomo-datasource-$key.yaml"
@@ -376,24 +399,7 @@ $(labels "$ext")
 type: Opaque
 stringData:
   tomo-datasource-$key.yaml: |
-    apiVersion: 1
-    datasources:
-      - name: Tomo · $NAMESPACE/$ext
-        uid: tomo-db-$key
-        type: grafana-postgresql-datasource
-        access: proxy
-        url: $ext-reporting-db.$NAMESPACE.svc.cluster.local:5432
-        user: $READER
-        editable: false
-        jsonData:
-          database: "$database"
-          sslmode: verify-full
-          postgresVersion: 1800
-          maxOpenConns: 4
-          maxIdleConns: 2
-          connMaxLifetime: 14400
-        secureJsonData:
-          password: $password
+$(datasource_document | sed 's/^/    /')
 YAML
     ) || return 1
   fi
@@ -403,11 +409,15 @@ YAML
            .metadata.labels["monitoring.kamiwaza.ai/extension"] == $ext) | .metadata.uid' <<<"$receipt") || return 1
   [[ $uid =~ ^[a-zA-Z0-9-]+$ ]] || return 1
   version=$(jq -er '.metadata.resourceVersion' <<<"$receipt") || return 1
-  password=$(jq -er --arg file "$file" --arg database "$database" '
-    .data[$file] | @base64d | select(contains("database: "+($database|tojson)+"\n")) |
-    select(contains("\n      sslmode: verify-full\n")) |
-    capture("\n      password: (?<pw>[0-9a-f]{64})\n?$").pw' <<<"$receipt") || return 1
+  password=$(jq -er --arg file "$file" '
+    .data | select(keys==[$file]) | .[$file] | @base64d |
+    capture("\n      password: (?<pw>[0-9a-f]{64})\n$").pw' <<<"$receipt") || return 1
   [[ $password =~ ^[a-f0-9]{64}$ ]] || return 1
+  # Compare the exact document, including its final newline, without exposing it in arguments or logs.
+  datasource_document | cmp -s - <(jq -erj --arg file "$file" '.data[$file] | @base64d' <<<"$receipt") || {
+    echo 'Reporting datasource differs from the approved configuration' >&2
+    return 1
+  }
   check_reporting_target || return 1
   grant_reader "$db" "$password" "tomo:$key:$uid" || return 1
   check_reporting_target || return 1

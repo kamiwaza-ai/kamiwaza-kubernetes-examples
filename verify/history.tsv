@@ -142,3 +142,15 @@ ts	id	event	commit	hash	note	result
 2026-12-15T19:53:32Z	workstation	run	54486b2	6ebe9cbfb1671324	exit 0, 4.2 s	holds
 2026-12-15T19:53:36Z	workstation	sync	54486b2	6ebe9cbfb1671324	Check private diff, certificate release identity and model generation	holds
 2026-12-15T19:54:59Z	workstation	mutate	54486b2	6ebe9cbfb1671324	killed 13, survived 0, invalid 0. 13 planted. Report in verify/mutation/workstation.txt	killed 13 of 13
+2026-12-15T20:07:23Z	inventory	run	4f8332b	3dab7fd85308b9ed	exit 0, 0.1 s	holds
+2026-12-15T20:07:23Z	inventory	sync	4f8332b	3dab7fd85308b9ed	Check updated recovery instructions	holds
+2026-12-15T20:07:26Z	inventory	mutate	4f8332b	3dab7fd85308b9ed	killed 23, survived 0, invalid 0. 23 planted. Report in verify/mutation/inventory.txt	killed 23 of 23
+2026-12-15T20:07:26Z	workstation	run	4f8332b	c4196dd26b7c281e	exit 0, 6.8 s	holds
+2026-12-15T20:07:33Z	workstation	sync	4f8332b	c4196dd26b7c281e	Reconnected the intended synthetic datasource and refused changed users, destinations, identities and extra documents; isolated PostgreSQL checks ran	holds
+2026-12-15T20:09:18Z	workstation	mutate	4f8332b	c4196dd26b7c281e	killed 14, survived 0, invalid 0. 14 planted. Report in verify/mutation/workstation.txt	killed 14 of 14
+2026-12-15T20:09:45Z	inventory	run	4f8332b	9fd3027a861dbb1c	exit 0, 0.1 s	holds
+2026-12-15T20:09:45Z	inventory	sync	4f8332b	9fd3027a861dbb1c	Aggregate the reviewed target and confirmation gates in the published migration check	holds
+2026-12-15T20:09:47Z	inventory	mutate	4f8332b	9fd3027a861dbb1c	killed 23, survived 0, invalid 0. 23 planted. Report in verify/mutation/inventory.txt	killed 23 of 23
+2026-12-15T20:09:47Z	workstation	run	4f8332b	ddb0a29c99ee27c4	exit 0, 6.7 s	holds
+2026-12-15T20:09:54Z	workstation	sync	4f8332b	ddb0a29c99ee27c4	The upgrade handoff passed against the Helm upgrade render using yq v4	holds
+2026-12-15T20:11:34Z	workstation	mutate	4f8332b	ddb0a29c99ee27c4	killed 14, survived 0, invalid 0. 14 planted. Report in verify/mutation/workstation.txt	killed 14 of 14

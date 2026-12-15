@@ -9,6 +9,7 @@ metadata:
   generateName: certificate-check-
   namespace: kw-cert-supplied
 spec:
+  activeDeadlineSeconds: 240
   backoffLimit: 1
   ttlSecondsAfterFinished: 600
   template:

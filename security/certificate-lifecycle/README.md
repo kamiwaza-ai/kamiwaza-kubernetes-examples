@@ -98,6 +98,8 @@ handshake() {
   job=$(kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" create -f "variants/$MODE/certificate-checks.yaml" -o json) || return 1
   name=$(jq -er .metadata.name <<<"$job") || return 1
   uid=$(jq -er .metadata.uid <<<"$job") || return 1
+  printf '%s\n' "$uid" >"$cert_record/$name.uid" || return 1
+  printf 'Check Job: %s UID %s\n' "$name" "$uid" >&2
   kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" wait --for=condition=complete "job/$name" --timeout=5m >&2 || return 1
   kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" logs "job/$name" || return 1
   test "$uid" = "$(kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" get job "$name" -o jsonpath='{.metadata.uid}')"
@@ -186,7 +188,9 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system rollout re
 Reconciliation resumes the observed phase from the ledger ConfigMap, without duplicate key generation or early anchor retirement. Malformed input, trust mismatch, and issuer timeout keep the last valid identity and report a cause-specific reason.
 
 ```bash
-# Handshake Jobs expire automatically. Confirm the original dedicated release and retention policy.
+# Handshake Jobs have a four-minute active deadline, then a ten-minute TTL.
+# On timeout inspect only the Job matching the private name.uid receipt.
+# Confirm the original dedicated release and retention policy.
 set -euo pipefail
 test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
 original=$(<"${cert_record:?}/install.json")

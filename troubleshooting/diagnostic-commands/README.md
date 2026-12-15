@@ -196,7 +196,7 @@ kubectl -n "${NS}" get kamiwazaplatform "${PLATFORM}" \
 
 ## Verification
 
-Run the script on a healthy platform. Expect `[OK] <platform> Ready=True/AllComponentsReady`, `[OK] all enabled components Ready`, and exit code `0`.
+Run the script on a healthy platform. Expect `[OK] <platform> Ready at current generation` and `[OK] all reported components Ready or disabled by plan`. Record the exit status and the summary. A nonzero status means errors. Zero can still include warnings; record and investigate each warning separately.
 
 ## Notes
 

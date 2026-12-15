@@ -32,7 +32,7 @@ reconcile. See [drift repair](../../operator/drift-repair/).
 
 ## 1. Preview the change
 
-Set `COMPARE` to the absolute path of [compare-release.py](compare-release.py). Use Python 3 with PyYAML, Bash, `jq` and the exact installed chart package. Work in an exclusive change window. Confirm release name, namespace, chart version and deployed revision against the installation record. Choose **one** target per review. From the independent record set `EXPECTED_CONTEXT`, `EXPECTED_REVISION`, and `OLD_UID` for the platform or `MANAGER_NS_UID` for the operator namespace. Use a private directory outside the checkout because the render and diff may contain sensitive values.
+Set `COMPARE` to the absolute path of [compare-release.py](compare-release.py). Use standard-library Python 3, Bash, `jq` and the exact installed chart package. Work in an exclusive change window. Confirm release name, namespace, chart version and deployed revision against the installation record. Choose **one** target per review. From the independent record set `EXPECTED_CONTEXT`, `EXPECTED_REVISION`, and `OLD_UID` for the platform or `MANAGER_NS_UID` for the operator namespace. Use a private directory outside the checkout because the render and diff may contain sensitive values.
 
 ```bash
 set -euo pipefail
@@ -59,6 +59,7 @@ helm --kube-context "${EXPECTED_CONTEXT:?}" get values "$release" -n "$ns" --rev
 helm --kube-context "${EXPECTED_CONTEXT:?}" get manifest "$release" -n "$ns" --revision "$before" >"$work/live.yaml"
 cp "${OVERLAY:?Set the reviewed overlay path}" "$work/change.yaml"
 args=("$release" "${CHART:?Set the exact installed chart path}" -n "$ns" -f "$work/current.yaml" -f "$work/change.yaml")
+helm --kube-context "${EXPECTED_CONTEXT:?}" template "${args[@]}" --is-upgrade --no-hooks >"$work/ordinary.yaml"
 helm --kube-context "${EXPECTED_CONTEXT:?}" template "${args[@]}" --is-upgrade >"$work/next.yaml"
 helm --kube-context "$EXPECTED_CONTEXT" get hooks "$release" -n "$ns" --revision "$before" >"$work/hooks.yaml"
 python3 "${COMPARE:?}" "$work"

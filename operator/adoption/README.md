@@ -101,7 +101,7 @@ Do not run `helm test` during Preview. A failed installation or missing receipt 
 
 ## 4. Review the preview
 
-Set `COMPARE` to the absolute path of [compare-release.py](../../operations/apply-overrides-reinstall/compare-release.py). Use Python 3 with PyYAML and one exclusive change window. Record the installed release revision from step 3 and compare it with the deployed revision. Save the exact reviewed identities, source provenance and fingerprints with the approval, outside the checkout:
+Set `COMPARE` to the absolute path of [compare-release.py](../../operations/apply-overrides-reinstall/compare-release.py). Use standard-library Python 3 and one exclusive change window. Record the installed release revision from step 3 and compare it with the deployed revision. Save the exact reviewed identities, source provenance and fingerprints with the approval, outside the checkout:
 
 ```bash
 PREVIEW_RELEASE_REVISION=$(<"$receipt/revision")
@@ -122,11 +122,12 @@ transfer_args() {
 }
 transfer_args
 helm --kube-context "$EXPECTED_CONTEXT" -n kamiwaza-examples get hooks kamiwaza --revision "$PREVIEW_RELEASE_REVISION" >"$receipt/hooks.yaml"
+helm template "${transfer[@]}" --is-upgrade --no-hooks >"$receipt/ordinary.yaml"
 helm template "${transfer[@]}" --is-upgrade >"$receipt/next.yaml"
 python3 "${COMPARE:?}" "$receipt"
 test ! -s "$receipt/hooks.diff"
 approval() {
-  (cd "$receipt" && sha256sum reviewed.json platform.tgz installed.yaml revision created-uid live.yaml hooks.yaml next.yaml live.diff hooks.diff) |
+  (cd "$receipt" && sha256sum reviewed.json platform.tgz installed.yaml revision created-uid live.yaml hooks.yaml next.yaml ordinary.yaml live.diff hooks.diff) |
     sha256sum | cut -d' ' -f1
 }
 approval

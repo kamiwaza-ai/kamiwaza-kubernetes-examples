@@ -109,7 +109,11 @@ Run `helm upgrade` with the same values again. The inventory revision must not c
 Change an allowlisted resource after the preview. Then request transfer with the old revision.
 
 ```bash
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" annotate service core-api example.invalid/drift=after-preview
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" annotate --field-manager=legacy-helmfile service core-api example.invalid/drift=after-preview
+kubectl --context "$EXPECTED_CONTEXT" -n "$NS" get service core-api --show-managed-fields -o json |
+  jq -e 'any(.metadata.managedFields[]; .manager=="legacy-helmfile" and
+    (.fieldsV1["f:metadata"]["f:annotations"] | has("f:example.invalid/drift"))) and
+    all(.metadata.managedFields[]; .manager=="legacy-helmfile" or .manager=="kube-controller-manager")'
 helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
   "${chart_version_args[@]}" --namespace "${NS}" \
   --values "${QUICKSTART}/platform-values.local.yaml" \
@@ -154,7 +158,7 @@ Only after that gate, remove drift while still in Preview. Wait for a distinct r
 
 ```bash
 test "$(preview_revision)" = "${DRIFT_REVISION:?}"
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" annotate service core-api example.invalid/drift-
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" annotate --field-manager=legacy-helmfile service core-api example.invalid/drift-
 REVISION=$(preview_revision)
 test "$REVISION" != "$DRIFT_REVISION"
 ```

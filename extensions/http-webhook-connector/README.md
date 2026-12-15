@@ -81,13 +81,28 @@ The receiver now uses a SQLite primary key on a fresh retained volume with local
 
 The Job must refuse an unsigned platform request, refuse a bad signature on an authorized request, and record one delivery after two valid submissions with the same idempotency key. No token or signature belongs in the logs.
 
-Use a fresh key for the outage. First prove that it is absent. If any step fails after scaling down, run `kubectl -n kw-webhook scale deployment/webhook-receiver --replicas=1` from a second terminal and wait for rollout. Do not count a failed check as delivery evidence.
+Before disruption, record the receiver UID from the approved fixture deployment. Give the standby operator the same approved `EXPECTED_CONTEXT` and `RECEIVER_UID` privately. Load this function in both shells. Stop if either operator cannot verify the original receiver. Use `receiver_replicas 1` immediately in the standby terminal if a failure interrupts recovery. Do not count failed checks as delivery evidence.
+
+```bash
+set -euo pipefail
+receiver_replicas() {
+  local patch
+  test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
+  patch=$(jq -cn --arg uid "${RECEIVER_UID:?}" --argjson replicas "$1" '
+    [{op:"test",path:"/metadata/uid",value:$uid},{op:"replace",path:"/spec/replicas",value:$replicas}]')
+  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kw-webhook patch deployment webhook-receiver --type=json -p "$patch"
+  kubectl --context "$EXPECTED_CONTEXT" -n kw-webhook rollout status deployment/webhook-receiver --timeout=5m
+  test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kw-webhook get deployment webhook-receiver -o jsonpath='{.metadata.uid}')" = "$RECEIVER_UID"
+}
+test "$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kw-webhook get deployment webhook-receiver -o jsonpath='{.metadata.uid}')" = "${RECEIVER_UID:?}"
+```
+
+Use a fresh key. First prove it is absent.
 
 ```bash
 key=$(openssl rand -hex 16)
 check_delivery before "$key"
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook scale deployment/webhook-receiver --replicas=0
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook rollout status deployment/webhook-receiver --timeout=2m
+receiver_replicas 0
 kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook get pods -l app.kubernetes.io/name=webhook-receiver -o json |
   jq -e '.items | length == 0'
 check_delivery submit "$key"
@@ -96,8 +111,7 @@ check_delivery submit "$key"
 Select the connector Pod by `kamiwaza.ai/extension=webhook-connector,kamiwaza.ai/component=connector`. Check `/hooks/healthz` on port 8080 inside that Pod. Require one queued entry before and after an approved replacement of that test Pod. Confirm the Pod UID changed and the state claim UID did not. Restore the receiver even if a check fails.
 
 ```bash
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook scale deployment/webhook-receiver --replicas=1
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook rollout status deployment/webhook-receiver --timeout=5m
+receiver_replicas 1
 check_delivery after "$key"
 ```
 

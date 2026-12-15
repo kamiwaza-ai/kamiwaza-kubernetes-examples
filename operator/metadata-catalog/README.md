@@ -29,8 +29,32 @@ Confirm the dedicated manager release and namespace against the installation rec
 
 ```bash
 set -euo pipefail
-kubectl apply --server-side --field-manager=platform-operator-user -k base
-kubectl -n kw-metadata-catalog wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=30m
+umask 077
+test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
+records=$(mktemp -d)
+printf 'Private platform receipt: %s\n' "$records"
+kubectl --context "${EXPECTED_CONTEXT:?}" create --field-manager=platform-operator-user -f base/platform.yaml -o json |
+  jq -e --arg context "$EXPECTED_CONTEXT" 'select(.metadata.namespace=="kw-metadata-catalog" and
+    .metadata.name=="kamiwaza" and (.metadata.uid|length)>0 and (.spec.clusterID|length)>0) |
+    {context:$context,namespace:.metadata.namespace,uid:.metadata.uid,clusterID:.spec.clusterID}' >"$records/platform.json"
+catalog_target() {
+  test "$(kubectl config current-context)" = "$EXPECTED_CONTEXT" || return 1
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kw-metadata-catalog get kamiwazaplatform kamiwaza -o json |
+    jq -er --arg context "$EXPECTED_CONTEXT" --slurpfile saved "$records/platform.json" '
+      select($saved[0].context==$context and .metadata.namespace==$saved[0].namespace and
+        .metadata.uid==$saved[0].uid and .spec.clusterID==$saved[0].clusterID and
+        .metadata.deletionTimestamp==null and .spec.deletionPolicy=="RetainData") |
+      {uid:.metadata.uid,resourceVersion:.metadata.resourceVersion}'
+}
+catalog_enabled() {
+  local current
+  current=$(catalog_target) || return 1
+  kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-metadata-catalog patch kamiwazaplatform kamiwaza --type=json \
+    -p "$(jq -c --argjson enabled "$1" '[{op:"test",path:"/metadata/uid",value:.uid},
+      {op:"test",path:"/metadata/resourceVersion",value:.resourceVersion},
+      {op:"replace",path:"/spec/components/metadataCatalog/enabled",value:$enabled}]' <<<"$current")"
+}
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-metadata-catalog wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=30m
 ```
 
 Use Bash and `jq`. Run ingestion once and keep its receipt. Each query creates a new Job using that same pair of URNs. Logs contain the fixture identifiers. Keep the receipt private. The Jobs expire automatically.
@@ -42,17 +66,17 @@ catalog_receipt=$(mktemp)
 printf 'Catalog receipt: %s\n' "$catalog_receipt"
 run_job() {
   local check=$1 input=$2 job name uid
-  job=$(kubectl create --dry-run=client -f base/catalog-checks.yaml -o json |
+  job=$(kubectl --context "${EXPECTED_CONTEXT:?}" create --dry-run=client -f base/catalog-checks.yaml -o json |
     jq -es --arg check "$check" --arg input "$input" '
       .[] | (if .kind == "List" then .items[] else . end) |
       select(.metadata.generateName == ("catalog-"+$check+"-")) |
       if $check == "query" then .spec.template.spec.containers[0].env += [{name:"RECEIPT",value:$input}] else . end' |
-    kubectl create -f - -o json)
+    kubectl --context "${EXPECTED_CONTEXT:?}" create -f - -o json)
   name=$(jq -er .metadata.name <<<"$job")
   uid=$(jq -er .metadata.uid <<<"$job")
-  kubectl -n kw-metadata-catalog wait --for=condition=Complete "job/$name" --timeout=10m >&2
-  test "$uid" = "$(kubectl -n kw-metadata-catalog get job "$name" -o jsonpath='{.metadata.uid}')"
-  kubectl -n kw-metadata-catalog logs "job/$name"
+  kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-metadata-catalog wait --for=condition=Complete "job/$name" --timeout=10m >&2
+  test "$uid" = "$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-metadata-catalog get job "$name" -o jsonpath='{.metadata.uid}')"
+  kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-metadata-catalog logs "job/$name"
 }
 run_job ingest '' >"$catalog_receipt"
 jq -e '.dataset and .container and .run' "$catalog_receipt" >/dev/null
@@ -71,21 +95,20 @@ catalog_ids() {
   grep -q '^secret/' "$CATALOG_RETAINED" || return 1
   while IFS= read -r resource || [[ -n $resource ]]; do
     [[ $resource =~ ^(pvc|secret)/[a-z0-9.-]+$ ]] || return 1
-    kubectl -n kw-metadata-catalog get "$resource" -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' || return 1
+    kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-metadata-catalog get "$resource" -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' || return 1
   done <"$CATALOG_RETAINED"
 }
-records=$(mktemp -d)
 catalog_ids >"$records/enabled"
-kubectl apply --server-side --field-manager=platform-operator-user -k disabled
-kubectl -n kw-metadata-catalog wait --timeout=15m \
+catalog_enabled false
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-metadata-catalog wait --timeout=15m \
   --for=jsonpath='{.status.components[?(@.name=="metadataCatalog")].reason}'=MetadataCatalogWithdrawn \
   kamiwazaplatform/kamiwaza
-kubectl -n kw-metadata-catalog get kamiwazaplatform kamiwaza \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-metadata-catalog get kamiwazaplatform kamiwaza \
   -o jsonpath='{.status.components[?(@.name=="metadataCatalog")].reason}{"\n"}'
 catalog_ids >"$records/withdrawn"
 diff -u "$records/enabled" "$records/withdrawn"
-kubectl apply --server-side --field-manager=platform-operator-user -k base
-kubectl -n kw-metadata-catalog wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=30m
+catalog_enabled true
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-metadata-catalog wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=30m
 catalog_ids >"$records/restored"
 diff -u "$records/enabled" "$records/restored"
 run_job query "$(<"$catalog_receipt")"
@@ -102,8 +125,10 @@ During a catalog-only dependency outage, Metadata Catalog reports a component-sp
 ```bash
 catalog_ids >"$records/before-delete"
 diff -u "$records/enabled" "$records/before-delete"
-kubectl -n kw-metadata-catalog get kamiwazaplatform kamiwaza -o json | jq -e '.spec.deletionPolicy=="RetainData"'
-kubectl -n kw-metadata-catalog delete kamiwazaplatform/kamiwaza --wait=true --timeout=30m
+current=$(catalog_target)
+jq '{apiVersion:"v1",kind:"DeleteOptions",preconditions:.}' <<<"$current" |
+  kubectl --context "${EXPECTED_CONTEXT:?}" delete --raw /apis/platform.kamiwaza.ai/v1alpha1/namespaces/kw-metadata-catalog/kamiwazaplatforms/kamiwaza -f - >/dev/null
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-metadata-catalog wait --for=delete kamiwazaplatform/kamiwaza --timeout=30m
 catalog_ids >"$records/retained"
 diff -u "$records/before-delete" "$records/retained"
 ```

@@ -27,55 +27,41 @@ Set the inputs once:
 
 ```bash
 export NS=kamiwaza-examples             # disposable quickstart namespace
-export PLATFORM=kamiwaza                # metadata.name of the KamiwazaPlatform
-export PLATFORM_RELEASE=kamiwaza        # Helm release of the kamiwaza-platform chart
-export OPERATOR_NS=kamiwaza-examples-system
-export OPERATOR_RELEASE=kamiwaza-platform-operator
-kubectl config current-context
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get kamiwazaplatform "${PLATFORM}" -o jsonpath='{.metadata.uid}{"\n"}'
 set -euo pipefail
-umask 077
-fault=$(mktemp -d)
-printf 'Private recovery receipts: %s\n' "$fault"
-release_guard() {
-  test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
-  test "$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$NS" get kamiwazaplatform "$PLATFORM" -o jsonpath='{.metadata.uid}')" = "${OLD_UID:?}"
-  test "$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s get namespace "$OPERATOR_NS" -o jsonpath='{.metadata.uid}')" = "${MANAGER_NS_UID:?}"
-  helm --kube-context "${EXPECTED_CONTEXT:?}" -n "$1" status "$2" -o json |
-    jq -e --arg ns "$1" --arg release "$2" --arg rev "${3:?}" '
-      .info.status=="deployed" and .namespace==$ns and .name==$release and (.version|tostring)==$rev'
-}
-printf '%s\n' "${PLATFORM_SOURCE:?}" >"$fault/platform.before"
-printf '%s\n' "${OPERATOR_SOURCE:?}" >"$fault/operator.before"
-release_guard "$NS" "$PLATFORM_RELEASE" "$PLATFORM_SOURCE"
-release_guard "$OPERATOR_NS" "$OPERATOR_RELEASE" "$OPERATOR_SOURCE"
-helm --kube-context "${EXPECTED_CONTEXT:?}" -n "${NS}" get metadata "${PLATFORM_RELEASE}"
-helm --kube-context "${EXPECTED_CONTEXT:?}" -n "${OPERATOR_NS}" get metadata "${OPERATOR_RELEASE}"
+test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
 ```
 
-Check the context, platform UID, both release names, namespaces and revisions against your disposable installation record. Stop on any difference. Run each case from this directory. Repair and clean up each case before you start the next one. Use a disposable namespace with no concurrent writers. Record the UID printed at creation. If creation fails, stop: never repair or delete an existing object. Before any change or cleanup, compare the live UID (`kubectl -n "${NS}" get KIND/NAME -o jsonpath='{.metadata.uid}'`) with the recorded UID. Stop on a mismatch.
+Confirm the approved namespace. The platform cases separately require release identities. Stop on any difference. Run each case from this directory. Repair and clean up each case before you start the next one. Use a disposable namespace with no concurrent writers. Record the UID printed at creation. If creation fails, stop: never repair or delete an existing object. Before any change or cleanup, compare the live UID (`kubectl -n "${NS}" get KIND/NAME -o jsonpath='{.metadata.uid}'`) with the recorded UID. Stop on a mismatch.
 
 ## Observation order
 
-Run these commands for every case, in this order:
+Run only the section for your case. For model-only work, use the model list, authorized model Pods and Events. Do not request platform, release or route access.
 
 ```bash
-# 1. Platform conditions and components.
+# Only after the platform case setup: platform conditions and components.
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get kamiwazaplatform "${PLATFORM}" \
   -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\t"}{.observedGeneration}{"\n"}{end}'
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get kamiwazaplatform "${PLATFORM}" \
   -o jsonpath='{range .status.components[*]}{.name}{"\t"}{.state}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
 
-# 2. Model deployments, with the Ready reason and the derived phase.
+```
+
+```bash
+# Model deployments only, with the Ready reason and the derived phase.
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get modeldeployments.serving.kamiwaza.io \
   -o custom-columns='NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,REASON:.status.conditions[?(@.type=="Ready")].reason,PHASE:.status.phase,GEN:.metadata.generation,OBSERVED:.status.observedGeneration'
 
-# 3. Owned children and routes.
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" get pods
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" events --types=Warning
+```
+
+```bash
+# Platform cases: owned children and routes.
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get deployment,statefulset,job,pod,pvc
 # For the Gateway case only:
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get gateway,tlsroute
 
-# 4. Warning Events.
+# Warning Events.
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" events --types=Warning
 ```
 
@@ -172,6 +158,10 @@ The storage and identity cases change the platform. Use a disposable installatio
 
 ```bash
 set -euo pipefail
+export PLATFORM=kamiwaza                # metadata.name of the KamiwazaPlatform
+export PLATFORM_RELEASE=kamiwaza        # Helm release of the kamiwaza-platform chart
+export OPERATOR_NS=kamiwaza-examples-system
+export OPERATOR_RELEASE=kamiwaza-platform-operator
 umask 077
 fault=$(mktemp -d)
 printf 'Private recovery receipts: %s\n' "$fault"
@@ -258,14 +248,14 @@ This case selects a brokered OIDC profile whose issuer host does not resolve. It
 
 ```bash
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" create secret generic enterprise-oidc-client \
-  --from-file=client-secret="${OIDC_FILE:?set the approved client secret path}" -o jsonpath='{.metadata.uid}{"\n"}'
+  --from-file=client-secret="${OIDC_FILE:?set the approved client secret path}" -o jsonpath='{.metadata.uid}' >"$fault/secret.uid"
 export POLICY_REVISION="$(kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get kamiwazaplatform "${PLATFORM}" -o jsonpath='{.status.adminPolicyRevision}')"
 release_guard "$OPERATOR_NS" "$OPERATOR_RELEASE" "$(<"$fault/operator.before")"
 helm --kube-context "${EXPECTED_CONTEXT:?}" -n "${OPERATOR_NS}" upgrade "${OPERATOR_RELEASE}" "${OPERATOR_CHART}" --version "${OPERATOR_CHART_VERSION}" \
   --reuse-values -f cases/identity-dependency-outage/operator-values.yaml \
   --set adminPolicy.revision="${POLICY_REVISION}-oidc-outage" --set rbac.transportManager.enabled=true -o json |
   jq -er '.version | numbers | select(.>0)' >"$fault/operator.exercise"
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${OPERATOR_NS}" rollout status deployment/"${OPERATOR_RELEASE}"
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${OPERATOR_NS}" rollout status deployment/"${OPERATOR_RELEASE}" --timeout=5m
 release_guard "$NS" "$PLATFORM_RELEASE" "$(<"$fault/platform.before")"
 helm --kube-context "${EXPECTED_CONTEXT:?}" -n "${NS}" upgrade "${PLATFORM_RELEASE}" "${PLATFORM_CHART}" --version "${PLATFORM_CHART_VERSION}" \
   --reuse-values -f cases/identity-dependency-outage/platform-values.yaml -o json |
@@ -274,18 +264,29 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get kamiwazaplatform "${PLA
   -o jsonpath='{range .status.components[?(@.name=="identityAndAccess")]}{.state}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
 ```
 
-Repair: roll back the platform release first, then the operator release.
+Recover from the private receipts even if the manager rollout timed out. A missing platform result is not proof that nothing changed. Verify the original deployed revision before manager-only recovery. If the platform revision advanced without a receipt, the operation is pending, or the manager result is unknown, stop. Reconcile the release history, rendered change and actual platform with the administrator before approving any rollback. Never infer the exercise revision from the current release.
 
 ```bash
-release_guard "$NS" "$PLATFORM_RELEASE" "$(<"$fault/platform.exercise")"
-helm --kube-context "${EXPECTED_CONTEXT:?}" -n "${NS}" rollback "${PLATFORM_RELEASE}" "$(<"$fault/platform.before")" --timeout=10m
+set -euo pipefail
+if [[ -s $fault/platform.exercise ]]; then
+  release_guard "$NS" "$PLATFORM_RELEASE" "$(<"$fault/platform.exercise")"
+  helm --kube-context "$EXPECTED_CONTEXT" -n "$NS" rollback "$PLATFORM_RELEASE" "$(<"$fault/platform.before")" --timeout=10m
+else
+  release_guard "$NS" "$PLATFORM_RELEASE" "$(<"$fault/platform.before")"
+fi
 release_guard "$OPERATOR_NS" "$OPERATOR_RELEASE" "$(<"$fault/operator.exercise")"
 helm --kube-context "${EXPECTED_CONTEXT:?}" -n "${OPERATOR_NS}" rollback "${OPERATOR_RELEASE}" "$(<"$fault/operator.before")" --timeout=10m
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${OPERATOR_NS}" rollout status deployment/"${OPERATOR_RELEASE}"
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${OPERATOR_NS}" rollout status deployment/"${OPERATOR_RELEASE}" --timeout=5m
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait kamiwazaplatform "${PLATFORM}" --for=condition=Ready --timeout=15m
 ```
 
-After checking its UID, delete `secret/enterprise-oidc-client` only if you created it for this test.
+After both releases are restored, verify no workload references the test Secret. Remove only the recorded UID:
+
+```bash
+uid=$(<"$fault/secret.uid")
+jq -n --arg uid "${uid:?}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
+  kubectl --context "$EXPECTED_CONTEXT" delete --raw "/api/v1/namespaces/$NS/secrets/enterprise-oidc-client" -f - >/dev/null
+```
 
 ## Repair rules
 

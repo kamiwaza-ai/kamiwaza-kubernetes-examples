@@ -1,6 +1,6 @@
 # Grafana + Prometheus monitoring for Kamiwaza
 
-> [Standalone Grafana accepted the dashboards. The full monitoring stack was not installed.](../../VERIFICATION.md#grafana-and-prometheus)
+> [The 647ddb7 receipt covers earlier dashboards. Reimport kam-05, kam-09 and kam-10. The full stack remains untested.](../../VERIFICATION.md#grafana-and-prometheus)
 
 **Scenario:** deploy a Prometheus + Grafana + Loki + Alloy monitoring stack for a platform reconciled by the Kamiwaza platform operator, with scrape configuration, exporters, and 10 pre-built dashboards. Each component is independently usable.
 
@@ -30,7 +30,7 @@ Monitoring stays external: the operator never installs, upgrades, or owns any pa
 ## Prerequisites
 
 - A platform reconciled by the Kamiwaza platform operator in namespace `kamiwaza`, with cert-manager installed.
-- `kubectl` configured for your cluster.
+- `EXPECTED_CONTEXT` from the approved cluster record. Use a fresh shell, `set -euo pipefail`, and an exclusive window for installation and cleanup.
 - `helm` 3 or later.
 
 The scrape configuration and dashboards target the resource names and labels the operator renders. For a platform in another namespace, change each `namespaceSelector`, the NetworkPolicy namespace, and the exporter namespace before applying them. The dashboards find the namespace themselves.
@@ -40,12 +40,14 @@ The scrape configuration and dashboards target the resource names and labels the
 Use a dedicated cluster with approved scrape targets. The example discovers monitors across namespaces. Review target access and restrict Grafana readers first. Logs are a separate opt-in below. Skip log panels and Warning event annotations on the dashboards until Loki is approved and provisioned.
 
 ```bash
+set -euo pipefail
+test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
 helm repo add grafana https://grafana.github.io/helm-charts
 helm repo update
 
 # Prometheus + Grafana + Alertmanager, and the Prometheus Operator CRDs
-helm upgrade --install kube-prometheus-stack \
+helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade --install kube-prometheus-stack \
   prometheus-community/kube-prometheus-stack \
   -n monitoring --create-namespace \
   --version 91.5.2 \
@@ -53,10 +55,10 @@ helm upgrade --install kube-prometheus-stack \
   --wait
 
 # Platform scrape configuration and its NetworkPolicies
-kubectl apply -k monitoring/grafana-prometheus/servicemonitors/
+kubectl --context "${EXPECTED_CONTEXT:?}" apply -k monitoring/grafana-prometheus/servicemonitors/
 
 # Kamiwaza dashboards (auto-loaded by Grafana sidecar)
-kubectl apply -k monitoring/grafana-prometheus/dashboards/
+kubectl --context "${EXPECTED_CONTEXT:?}" apply -k monitoring/grafana-prometheus/dashboards/
 
 ```
 
@@ -82,24 +84,38 @@ Only after checking log ingestion and access controls, have the Grafana administ
 ```bash
 set -euo pipefail
 umask 077
-receipt=$(mktemp)
-printf 'Exporter policy receipt: %s\n' "$receipt"
-helm install postgres-exporter \
+test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
+receipt=$(mktemp -d)
+printf 'Private exporter receipts: %s\n' "$receipt"
+printf '%s\n' "$EXPECTED_CONTEXT" >"$receipt/context"
+kubectl --context "${EXPECTED_CONTEXT:?}" get namespace kamiwaza -o jsonpath='{.metadata.uid}' >"$receipt/namespace"
+test "$(<"$receipt/namespace")" = "${APPROVED_NAMESPACE_UID:?}"
+helm --kube-context "${EXPECTED_CONTEXT:?}" install postgres-exporter \
   prometheus-community/prometheus-postgres-exporter \
   --version 8.2.0 -n kamiwaza \
   -f monitoring/grafana-prometheus/exporters/postgres-exporter-values.yaml \
-  -f "${EXPORTER_TLS_VALUES:?Set the reviewed site TLS configuration}"
-kubectl create -f monitoring/grafana-prometheus/exporters/postgres-exporter-networkpolicy.yaml \
-  -o jsonpath='{.metadata.uid}' >"$receipt"
+  -f "${EXPORTER_TLS_VALUES:?Set the reviewed site TLS configuration}" -o json |
+  jq -er '.version' >"$receipt/revision"
+kubectl --context "${EXPECTED_CONTEXT:?}" create -f monitoring/grafana-prometheus/exporters/postgres-exporter-networkpolicy.yaml \
+  -o jsonpath='{.metadata.uid}' >"$receipt/policy"
 ```
 
 If policy creation fails, stop and inspect the partial installation. For retirement, confirm the recorded Helm release and revision, then withdraw only the original policy and uninstall only that exporter:
 
 ```bash
-uid=$(<"${receipt:?}")
+set -euo pipefail
+test "$(<"${receipt:?}/context")" = "${EXPECTED_CONTEXT:?}"
+test "$(kubectl config current-context)" = "$EXPECTED_CONTEXT"
+ns_uid=$(<"$receipt/namespace")
+test "$(kubectl --context "${EXPECTED_CONTEXT:?}" get namespace kamiwaza -o jsonpath='{.metadata.uid}')" = "${ns_uid:?}"
+uid=$(<"$receipt/policy")
+test "$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza get networkpolicy allow-postgres-exporter-durable-data -o jsonpath='{.metadata.uid}')" = "${uid:?}"
+helm --kube-context "${EXPECTED_CONTEXT:?}" -n kamiwaza status postgres-exporter -o json |
+  jq -e --arg rev "$(<"$receipt/revision")" '.name=="postgres-exporter" and .namespace=="kamiwaza" and
+    .info.status=="deployed" and (.version|tostring)==$rev'
 jq -n --arg uid "${uid:?}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
-  kubectl delete --raw /apis/networking.k8s.io/v1/namespaces/kamiwaza/networkpolicies/allow-postgres-exporter-durable-data -f - >/dev/null
-helm uninstall postgres-exporter -n kamiwaza
+  kubectl --context "${EXPECTED_CONTEXT:?}" delete --raw /apis/networking.k8s.io/v1/namespaces/kamiwaza/networkpolicies/allow-postgres-exporter-durable-data -f - >/dev/null
+helm --kube-context "${EXPECTED_CONTEXT:?}" uninstall postgres-exporter -n kamiwaza
 ```
 
 ### Optional operator metrics
@@ -110,16 +126,25 @@ Use Helm 4.2 or later for this operator chart change. Resolve the existing opera
 set -euo pipefail
 manager=${MANAGER_RELEASE:?Set the installed operator release name}
 manager_ns=${MANAGER_NAMESPACE:?Set its namespace}
-helm -n "$manager_ns" history "$manager" --max 1
+check_manager() {
+  test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
+  test "$(kubectl --context "${EXPECTED_CONTEXT:?}" get namespace "$manager_ns" -o jsonpath='{.metadata.uid}')" = "${MANAGER_NS_UID:?}"
+  helm --kube-context "${EXPECTED_CONTEXT:?}" -n "$manager_ns" status "$manager" -o json |
+    jq -e --arg ns "$manager_ns" --arg release "$manager" --arg rev "${MANAGER_REVISION:?}" '
+      .info.status=="deployed" and .name==$release and .namespace==$ns and (.version|tostring)==$rev'
+}
+check_manager
 ```
 
 In a private copy of `operator-metrics/certificate.yaml`, put both objects in that namespace. Set the certificate common name and DNS SAN to the chart's actual metrics Service DNS name, normally `<release>-metrics.<namespace>.svc`. Use the same certificate name and Secret reference as the supplied example. Check for conflicting names before creation. Review the metrics RBAC and scraper identity first. Use the installed chart version, not a second installation.
 
 ```bash
-kubectl -n "$manager_ns" create -f "${METRICS_CERTIFICATE:?Set the reviewed certificate file}"
-kubectl -n "$manager_ns" wait --for=condition=Ready \
+check_manager
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "$manager_ns" create -f "${METRICS_CERTIFICATE:?Set the reviewed certificate file}"
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "$manager_ns" wait --for=condition=Ready \
   certificate/kamiwaza-platform-operator-metrics --timeout=2m
-helm upgrade "$manager" "${OPERATOR_CHART:?Set the installed chart path}" \
+check_manager
+helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade "$manager" "${OPERATOR_CHART:?Set the installed chart path}" \
   --namespace "$manager_ns" --reuse-values \
   --values monitoring/grafana-prometheus/operator-metrics/values.yaml \
   --rollback-on-failure --timeout=10m
@@ -139,10 +164,10 @@ Apply only what you need:
 
 ```bash
 # Scrape configuration (requires Prometheus Operator CRDs)
-kubectl apply -k monitoring/grafana-prometheus/servicemonitors/
+kubectl --context "${EXPECTED_CONTEXT:?}" apply -k monitoring/grafana-prometheus/servicemonitors/
 
 # Dashboards via Grafana sidecar
-kubectl apply -k monitoring/grafana-prometheus/dashboards/
+kubectl --context "${EXPECTED_CONTEXT:?}" apply -k monitoring/grafana-prometheus/dashboards/
 
 # Or import dashboards manually: Grafana > Dashboards > Import > upload each .json
 ```
@@ -160,30 +185,30 @@ Three settings from `kube-prometheus-stack-values.yaml` must also exist in your 
 The earlier version of this stack targeted the Helm-deployed platform. Remove its Keycloak and Ray ServiceMonitors and its Keycloak NetworkPolicy. The operator-managed identity provider serves no metrics endpoint, and no operator-managed Service carries the old Ray metrics port:
 
 ```bash
-kubectl -n monitoring delete servicemonitor keycloak core-raycluster --ignore-not-found
-kubectl -n kamiwaza delete networkpolicy keycloak-allow-prometheus-scrape --ignore-not-found
+kubectl --context "${EXPECTED_CONTEXT:?}" -n monitoring delete servicemonitor keycloak core-raycluster --ignore-not-found
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza delete networkpolicy keycloak-allow-prometheus-scrape --ignore-not-found
 ```
 
 ## Verification
 
 ```bash
 # Scrape configuration registered
-kubectl get servicemonitors,podmonitors -n monitoring
-kubectl -n "$manager_ns" get servicemonitor "$manager"
+kubectl --context "${EXPECTED_CONTEXT:?}" get servicemonitors,podmonitors -n monitoring
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "$manager_ns" get servicemonitor "$manager"
 
 # Every Kamiwaza target is up, and operator conditions are exported
-kubectl port-forward svc/kube-prometheus-stack-prometheus 9090:9090 -n monitoring &
+kubectl --context "${EXPECTED_CONTEXT:?}" port-forward svc/kube-prometheus-stack-prometheus 9090:9090 -n monitoring &
 curl -s 'http://127.0.0.1:9090/api/v1/query?query=kamiwaza_platform_condition'
 # http://127.0.0.1:9090/targets lists each scrape and its last error
 
 # Dashboards loaded
-kubectl get configmap -n monitoring -l grafana_dashboard=1
+kubectl --context "${EXPECTED_CONTEXT:?}" get configmap -n monitoring -l grafana_dashboard=1
 
 # Only for the approved logging option: Alloy running on every node
-kubectl get pods -n monitoring -l app.kubernetes.io/name=alloy -o wide
+kubectl --context "${EXPECTED_CONTEXT:?}" get pods -n monitoring -l app.kubernetes.io/name=alloy -o wide
 
 # Access Grafana
-kubectl port-forward svc/kube-prometheus-stack-grafana 3000:80 -n monitoring
+kubectl --context "${EXPECTED_CONTEXT:?}" port-forward svc/kube-prometheus-stack-grafana 3000:80 -n monitoring
 ```
 
 The chart stores the generated Grafana admin password in `Secret/monitoring/kube-prometheus-stack-grafana`. Read it only into a protected local credential flow; do not print it into terminal logs or automation output.

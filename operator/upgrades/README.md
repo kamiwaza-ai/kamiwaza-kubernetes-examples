@@ -53,8 +53,9 @@ Use steps 1 and 2 of the [chart upgrade](../chart-upgrades/) to capture **both**
 Check the rendered target with Mike Farah yq v4:
 
 ```bash
-yq -e 'select(.kind == "KamiwazaPlatform" and .metadata.name == "kamiwaza") |
-  .spec.version == "1.3.0" and .spec.upgradeConfirmation == .spec.version' "$work/platform.next"
+yq eval-all -e '[select(.kind == "KamiwazaPlatform" and .metadata.name == "kamiwaza")] |
+  [(length == 1), (.[0].spec.version == "1.3.0"), (.[0].spec.upgradeConfirmation == .[0].spec.version)] |
+  all' "$work/platform/next.yaml"
 ```
 
 Require one matching platform, the approved source edge and migration digest, and a diff limited to the approved change. Stop if the target operator cannot serve both versions. After approval, execute only step 3 of the chart upgrade. Wait for the manager rollout and verify the new schema before proceeding.

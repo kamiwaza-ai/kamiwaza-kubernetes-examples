@@ -934,7 +934,7 @@
         "spec": {
           "id": 9,
           "title": "Database",
-          "description": "The PostgreSQL exporter reaches the application database",
+          "description": "The PostgreSQL exporter reaches the selected namespace’s application database. No data means telemetry unavailable.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -951,7 +951,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "max(pg_up{job=\"postgres-exporter\"}) or vector(0)",
+                        "expr": "max(pg_up{namespace=\"$namespace\", job=\"postgres-exporter\"})",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -987,6 +987,7 @@
               },
               "fieldConfig": {
                 "defaults": {
+                  "noValue": "Telemetry unavailable",
                   "color": {
                     "mode": "thresholds"
                   },
