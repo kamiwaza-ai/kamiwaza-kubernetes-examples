@@ -15,7 +15,7 @@ That is the property to preserve while you migrate. Every stage below is additiv
 ## Prerequisites
 
 - The shared operator installation from the [quickstart](../../operator/quickstart/), with the platform in `kamiwaza-examples` and the domain `kamiwaza-examples.example.com`. Replace both in the stage files with your values.
-- Your operator values file (`operator-values.local.yaml` in the quickstart). Each stage is applied on top of it.
+- The installed operator chart package, complete current values and a recorded deployed revision for each stage.
 - An administrator-owned control that protects pod-to-pod traffic in the platform namespace, such as a service mesh. Every stage declares the Ray internal hop as `MeshDelegated` and `AdminAttested`; see [Why stage 1 is more than one field](#why-stage-1-is-more-than-one-field).
 
 ## The three stages
@@ -88,32 +88,10 @@ Rotation is not revocation. An identity issued under the retiring authority stay
 
 Run these steps once per stage, in order. Keep the previous stage's values file until the next stage is Ready.
 
+1. Prepare a private overlay for the selected stage against the complete current operator release. The stage files are examples, not replacement lists. Preserve unrelated namespaces, authorities, hops, pins and pull Secrets. Choose a new `adminPolicy.revision` and explicitly remove only approved obsolete exceptions.
+2. Set `TARGET=operator`. Follow [preview the change](../../operations/apply-overrides-reinstall/#1-preview-the-change) and [apply an administrator policy change](../../operations/apply-overrides-reinstall/#3-apply-an-administrator-policy-change). Use the exact installed chart, inspect the entire release diff and stop on revision drift. Repeat from current values for **each** stage.
+
 ```bash
-export CHART_REPOSITORY=oci://registry.example.com/kamiwaza   # as in the quickstart
-export STAGE=stage-1-encrypt-only.yaml
-export REVISION=examples-transport-stage1-r1                  # a new value for every apply
-
-# 1. Render the operator release with the stage on top of your values. The
-#    chart refuses a schema error, and the rendered policy ConfigMap name
-#    changes with its content.
-helm template kamiwaza-platform-operator \
-  "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  --namespace kamiwaza-examples-system \
-  --values operator-values.local.yaml \
-  --values "security/migration/${STAGE}" \
-  --set adminPolicy.revision="${REVISION}" \
-  --show-only templates/admin-policy.yaml
-
-# 2. Apply it. The manager restarts on the new immutable policy ConfigMap.
-helm upgrade kamiwaza-platform-operator \
-  "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  --namespace kamiwaza-examples-system \
-  --values operator-values.local.yaml \
-  --values "security/migration/${STAGE}" \
-  --set adminPolicy.revision="${REVISION}" \
-  --rollback-on-failure --timeout=10m
-kubectl -n kamiwaza-examples-system rollout status deployment/kamiwaza-platform-operator --timeout=5m
-
 # 3. Confirm which policy revision is in force, so what you read is what you
 #    applied.
 kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
@@ -156,7 +134,7 @@ Expect `HopAttestedOnly` for `DistributedComputeInternal` in every stage, and `P
 
 ## Rollback and cleanup
 
-Run step 2 again with the previous stage file, or with no stage file to remove the transport section. Set a new `REVISION` each time.
+Reconcile the previous transport settings with current values, preserving all other changes. Omitting a stage file does not remove an installed policy. Review the reversal through steps 1 and 2 with a new policy revision.
 
 ## The namespace axis
 

@@ -101,7 +101,7 @@ The operator does not route the Keycloak admin API (`/admin`) through the Gatewa
 kubectl -n kamiwaza port-forward svc/keycloak 8443:443
 ```
 
-Use curl 7.84 or later. During an exclusive change window, create a new provider and save its removal receipt outside the checkout. Keep this directory until you complete the [teardown procedure](../keycloak-federation/).
+Have the administrator provision empty top-level `user` and `admin` fixture groups without subgroups or realm roles in a disposable realm. Use curl 7.84 or later. During an exclusive change window, create a new provider and save its removal receipt outside the checkout. Keep this directory until you complete the [teardown procedure](../keycloak-federation/).
 
 ```bash
 export FEDERATION_STATE="$(mktemp -d)/federation"
@@ -111,7 +111,7 @@ export FEDERATION_STATE="$(mktemp -d)/federation"
 )
 ```
 
-`KEYCLOAK_URL` defaults to `https://localhost:8443`. The scripts sign in as the operator's master-realm administrator `admin`; `KEYCLOAK_ADMIN_PASSWORD` comes from Secret `kamiwaza/kamiwaza-user-admin` key `password`. `LDAP_BIND_PASSWORD` comes from Secret `ldap/openldap-secret` key `federation-bind-password`. Both are read with `kubectl` when not exported. `KEYCLOAK_INSECURE_TLS=1` skips server verification; use it only on the loopback port-forward, because the Keycloak certificate names the in-cluster Service, not `localhost`.
+Select `KEYCLOAK_URL` explicitly. Only `https://localhost:8443` permits cluster credential lookup. For a remote HTTPS authority supply credentials from its approved credential store instead. The scripts sign in as the operator's master-realm administrator `admin`; `KEYCLOAK_ADMIN_PASSWORD` comes from Secret `kamiwaza/kamiwaza-user-admin` key `password`. `LDAP_BIND_PASSWORD` comes from Secret `ldap/openldap-secret` key `federation-bind-password`. On the local forward, both are read with `kubectl` when not exported. `KEYCLOAK_INSECURE_TLS=1` skips server verification; use it only on the loopback port-forward, because the Keycloak certificate names the in-cluster Service, not `localhost`.
 
 ### 6b. Admin Console parity
 

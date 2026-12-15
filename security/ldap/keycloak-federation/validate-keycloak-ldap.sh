@@ -5,7 +5,6 @@
 # Uses same env as apply-keycloak-ldap.sh (KEYCLOAK_URL, KEYCLOAK_ADMIN_PASSWORD, etc.)
 #
 # Usage:
-#   ./validate-keycloak-ldap.sh
 #   KEYCLOAK_URL=https://localhost:8443 KEYCLOAK_INSECURE_TLS=1 ./validate-keycloak-ldap.sh
 
 set -euo pipefail

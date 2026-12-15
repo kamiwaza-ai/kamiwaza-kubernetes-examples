@@ -4,8 +4,8 @@
 # Requires: bash, curl, jq
 #
 # Defaults (export before running to override):
-#   KEYCLOAK_URL              https://localhost:8443 (kubectl -n kamiwaza port-forward svc/keycloak 8443:443)
-#   KEYCLOAK_ADMIN_PASSWORD   from kubectl secret kamiwaza/kamiwaza-user-admin when unset and kubectl works
+#   KEYCLOAK_URL              required; for local lookup use https://localhost:8443 (kubectl -n kamiwaza port-forward svc/keycloak 8443:443)
+#   KEYCLOAK_ADMIN_PASSWORD   local forward only: from kubectl secret kamiwaza/kamiwaza-user-admin when unset and kubectl works
 #   LDAP_BIND_PASSWORD        read-only federation bind credential; from kubectl secret
 #                             ldap/openldap-secret key federation-bind-password when unset
 #
@@ -15,8 +15,8 @@
 #   KEYCLOAK_INSECURE_TLS=1   skip TLS verify (local dev when CA is not in system trust store)
 #
 # Usage:
-#   ./apply-keycloak-ldap.sh
-#   # or
+#   KEYCLOAK_URL=https://localhost:8443 ./apply-keycloak-ldap.sh
+#   # For a remote authority, first select its administrator and approved directory credentials.
 #   export KEYCLOAK_URL=https://other.example
 #   unset KEYCLOAK_INSECURE_TLS  # Verify the remote server using its trusted CA.
 #   ./apply-keycloak-ldap.sh
@@ -62,6 +62,7 @@ if [[ -n $LDAP_CID ]]; then
   echo 'Provider already exists. No changes made.' >&2
   exit 1
 fi
+check_fixture_groups "$TOKEN"
 umask 077
 mkdir "${FEDERATION_STATE:?Set a new private receipt directory outside the checkout}"
 : >"$FEDERATION_STATE/grants"
@@ -78,8 +79,6 @@ LDAP_CID=${location##*/}
 }
 federation_identity >"$FEDERATION_STATE/provider"
 [[ $(find_ldap_component_id "$TOKEN" "$RID") == "$LDAP_CID" ]] || exit 1
-
-ensure_top_level_groups_from_manifest "$TOKEN"
 
 _mapper_count="$(jq '.mappers | length' "$_MNF")"
 echo "  applying ${_mapper_count} user federation mapper(s) (includes group-ldap-mapper for LDAP groups → Keycloak groups)..."

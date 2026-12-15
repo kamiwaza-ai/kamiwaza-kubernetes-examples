@@ -44,12 +44,13 @@ kubectl() {
 kubectl() {
   case "$*" in
     *'get extensions.'*) echo shared;;
-    *'get pods'*) return 0;;
+    *'get pods'*) echo 'unexpected database discovery' >&2; return 1;;
     'apply -f -') cat > "$CAPTURE";;
     *) return 1;;
   esac
 }''', '--namespace', namespace, CAPTURE=str(capture))
-                self.assertEqual(result.returncode, 3, result.stderr)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn('unexpected database discovery', result.stderr)
                 policy, monitor = yaml.safe_load_all(capture.read_text())
                 self.assertEqual(policy['metadata']['namespace'], namespace)
                 self.assertEqual(monitor['spec']['namespaceSelector']['matchNames'], [namespace])
@@ -82,6 +83,7 @@ kubectl() {
 
     def test_unavailable_manager_and_denied_discovery(self):
         result = run(DIAG, '''
+timeout() { return 1; }
 kubectl() {
   case "$*" in
     *'get deployment'*jsonpath*) echo 0/2;;
@@ -94,8 +96,18 @@ kubectl() {
             self.assertIn('[FAIL] ' + check, result.stdout)
         self.assertNotIn('[OK] no ModelDeployments', result.stdout)
 
+    def test_database_probe_deadline_names_the_pod(self):
+        result = run(DIAG, """
+kubectl() { :; }
+timeout() { return 124; }
+""", KAMIWAZA_PLATFORM='lab')
+        self.assertNotEqual(result.returncode, 0)
+        for pod in ('core-etcd-0', 'core-postgres-0', 'keycloak-postgres-0'):
+            self.assertIn(f'{pod}: database probe timed out', result.stdout)
+
     def test_missing_database_is_not_a_disabled_component(self):
         result = run(DIAG, """
+timeout() { return 1; }
 kubectl() {
   case "$*" in
     *'get pod '*) return 1;;
@@ -105,6 +117,20 @@ kubectl() {
 }""", KAMIWAZA_PLATFORM='lab')
         self.assertIn('missing or unreadable database Pod: core-postgres-0', result.stdout)
         self.assertIn('disabled by plan; skipping keycloak-postgres-0', result.stdout)
+
+    def test_remote_apply_does_not_use_cluster_credentials(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.check_remote(tmp)
+
+    def check_remote(self, tmp):
+        for credentials in ({}, {'KEYCLOAK_ADMIN_PASSWORD': 'offline'}):
+            result = run(LDAP / 'apply-keycloak-ldap.sh', """
+kubectl() { echo cluster >> calls; }
+curl() { echo network >> calls; }
+cd "$TEST_DIR"
+""", KEYCLOAK_URL='https://example.invalid', TEST_DIR=tmp, **credentials)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse((Path(tmp) / 'calls').exists())
 
     def test_remote_tls_exception_refused_before_setup(self):
         result = run(LDAP / 'keycloak-declarative-common.sh', '''
@@ -128,6 +154,25 @@ trap 'DECL_ROOT=$TEST_ROOT; load_manifest; echo "$sync_enabled $removal_enabled"
                 else:
                     self.assertNotEqual(result.returncode, 0)
 
+    def test_fixture_groups_must_be_empty(self):
+        for endpoint in ('members', 'children', 'role-mappings/realm'):
+            result = run(LDAP / 'keycloak-declarative-common.sh', """
+check() {
+  load_manifest
+  find_group_id_by_path() { echo "${2#/}"; }
+  kc_curl() {
+    case "$*" in
+      *"/groups/user/$ENDPOINT"*) echo '[{}]';;
+      *) echo '[]';;
+    esac
+  }
+  check_fixture_groups offline || exit 11
+}
+trap check EXIT
+""", ENDPOINT=endpoint, KEYCLOAK_URL='https://localhost:8443')
+            self.assertEqual(result.returncode, 11, result.stderr)
+            self.assertIn('Require empty group', result.stderr)
+
     def test_provider_collision_and_changed_receipt_stop_before_writes(self):
         commands = '''
 curl() {
@@ -146,7 +191,7 @@ curl() {
                     (state / 'provider').write_text(json.dumps(dict(url='https://localhost:8443', realm='realm', provider='first')))
                     (state / 'grants').write_text('{"group":"g","role":"r"}\n')
                 result = run(LDAP / f'{action}-keycloak-ldap.sh', commands, FEDERATION_STATE=str(state),
-                             KEYCLOAK_ADMIN_PASSWORD='offline', LDAP_BIND_PASSWORD='offline')
+                             KEYCLOAK_URL='https://localhost:8443', KEYCLOAK_ADMIN_PASSWORD='offline', LDAP_BIND_PASSWORD='offline')
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn('Provider', result.stderr)
                 self.assertNotIn('unexpected write', result.stderr)

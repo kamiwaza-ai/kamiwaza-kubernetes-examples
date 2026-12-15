@@ -122,15 +122,24 @@ itself can predate the deletion.
 
 `spec.state` is what the owner wants the deployment to do. `stopped` is not deletion. The Service and the identity stay.
 
+Use the original First chat shell with its `created` JSON, `MODEL_UID` and `MODEL_ID`. Never reconstruct these from a live name. Stop if the receipt is missing. Set `EXPECTED_PHASE=Ready`. Use only the `check_model` function from [local serving setup](../../models/local-serving/#steps) and the `transition` function from [Lifecycle](../../models/local-serving/#lifecycle). Do not repeat creation or run the pause example. The lifecycle `check_model` replaces the simpler recovery check above.
+
 ```bash
-kubectl -n kamiwaza-examples patch modeldeployments.serving.kamiwaza.io "${MODEL_DEPLOYMENT}" \
-  --type=merge --patch '{"spec":{"state":"stopped"}}'
-kubectl -n kamiwaza-examples get deployment "${MODEL_DEPLOYMENT}" -o jsonpath='{.spec.replicas}{"\n"}'
-kubectl -n kamiwaza-examples patch modeldeployments.serving.kamiwaza.io "${MODEL_DEPLOYMENT}" \
-  --type=merge --patch '{"spec":{"state":"running"}}'
+set -euo pipefail
+NS=kamiwaza-examples
+EXPECTED_PHASE=Ready
+jq -e --arg uid "${MODEL_UID:?}" --arg id "${MODEL_ID:?}" '
+  .metadata.uid==$uid and .spec.deploymentId==$id' <<<"${created:?Use the original creation receipt}"
+transition stopped running Ready
 ```
 
-Expected: `0` replicas while stopped. The deployment returns to Ready after the second patch.
+Require the same UID, current `Ready=False` with reason `Stopped` and a current owned Deployment with zero desired and observed replicas. Only after that transition succeeds, resume:
+
+```bash
+transition running stopped inactive
+```
+
+Require current `Ready=True` and repeat the [first chat request](../first-chat/#3-send-one-request).
 
 Deleting the `ModelDeployment` removes the deployment. That is a separate decision from stopping it. Where the application created the object, the application makes that decision.
 

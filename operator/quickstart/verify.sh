@@ -17,7 +17,7 @@ kubectl -n "${namespace}" wait \
   "${resource}/${platform}" \
   --timeout=45m
 
-state="$(kubectl -n "${namespace}" get "${resource}" "${platform}" \
+state="$(kubectl --request-timeout=15s -n "${namespace}" get "${resource}" "${platform}" \
   -o jsonpath='{.spec.version}{"|"}{.status.currentVersion}{"|"}{.metadata.generation}{"|"}{range .status.conditions[?(@.type=="Ready")]}{.status}{"|"}{.observedGeneration}{end}')"
 IFS='|' read -r requested_version current_version generation ready observed_generation <<<"${state}"
 
@@ -31,8 +31,8 @@ if [[ ${ready} != True || -z ${generation} || ${observed_generation} != "${gener
 fi
 
 echo "Platform components"
-kubectl -n "${namespace}" get "${resource}" "${platform}" \
+kubectl --request-timeout=15s -n "${namespace}" get "${resource}" "${platform}" \
   -o jsonpath='{range .status.components[*]}{.name}{"\t"}{.state}{"\t"}{.reason}{"\n"}{end}'
 
 echo "Model deployments"
-kubectl -n "${namespace}" get modeldeployments.serving.kamiwaza.io
+kubectl --request-timeout=15s -n "${namespace}" get modeldeployments.serving.kamiwaza.io

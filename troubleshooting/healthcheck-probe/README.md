@@ -109,13 +109,18 @@ The Kamiwaza Platform Operator (`kamiwaza-platform-operator`, in `kamiwaza-syste
 **Native `Extension` (`extensions.kamiwaza.io/v1alpha1`).** The probe comes from the pinned extension artifact, not from the custom resource. Each component in the artifact declares `health` with either `path` and `port` (HTTP) or `exec.command`, plus `initialDelaySeconds`, `periodSeconds`, `timeoutSeconds`, `failureThreshold`, and `startPeriod`. The operator renders one `health` block as the startup, liveness, and readiness probes. To fix the probe:
 
 1. Correct the component `health` in the extension artifact source.
-2. Publish the new artifact and record its digest.
-3. Point the `Extension` at the new digest:
+2. Follow [Change the bundle](../../operator/extensions/#change-the-bundle). Use the exact new `bundle.yaml` bytes and the Extension's namespace. Create the digest-named ConfigMap first. Stop on an unexpected collision.
 
 ```bash
-kubectl -n <ext-ns> patch extensions.extensions.kamiwaza.io <name> --type=merge \
-  -p '{"spec":{"package":{"digest":"sha256:<new-artifact-digest>"}}}'
+set -euo pipefail
+digest=$(sha256sum bundle.yaml | cut -d' ' -f1)
+map=extension-bundle-${digest:0:12}
+kubectl -n "${EXT_NS:?Set the Extension namespace}" create configmap "$map" --from-file=bundle.yaml
+actual=$(kubectl -n "$EXT_NS" get configmap "$map" -o json | jq -ej '.data["bundle.yaml"]' | sha256sum | cut -d' ' -f1)
+test "$actual" = "$digest"
 ```
+
+3. Update `spec.package.digest` in the source Extension manifest. Preview the change as in the linked guide. Apply only after approval. Keep the previous bundle until the new generation is Ready.
 
 The operator verifies the digest before it renders. An artifact that does not hash to the declared digest is refused.
 

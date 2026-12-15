@@ -25,7 +25,7 @@ A reinstall with the same `spec.clusterID` binds retained data to the new platfo
 ## Prerequisites
 
 - The [quickstart](../quickstart/) platform release `kamiwaza` is installed in namespace `kamiwaza-examples`, reports `Ready=True`, and its values declare `spec.clusterID`.
-- Your copy of the quickstart `platform-values.local.yaml` is available. The reinstall must use the same values.
+- Keep the complete installed platform values, including all overlays, in a private `platform-values.local.yaml` outside the checkout. Record the exact installed chart and revision.
 - Permission to `exec` into the database pods, to read the PostgreSQL system identifier.
 
 ## 1. Confirm the policy and capture the baseline
@@ -34,6 +34,7 @@ A reinstall with the same `spec.clusterID` binds retained data to the new platfo
 set -euo pipefail
 umask 077
 baseline=$(mktemp -d)
+printf 'Private retention baseline: %s\n' "$baseline"
 NS=kamiwaza-examples
 helm -n "$NS" history kamiwaza --max 1
 kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
@@ -65,12 +66,12 @@ kubectl -n "$NS" get kamiwazaplatform kamiwaza -o json |
   jq -e --arg uid "${OLD_UID:?}" --arg cluster "${EXPECTED_CLUSTER_ID:?Set the recorded cluster ID}" '
     .metadata.uid == $uid and .spec.clusterID == $cluster and .spec.deletionPolicy == "RetainData"'
 helm -n "${NS}" uninstall kamiwaza
-kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
+kubectl -n "${NS}" get kamiwazaplatform kamiwaza --ignore-not-found \
   -o jsonpath='{range .status.retainedResources[*]}{.identity.kind}{"\t"}{.identity.name}{"\t"}{.reason}{"\n"}{end}'
 kubectl -n "${NS}" wait --for=delete kamiwazaplatform/kamiwaza --timeout=10m
 ```
 
-The second command shows the retained inventory while the finalizer runs. It can report `NotFound` if deletion is already complete. Never remove the finalizer by hand.
+The optional inventory read prints nothing if deletion has completed. Other API errors stop the procedure. Never remove the finalizer by hand.
 
 ## 3. Verify retention and isolation
 
@@ -93,10 +94,9 @@ Both diffs must be empty. Stateless platform Deployments are gone or terminating
 Install the platform release again with the same chart version and values. `CHART_REPOSITORY` and `CHART_VERSION` are the quickstart variables.
 
 ```bash
-helm upgrade --install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  "${chart_version_args[@]}" \
+helm install kamiwaza "${PLATFORM_CHART:?Set the recorded installed chart path}" \
   --namespace "${NS}" \
-  --values platform-values.local.yaml
+  --values "${RECOVERY_VALUES:?Set the private complete platform values path}"
 helm -n "${NS}" test kamiwaza --timeout 35m
 NEW_UID="$(kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')"
 test "${NEW_UID}" != "${OLD_UID}"

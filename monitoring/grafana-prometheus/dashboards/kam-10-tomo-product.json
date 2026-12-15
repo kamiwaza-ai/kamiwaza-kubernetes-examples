@@ -1103,7 +1103,7 @@
         "spec": {
           "id": 13,
           "title": "Feature scorecard",
-          "description": "Each feature's reach, repeat use, success, member rating, and trend, with a signal that names the likeliest problem. Signals, first match wins: Not used; Often fails (under 90% succeed, 10+ finished); Answers disliked (under 70% helpful, 10+ votes); Few members try it (under 10% of active members); Tried, not kept (under 30% used it on two or more days, 5+ members); Use is falling (down 30% or more on the previous period); otherwise Working",
+          "description": "Each feature's reach, repeat use, success, member rating (unambiguous votes only), and trend, with a signal that names the likeliest problem. Signals, first match wins: Not used; Often fails (under 90% succeed, 10+ finished); Answers disliked (under 70% helpful, 10+ votes); Few members try it (under 10% of active members); Tried, not kept (under 30% used it on two or more days, 5+ members); Use is falling (down 30% or more on the previous period); otherwise Working",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -1668,7 +1668,7 @@
         "spec": {
           "id": 14,
           "title": "Models",
-          "description": "How each model does on members' messages: reach, answers, rating, and wait",
+          "description": "How each model does on members' messages: reach, answers, rating (unambiguous votes only), and wait",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -1687,7 +1687,7 @@
                         "name": "${tomo_db}"
                       },
                       "spec": {
-                        "rawSql": "WITH m AS (\n    SELECT model AS value, count(*) AS messages, count(DISTINCT member_key) AS members, 100.0 * count(*) FILTER (WHERE status IN ('completed', 'salvaged')) / NULLIF(count(*) FILTER (WHERE status IN ('completed', 'salvaged', 'failed')), 0) AS success, percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM completed_at - accepted_at)) FILTER (WHERE status IN ('completed', 'salvaged')) AS wait\n      FROM turns($__timeFrom()::timestamptz, $__timeTo()::timestamptz) WHERE kind = 'message' GROUP BY 1),\nv AS (\n    SELECT model AS value, count(*) AS votes, 100.0 * count(*) FILTER (WHERE vote = 'up') / count(*) AS helpful\n      FROM answer_votes($__timeFrom()::timestamptz, $__timeTo()::timestamptz) GROUP BY 1)\nSELECT m.value AS \"Model\", m.messages, 100.0 * m.messages / sum(m.messages) OVER () AS share, m.members,\n       m.success, v.helpful, v.votes, m.wait\n  FROM m LEFT JOIN v USING (value)\n ORDER BY m.messages DESC",
+                        "rawSql": "WITH m AS (\n    SELECT model AS value, count(*) AS messages, count(DISTINCT member_key) AS members, 100.0 * count(*) FILTER (WHERE status IN ('completed', 'salvaged')) / NULLIF(count(*) FILTER (WHERE status IN ('completed', 'salvaged', 'failed')), 0) AS success, percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM completed_at - accepted_at)) FILTER (WHERE status IN ('completed', 'salvaged')) AS wait\n      FROM turns($__timeFrom()::timestamptz, $__timeTo()::timestamptz) WHERE kind = 'message' GROUP BY 1),\nv AS (\n    SELECT model AS value, count(*) AS votes, 100.0 * count(*) FILTER (WHERE vote = 'up') / count(*) AS helpful\n      FROM answer_votes($__timeFrom()::timestamptz, $__timeTo()::timestamptz) WHERE model IS NOT NULL GROUP BY 1)\nSELECT m.value AS \"Model\", m.messages, 100.0 * m.messages / sum(m.messages) OVER () AS share, m.members,\n       m.success, v.helpful, v.votes, m.wait\n  FROM m LEFT JOIN v USING (value)\n ORDER BY m.messages DESC",
                         "rawQuery": true,
                         "editorMode": "code",
                         "format": "table"
@@ -2042,7 +2042,7 @@
         "spec": {
           "id": 15,
           "title": "Agents",
-          "description": "Tomo itself, or the custom agent the member picked",
+          "description": "Tomo itself, or the custom agent the member picked. Ratings exclude ambiguous votes.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -2061,7 +2061,7 @@
                         "name": "${tomo_db}"
                       },
                       "spec": {
-                        "rawSql": "WITH m AS (\n    SELECT COALESCE(agent_name, 'Tomo') AS value, count(*) AS messages, count(DISTINCT member_key) AS members, 100.0 * count(*) FILTER (WHERE status IN ('completed', 'salvaged')) / NULLIF(count(*) FILTER (WHERE status IN ('completed', 'salvaged', 'failed')), 0) AS success, percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM completed_at - accepted_at)) FILTER (WHERE status IN ('completed', 'salvaged')) AS wait\n      FROM turns($__timeFrom()::timestamptz, $__timeTo()::timestamptz) WHERE kind = 'message' GROUP BY 1),\nv AS (\n    SELECT COALESCE(agent_name, 'Tomo') AS value, count(*) AS votes, 100.0 * count(*) FILTER (WHERE vote = 'up') / count(*) AS helpful\n      FROM answer_votes($__timeFrom()::timestamptz, $__timeTo()::timestamptz) GROUP BY 1)\nSELECT m.value AS \"Agent\", m.messages, 100.0 * m.messages / sum(m.messages) OVER () AS share, m.members,\n       m.success, v.helpful, v.votes, m.wait\n  FROM m LEFT JOIN v USING (value)\n ORDER BY m.messages DESC",
+                        "rawSql": "WITH m AS (\n    SELECT COALESCE(agent_name, 'Tomo') AS value, count(*) AS messages, count(DISTINCT member_key) AS members, 100.0 * count(*) FILTER (WHERE status IN ('completed', 'salvaged')) / NULLIF(count(*) FILTER (WHERE status IN ('completed', 'salvaged', 'failed')), 0) AS success, percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM completed_at - accepted_at)) FILTER (WHERE status IN ('completed', 'salvaged')) AS wait\n      FROM turns($__timeFrom()::timestamptz, $__timeTo()::timestamptz) WHERE kind = 'message' GROUP BY 1),\nv AS (\n    SELECT COALESCE(agent_name, 'Tomo') AS value, count(*) AS votes, 100.0 * count(*) FILTER (WHERE vote = 'up') / count(*) AS helpful\n      FROM answer_votes($__timeFrom()::timestamptz, $__timeTo()::timestamptz) WHERE model IS NOT NULL GROUP BY 1)\nSELECT m.value AS \"Agent\", m.messages, 100.0 * m.messages / sum(m.messages) OVER () AS share, m.members,\n       m.success, v.helpful, v.votes, m.wait\n  FROM m LEFT JOIN v USING (value)\n ORDER BY m.messages DESC",
                         "rawQuery": true,
                         "editorMode": "code",
                         "format": "table"
@@ -2416,7 +2416,7 @@
         "spec": {
           "id": 16,
           "title": "Reasoning level",
-          "description": "Whether more reasoning earns its extra wait: compare rating and answered share with median wait",
+          "description": "Whether more reasoning earns its extra wait: compare unambiguous ratings and answered share with median wait",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -2435,7 +2435,7 @@
                         "name": "${tomo_db}"
                       },
                       "spec": {
-                        "rawSql": "WITH m AS (\n    SELECT COALESCE(reasoning_effort, 'default') AS value, count(*) AS messages, count(DISTINCT member_key) AS members, 100.0 * count(*) FILTER (WHERE status IN ('completed', 'salvaged')) / NULLIF(count(*) FILTER (WHERE status IN ('completed', 'salvaged', 'failed')), 0) AS success, percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM completed_at - accepted_at)) FILTER (WHERE status IN ('completed', 'salvaged')) AS wait\n      FROM turns($__timeFrom()::timestamptz, $__timeTo()::timestamptz) WHERE kind = 'message' GROUP BY 1),\nv AS (\n    SELECT COALESCE(reasoning_effort, 'default') AS value, count(*) AS votes, 100.0 * count(*) FILTER (WHERE vote = 'up') / count(*) AS helpful\n      FROM answer_votes($__timeFrom()::timestamptz, $__timeTo()::timestamptz) GROUP BY 1)\nSELECT m.value AS \"Reasoning level\", m.messages, 100.0 * m.messages / sum(m.messages) OVER () AS share, m.members,\n       m.success, v.helpful, v.votes, m.wait\n  FROM m LEFT JOIN v USING (value)\n ORDER BY m.messages DESC",
+                        "rawSql": "WITH m AS (\n    SELECT COALESCE(reasoning_effort, 'default') AS value, count(*) AS messages, count(DISTINCT member_key) AS members, 100.0 * count(*) FILTER (WHERE status IN ('completed', 'salvaged')) / NULLIF(count(*) FILTER (WHERE status IN ('completed', 'salvaged', 'failed')), 0) AS success, percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM completed_at - accepted_at)) FILTER (WHERE status IN ('completed', 'salvaged')) AS wait\n      FROM turns($__timeFrom()::timestamptz, $__timeTo()::timestamptz) WHERE kind = 'message' GROUP BY 1),\nv AS (\n    SELECT COALESCE(reasoning_effort, 'default') AS value, count(*) AS votes, 100.0 * count(*) FILTER (WHERE vote = 'up') / count(*) AS helpful\n      FROM answer_votes($__timeFrom()::timestamptz, $__timeTo()::timestamptz) WHERE model IS NOT NULL GROUP BY 1)\nSELECT m.value AS \"Reasoning level\", m.messages, 100.0 * m.messages / sum(m.messages) OVER () AS share, m.members,\n       m.success, v.helpful, v.votes, m.wait\n  FROM m LEFT JOIN v USING (value)\n ORDER BY m.messages DESC",
                         "rawQuery": true,
                         "editorMode": "code",
                         "format": "table"

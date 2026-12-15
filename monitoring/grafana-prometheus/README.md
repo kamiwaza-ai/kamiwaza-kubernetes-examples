@@ -11,7 +11,7 @@
 | Component                | Path                                                                         | Purpose                                                                                                                                                                                                                                                                      |
 | ------------------------ | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Dashboards**           | `dashboards/`                                                                | 10 Grafana dashboards: kam-01 through kam-08 cover platform capabilities, inference and compute, the application API, data infrastructure, extensions and the operator, auth, events, and logs; kam-09 covers the Tomo extension's operations, and kam-10 how members use it |
-| **Tomo connection**      | `tomo/`                                                                      | Script that connects every Tomo install: its metrics scrape, and a read-only, content-free database datasource for kam-09 and kam-10                                                                                                                                         |
+| **Tomo connection**      | `tomo/`                                                                      | Metrics scrape and an optional TLS-verified reporting datasource for kam-09 and kam-10                                                                                                                                                                                       |
 | **Scrape configuration** | `servicemonitors/`                                                           | ServiceMonitors and PodMonitors for etcd, delegated compute, the metadata catalog, the authorization decision service, and cert-manager, plus the NetworkPolicies that admit Prometheus to those metrics ports                                                               |
 | **Operator metrics**     | `operator-metrics/`                                                          | Serving certificate and Helm values that turn on the operator's authenticated metrics endpoint, ServiceMonitor, and alert rules                                                                                                                                              |
 | **Postgres exporter**    | `exporters/`                                                                 | Helm values for `prometheus-postgres-exporter` against `core-postgres`                                                                                                                                                                                                       |
@@ -73,14 +73,29 @@ kubectl apply -k monitoring/grafana-prometheus/dashboards/
 
 ```
 
-**Optional PostgreSQL exporter.** Skip it unless the DBA has provisioned `platform_metrics` with only the required monitoring privileges and a dedicated `postgres-exporter-login` Secret. Never use the Core owner account. Require a verified TLS connection, a matching Service DNS name and the site CA mounted for the exporter. Review the target chart’s rendered connection settings before installing. If the server cannot meet these requirements, leave the exporter disabled and mark its panels unverified.
+**Optional PostgreSQL exporter.** Require a dedicated namespace with restricted Pod labels and no existing exporter or matching access rule. Skip it unless the DBA has provisioned `platform_metrics` with only the required monitoring privileges and a dedicated `postgres-exporter-login` Secret. Never use the Core owner account. Require a verified TLS connection, a matching Service DNS name and the site CA mounted for the exporter. Review the target chart’s rendered connection settings before installing. If the server cannot meet these requirements, leave the exporter disabled and mark its panels unverified.
 
 ```bash
-helm upgrade --install postgres-exporter \
+set -euo pipefail
+umask 077
+receipt=$(mktemp)
+printf 'Exporter policy receipt: %s\n' "$receipt"
+helm install postgres-exporter \
   prometheus-community/prometheus-postgres-exporter \
   --version 8.2.0 -n kamiwaza \
   -f monitoring/grafana-prometheus/exporters/postgres-exporter-values.yaml \
   -f "${EXPORTER_TLS_VALUES:?Set the reviewed site TLS configuration}"
+kubectl create -f monitoring/grafana-prometheus/exporters/postgres-exporter-networkpolicy.yaml \
+  -o jsonpath='{.metadata.uid}' >"$receipt"
+```
+
+If policy creation fails, stop and inspect the partial installation. For retirement, confirm the recorded Helm release and revision, then withdraw only the original policy and uninstall only that exporter:
+
+```bash
+uid=$(<"${receipt:?}")
+jq -n --arg uid "${uid:?}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
+  kubectl delete --raw /apis/networking.k8s.io/v1/namespaces/kamiwaza/networkpolicies/allow-postgres-exporter-durable-data -f - >/dev/null
+helm uninstall postgres-exporter -n kamiwaza
 ```
 
 Resolve the existing operator release from your installation record. Its namespace can differ from the platform namespace. Verify the chart and release in that namespace. Stop on any mismatch. The quickstart uses `kamiwaza-platform-operator` in `kamiwaza-examples-system`.
@@ -106,7 +121,7 @@ helm upgrade "$manager" "${OPERATOR_CHART:?Set the installed chart path}" \
 
 The operator chart creates its own ServiceMonitor and PrometheusRule in the operator namespace. It requires the Prometheus Operator CRDs, so install kube-prometheus-stack first.
 
-If Tomo is installed, connect every install for kam-09 and kam-10, and rerun after additions. Disconnect each install explicitly before removal. See [tomo/README.md](tomo/README.md) for what it grants:
+The Tomo command below installs metrics scraping only. Database-backed panels require a separate per-install opt-in and verified TLS. Disconnect each install explicitly before removal. See [tomo/README.md](tomo/README.md) for what it grants:
 
 ```bash
 monitoring/grafana-prometheus/tomo/connect-tomo.sh
@@ -196,8 +211,8 @@ See [dashboards/README.md](dashboards/README.md) for the design rules they follo
 | `dashboards/*.json`                           | 10 Grafana v2 dashboard resources, loaded by the sidecar or created through the Grafana API                                    |
 | `dashboards/kustomization.yaml`               | Wraps JSON files as ConfigMaps for sidecar auto-loading                                                                        |
 | `servicemonitors/*monitor.yaml`               | ServiceMonitors and PodMonitors for etcd, delegated compute, metadata catalog, authorization, and cert-manager                 |
-| `servicemonitors/scrape-networkpolicies.yaml` | NetworkPolicies admitting Prometheus to the platform's metrics ports and the exporter to PostgreSQL                            |
+| `servicemonitors/scrape-networkpolicies.yaml` | NetworkPolicies admitting Prometheus to the platform's metrics ports only                                                      |
 | `operator-metrics/certificate.yaml`           | Self-signed serving certificate for the operator's metrics endpoint                                                            |
 | `operator-metrics/values.yaml`                | Operator Helm values enabling authenticated metrics, ServiceMonitor, and PrometheusRule                                        |
 | `exporters/postgres-exporter-values.yaml`     | Helm values for postgres-exporter against `core-postgres`                                                                      |
-| `tomo/connect-tomo.sh`                        | Connects every Tomo install: scrape, NetworkPolicies, read-only database role, and a datasource per install                    |
+| `tomo/connect-tomo.sh`                        | Connects Tomo metrics, with an optional read-only database role and a datasource per install                                   |

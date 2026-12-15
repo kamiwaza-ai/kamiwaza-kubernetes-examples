@@ -3,7 +3,7 @@
 #
 # Tomo publishes its live operational metrics on two ports, and records which
 # model served each call and each turn only in its own PostgreSQL database.
-# For each install, this script wires both into the stack for kam-09:
+# By default only step 1 runs. Steps 2 and 3 require --database and --extension:
 #
 #   1. A PodMonitor for the API (port 8000) and the two workers (port 9100),
 #      and a NetworkPolicy admitting only the Prometheus pods to those ports.
@@ -23,7 +23,7 @@
 # removal withdraws a connection. Database objects stay with the DBA.
 #
 # Usage:
-#   connect-tomo.sh [--extension NAME] [--namespace NS] [--monitoring-namespace NS]
+#   connect-tomo.sh [--database --extension NAME] [--namespace NS] [--monitoring-namespace NS]
 #   connect-tomo.sh --remove --extension NAME ...
 set -euo pipefail
 
@@ -31,6 +31,7 @@ NAMESPACE=kamiwaza
 MONITORING_NAMESPACE=monitoring
 ONLY=""
 REMOVE=false
+DATABASE=false
 READER=grafana_reader
 REPORTING_SQL="$(dirname "$0")/reporting.sql"
 # Marks every object this script creates, and names the install it serves.
@@ -50,6 +51,10 @@ while [ $# -gt 0 ]; do
   --monitoring-namespace)
     MONITORING_NAMESPACE="$2"
     shift 2
+    ;;
+  --database)
+    DATABASE=true
+    shift
     ;;
   --remove)
     REMOVE=true
@@ -337,7 +342,7 @@ stringData:
         editable: false
         jsonData:
           database: "$database"
-          sslmode: disable
+          sslmode: verify-full
           postgresVersion: 1800
           maxOpenConns: 4
           maxIdleConns: 2
@@ -355,6 +360,7 @@ YAML
   version=$(jq -er '.metadata.resourceVersion' <<<"$receipt") || return 1
   password=$(jq -er --arg file "$file" --arg database "$database" '
     .data[$file] | @base64d | select(contains("database: "+($database|tojson)+"\n")) |
+    select(contains("\n      sslmode: verify-full\n")) |
     capture("\n      password: (?<pw>[0-9a-f]{64})\n?$").pw' <<<"$receipt") || return 1
   [[ $password =~ ^[a-f0-9]{64}$ ]] || return 1
   grant_reader "$db" "$password" "tomo:$key:$uid" || return 1
@@ -374,6 +380,10 @@ if [[ $REMOVE == true ]]; then
   exit 0
 fi
 
+if [[ $DATABASE == true && -z $ONLY ]]; then
+  echo '--database requires --extension and a verified database listener' >&2
+  exit 2
+fi
 names=$(installed) || {
   echo 'Cannot discover Tomo installations' >&2
   exit 1
@@ -400,6 +410,8 @@ for ext in "${installs[@]}"; do
     pending=$((pending + 1))
     continue
   }
-  connect_database "$ext" "$key" || pending=$((pending + 1))
+  if [[ $DATABASE == true ]]; then
+    connect_database "$ext" "$key" || pending=$((pending + 1))
+  fi
 done
 [ "$pending" -eq 0 ] || exit 3

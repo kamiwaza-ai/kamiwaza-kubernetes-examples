@@ -114,8 +114,11 @@ For the release path, check that the platform chart has `appVersion: 1.5.0`.
 Copy the two checked-in values files, then replace their lab values together:
 
 ```bash
-cp operator-values.yaml operator-values.local.yaml
-cp platform-values.yaml platform-values.local.yaml
+set -euo pipefail
+umask 077
+if [[ -e operator-values.local.yaml || -e platform-values.local.yaml ]]; then echo "Local values exist; stop" >&2; exit 1; fi
+cp -n operator-values.yaml operator-values.local.yaml
+cp -n platform-values.yaml platform-values.local.yaml
 sed -i "s/example-rwo/${KAMIWAZA_STORAGE_CLASS}/g" \
   operator-values.local.yaml platform-values.local.yaml
 sed -i "s/kamiwaza-examples.example.com/${KAMIWAZA_DOMAIN}/g" \

@@ -15,7 +15,7 @@ one of the two quickstart releases.
 | 1       | `kamiwaza-platform-operator` | `kamiwaza-examples-system` | Manager, RBAC, CRDs, and the immutable admin policy      |
 | 2       | `kamiwaza-platform`          | `kamiwaza-examples`        | The `KamiwazaPlatform` spec: domain, components, scaling |
 
-Each release takes the quickstart values file first and your overlay last.
+Use the exact installed chart and current values for the selected release.
 Helm merges maps and replaces lists, so an overlay list must restate every
 entry it keeps.
 
@@ -32,55 +32,52 @@ reconcile. See [drift repair](../../operator/drift-repair/).
 
 ## 1. Preview the change
 
+Use Bash, `jq` and the exact installed chart package. Work in an exclusive change window. Confirm release name, namespace, chart version and deployed revision against the installation record. Choose **one** target per review. Use a private directory outside the checkout because the render and diff may contain sensitive values.
+
 ```bash
-helm template kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  "${chart_version_args[@]}" \
-  --namespace kamiwaza-examples \
-  --values ../../operator/quickstart/platform-values.local.yaml \
-  --values platform-overrides.yaml \
-  --show-only templates/kamiwazaplatform.yaml |
-  kubectl diff --server-side -f -
+set -euo pipefail
+umask 077
+work=$(mktemp -d)
+case "${TARGET:?Set operator or platform}" in
+  operator) release=kamiwaza-platform-operator; ns=kamiwaza-examples-system ;;
+  platform) release=kamiwaza; ns=kamiwaza-examples ;;
+  *) exit 1 ;;
+esac
+revision() {
+  helm status "$release" -n "$ns" -o json |
+    jq -er 'select(.info.status=="deployed") | .version'
+}
+before=$(revision)
+test "$before" = "${EXPECTED_REVISION:?Set the recorded release revision}"
+helm get values "$release" -n "$ns" --revision "$before" -o yaml >"$work/current.yaml"
+helm get manifest "$release" -n "$ns" --revision "$before" >"$work/live.yaml"
+cp "${OVERLAY:?Set the reviewed overlay path}" "$work/change.yaml"
+args=("$release" "${CHART:?Set the exact installed chart path}" -n "$ns" -f "$work/current.yaml" -f "$work/change.yaml")
+helm template "${args[@]}" --is-upgrade >"$work/next.yaml"
+diff -u "$work/live.yaml" "$work/next.yaml" || test "$?" -eq 1
 ```
 
-Helm validates the values against the platform chart schema. The schema
-comes from the served CRD, so Helm refuses a field the operator does not
-serve.
+Review the **entire** release diff. Stop on unrelated changes to policy, scope, issuer, pins, pull Secrets, workloads or storage. Any changed policy needs a new `adminPolicy.revision`. Do not change the reviewed inputs between preview and upgrade. Repeat this procedure if another revision intervenes.
 
 ## 2. Apply a platform change
 
 ```bash
-helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  "${chart_version_args[@]}" \
-  --namespace kamiwaza-examples \
-  --values ../../operator/quickstart/platform-values.local.yaml \
-  --values platform-overrides.yaml \
-  --timeout=5m
-kubectl -n kamiwaza-examples wait --for=condition=Ready \
-  kamiwazaplatform/kamiwaza --timeout=30m
-helm test kamiwaza --namespace kamiwaza-examples --timeout 35m
+test "$release" = kamiwaza
+test "$(revision)" = "$before"
+helm upgrade "${args[@]}" --timeout=5m
+kubectl -n "$ns" wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=30m
+helm test kamiwaza --namespace "$ns" --timeout 35m
 ```
-
-`helm upgrade` returns before the operator converges. `helm test` waits for
-`Ready=True` at the current `observedGeneration`.
 
 ## 3. Apply an administrator policy change
 
-The admin policy is immutable inside one manager revision. A change rolls the
-manager. Bump `adminPolicy.revision` with every policy change.
+Use the operator preview from step 1, not the platform preview.
 
 ```bash
-helm upgrade kamiwaza-platform-operator \
-  "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  "${chart_version_args[@]}" \
-  --namespace kamiwaza-examples-system \
-  --values ../../operator/quickstart/operator-values.local.yaml \
-  --values operator-overrides.yaml \
-  --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
-  --set-json 'image.pullSecrets=["kamiwaza-image-pull"]' \
-  --rollback-on-failure \
-  --timeout=10m
-kubectl -n kamiwaza-examples-system rollout status \
-  deployment/kamiwaza-platform-operator --timeout=5m
+test "$release" = kamiwaza-platform-operator
+test "$(revision)" = "$before"
+helm upgrade "${args[@]}" --rollback-on-failure --timeout=10m
+kubectl -n "$ns" rollout status deployment/kamiwaza-platform-operator --timeout=5m
 ```
 
 A chart version change follows [chart upgrades](../../operator/chart-upgrades/).

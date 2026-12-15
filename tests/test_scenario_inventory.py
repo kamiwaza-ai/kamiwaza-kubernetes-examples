@@ -75,6 +75,7 @@ class ScenarioInventoryTest(unittest.TestCase):
             guide = visible(ROOT / path / "README.md")
             target = "../" * len(Path(path).parts) + f"VERIFICATION.md#{anchor(title)}"
             active = re.sub(r"(`+).*?\1", "", guide, flags=re.S)
+            active = "\n".join(line for line in active.splitlines() if not line.startswith(("    ", "\t")))
             self.assertRegex(active, r"(?<![!\\])\[[^\]\n]+\]\(" + re.escape(target) + r"\)", path)
             content = body.split("\n## ", 1)[0]
             evidence, _, limit = content.replace("**Scope:**", "**Still requires:**").partition("**Still requires:**")

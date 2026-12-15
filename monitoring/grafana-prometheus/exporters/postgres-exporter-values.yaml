@@ -10,7 +10,7 @@
 # Do not use the Core owner credential or disable TLS verification.
 #
 # The platform's ingress floor admits only its own callers to PostgreSQL.
-# `servicemonitors/scrape-networkpolicies.yaml` admits this exporter by its
+# `postgres-exporter-networkpolicy.yaml` admits this exporter by its
 # `app.kubernetes.io/name: prometheus-postgres-exporter` pod label.
 
 fullnameOverride: postgres-exporter

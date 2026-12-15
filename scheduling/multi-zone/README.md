@@ -85,14 +85,29 @@ kubectl -n kamiwaza-examples wait --for=condition=Ready \
 
 ## 2. Check placement
 
-Print the zone of each ready Pod for the replicated workloads:
+Use a dedicated platform namespace. Confirm that the selectors identify only the intended workload replicas. Exclude terminating and unready Pods before counting distinct zones:
 
 ```bash
+set -euo pipefail
+placement=$(mktemp -d)
+printf 'Placement evidence: %s\n' "$placement"
 for name in core-api core-etcd spicedb; do
-  echo "== ${name}"
-  kubectl -n kamiwaza-examples get pod -l app.kubernetes.io/name="${name}" \
-    -o jsonpath='{range .items[*]}{.spec.nodeName}{"\n"}{end}' |
-    xargs -r -I{} kubectl get node {} -L topology.kubernetes.io/zone --no-headers
+  selector="app.kubernetes.io/name=$name"
+  minimum=3
+  if [[ $name == core-api ]]; then
+    minimum=2
+    selector=$(kubectl -n kamiwaza-examples get platformscaletarget kamiwaza-application-api -o jsonpath='{.status.selector}')
+  fi
+  kubectl -n kamiwaza-examples get pods -l "${selector:?}" -o json |
+    jq -r '.items[] | select(.metadata.deletionTimestamp == null and
+      any(.status.conditions[]?; .type=="Ready" and .status=="True")) |
+      [.metadata.name,.metadata.uid,.spec.nodeName] | @tsv' |
+    while read -r pod uid node; do
+      zone=$(kubectl get node "${node:?}" -o json | jq -er '.metadata.labels["topology.kubernetes.io/zone"] | strings | select(length>0)')
+      printf '%s\t%s\t%s\t%s\n' "$pod" "$uid" "$node" "${zone:?}"
+    done >"$placement/$name"
+  cat "$placement/$name"
+  test "$(cut -f4 "$placement/$name" | sort -u | wc -l)" -ge "$minimum"
 done
 kubectl -n kamiwaza-examples get pdb
 kubectl -n kamiwaza-examples get platformscaletarget

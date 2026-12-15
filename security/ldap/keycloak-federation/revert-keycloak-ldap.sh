@@ -7,15 +7,15 @@
 # Requires: bash, curl, jq
 #
 # Defaults (override by exporting):
-#   KEYCLOAK_URL              https://localhost:8443 (kubectl -n kamiwaza port-forward svc/keycloak 8443:443)
-#   KEYCLOAK_ADMIN_PASSWORD   from kubectl secret kamiwaza/kamiwaza-user-admin when unset
+#   KEYCLOAK_URL              required; for local lookup use https://localhost:8443 (kubectl -n kamiwaza port-forward svc/keycloak 8443:443)
+#   KEYCLOAK_ADMIN_PASSWORD   local forward only: from kubectl secret kamiwaza/kamiwaza-user-admin when unset
 #
 # Optional:
 #   REVERT_SKIP_REMOVE_IMPORTED_USERS=1   skip POST .../remove-imported-users
 #   KEYCLOAK_INSECURE_TLS=1                 skip TLS verify (local dev)
 #
 # Usage:
-#   ./revert-keycloak-ldap.sh
+#   KEYCLOAK_URL=https://localhost:8443 ./revert-keycloak-ldap.sh
 
 set -euo pipefail
 

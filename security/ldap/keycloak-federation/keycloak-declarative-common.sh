@@ -56,7 +56,7 @@ kc_curl() {
 kc_decl_load_env() {
   local mode="${1:-apply}"
   local namespace="${KAMIWAZA_NAMESPACE:-kamiwaza}"
-  export KEYCLOAK_URL="${KEYCLOAK_URL:-https://localhost:8443}"
+  : "${KEYCLOAK_URL:?Select the approved authority or https://localhost:8443 for the local forward}"
   case "$KEYCLOAK_URL" in
   https://localhost:8443) ;;
   https://*)
@@ -72,6 +72,12 @@ kc_decl_load_env() {
     return 1
     ;;
   esac
+  if [[ $KEYCLOAK_URL != https://localhost:8443 ]]; then
+    : "${KEYCLOAK_ADMIN_PASSWORD:?Supply the administrator credential for this authority}"
+    if [[ $mode == apply ]]; then
+      : "${LDAP_BIND_PASSWORD:?Supply the approved directory reader credential}"
+    fi
+  fi
   # The operator's durable master-realm administrator. Its password is in the
   # platform Secret kamiwaza-user-admin (key password).
   export KEYCLOAK_ADMIN="${KEYCLOAK_ADMIN:-admin}"
@@ -283,29 +289,24 @@ find_group_id_by_path() {
   echo "$resp" | jq -r '.id // empty' 2>/dev/null || true
 }
 
-# The group role mappings resolve groups by path, so those groups must exist.
-ensure_top_level_group() {
-  local token="$1" gname="$2"
-  local gpath
-  gpath="$(group_path_from_name "$gname")"
-  if [[ -n "$(find_group_id_by_path "$token" "$gpath")" ]]; then
-    echo "  realm group ok: ${gpath}"
-    return 0
-  fi
-  echo "  creating realm group: ${gpath} (required for LDAP mappers / group_role_mappings)"
-  kc_curl -sS -f -X POST "$(kc_admin_api)/realms/$(realm_name)/groups" \
-    -H @<(printf 'Authorization: Bearer %s\n' "$token") \
-    -H "Content-Type: application/json" \
-    -d "$(jq -nc --arg n "$gname" '{name: $n}')" >/dev/null
-}
-
-ensure_top_level_groups_from_manifest() {
-  local token="$1"
-  manifest_has_group_role_mappings || return 0
-  local gname
-  while IFS= read -r gname; do
-    [[ -z $gname ]] && continue
-    ensure_top_level_group "$token" "$gname"
+# The administrator supplies empty, isolated fixture groups. Never adopt members.
+declare -A fixture_groups=()
+check_fixture_groups() {
+  local token=$1 name gid endpoint path
+  while read -r name; do
+    gid=$(find_group_id_by_path "$token" "$(group_path_from_name "$name")")
+    [[ $gid =~ ^[a-zA-Z0-9_-]+$ ]] || {
+      echo "Missing fixture group: $name" >&2
+      return 1
+    }
+    path="$(kc_admin_api)/realms/$(realm_name)/groups/$gid"
+    for endpoint in 'members?max=1' 'children?max=1' role-mappings/realm; do
+      if ! kc_curl -fsS "$path/$endpoint" -H @<(printf 'Authorization: Bearer %s\n' "$token") | jq -e '. == []' >/dev/null; then
+        echo "Require empty group without children or realm roles: $name" >&2
+        return 1
+      fi
+    done
+    fixture_groups[$name]=$gid
   done < <(jq -r '.group_role_mappings[].group_name' "$_MNF" | sort -u)
 }
 
@@ -330,6 +331,7 @@ ensure_group_has_realm_role() {
     echo "error: Keycloak group not found for mapping: ${group_name} (path ${gpath})" >&2
     return 1
   }
+  [[ $gid == "${fixture_groups[$group_name]:?Missing preflight group ID}" ]] || return 1
   role_rep="$(find_realm_role_representation_by_name "$token" "$role_name")"
   role_id="$(echo "$role_rep" | jq -r '.id // empty')"
   [[ -n $role_id ]] || {

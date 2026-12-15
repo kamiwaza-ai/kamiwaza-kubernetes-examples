@@ -9,16 +9,16 @@
 
 ## What Tomo records, and where
 
-| Question                                                       | Where Tomo keeps the answer                                                                           | Read through           |
-| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------- |
-| Who sent what kind of input, to which model, agent, and effort | `conversation_input`, one row per message, steer, or stop                                             | `turns()`, `members()` |
-| Which features members used                                    | `audit_event`, one row per member action                                                              | `member_events()`      |
-| How members rated answers                                      | `audit_event`, `member.chat.feedback` rows                                                            | `answer_votes()`       |
-| Which models answered, how fast, with how many tokens          | `llm_audit_event`, one row per model call                                                             | `model_calls()`        |
-| Which connector tools ran, and how they ended                  | `capability_invocation_receipt`                                                                       | `connector_calls()`    |
-| First-party tool calls by tool and outcome                     | `tool_run_total{tool, capability, outcome}`                                                           | Prometheus             |
-| Model-call failures by provider route and reason, live         | `kaizen_llm_request_total{route, purpose, outcome, failure}`                                          | Prometheus             |
-| Member API, search, scheduled tasks, sandboxes, dependencies   | `kaizen_member_request_*`, `kaizen_retrieval_*`, `kaizen_task_*`, `sandbox_*`, `kaizen_dependency_up` | Prometheus             |
+| Question                                                               | Where Tomo keeps the answer                                                                           | Read through           |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------- |
+| Who sent what kind of input, to which model, agent, and effort         | `conversation_input`, one row per message, steer, or stop                                             | `turns()`, `members()` |
+| Which features members used                                            | `audit_event`, one row per member action                                                              | `member_events()`      |
+| How members rated answers (only unambiguous turns receive attribution) | `audit_event`, `member.chat.feedback` rows                                                            | `answer_votes()`       |
+| Which models answered, how fast, with how many tokens                  | `llm_audit_event`, one row per model call                                                             | `model_calls()`        |
+| Which connector tools ran, and how they ended                          | `capability_invocation_receipt`                                                                       | `connector_calls()`    |
+| First-party tool calls by tool and outcome                             | `tool_run_total{tool, capability, outcome}`                                                           | Prometheus             |
+| Model-call failures by provider route and reason, live                 | `kaizen_llm_request_total{route, purpose, outcome, failure}`                                          | Prometheus             |
+| Member API, search, scheduled tasks, sandboxes, dependencies           | `kaizen_member_request_*`, `kaizen_retrieval_*`, `kaizen_task_*`, `sandbox_*`, `kaizen_dependency_up` | Prometheus             |
 
 Tomo's metrics deliberately carry the provider route, not the model or the member: a label per model or member would multiply every series. Those are recorded only in the database, so product and per-model views come from there. The metrics are the live, alertable view; the database is the durable, per-member and per-model view.
 
@@ -26,7 +26,7 @@ The API serves `/metrics` on port 8000. The background and document workers serv
 
 ## What the reporting functions expose
 
-`connect-tomo.sh` installs `reporting.sql` in the `tomo_reporting` schema in each install's database, with one function per source above. Each takes a time range and returns rows without content: no message text, prompt, name, or email, and no audit payload except a vote's direction.
+With `--database`, `connect-tomo.sh` installs `reporting.sql` in the `tomo_reporting` schema in each install's database, with one function per source above. Each takes a time range and returns rows without content: no message text, prompt, name, or email, and no audit payload except a vote's direction.
 
 A member appears only as `member_key`, a keyed hash of their identity. The key is random per install and lives in `tomo_reporting.member_key_secret`, which the reader cannot read, so a key cannot be reversed by hashing known identities. A member keeps the same key across runs of the script, which is what lets kam-10 count active members, repeat use, and retention.
 
@@ -41,6 +41,12 @@ monitoring/grafana-prometheus/tomo/connect-tomo.sh --namespace kamiwaza --monito
 ```
 
 The script discovers Extensions labelled `extensions.kamiwaza.io/name=kaizen`. Add `--extension NAME` to select one. Failed discovery stops the run. Empty discovery leaves existing connections untouched. Each connection uses the source namespace and Extension name as its identity. The first 24 hexadecimal characters of their SHA-256 hash identify the PodMonitor, datasource Secret and Grafana UID. Both dashboards select **Tomo · namespace/install**.
+
+By default only step 1 runs. For steps 2 and 3, require DBA approval, an encrypted database listener with a certificate for `<install>-reporting-db.<namespace>.svc.cluster.local` and its CA trusted by Grafana. Verify the server name and chain from Grafana first. If that cannot be established, leave database integration off. Do not reuse an older plaintext datasource.
+
+```bash
+monitoring/grafana-prometheus/tomo/connect-tomo.sh --namespace kamiwaza --extension "${INSTALL:?}" --database
+```
 
 1. A PodMonitor and NetworkPolicy admit Prometheus to the API and worker metrics. Port 8000 also serves the authenticated member API.
 2. The script stages a dedicated datasource Secret before provisioning PostgreSQL. A transaction creates `grafana_reader` and `tomo_reporting` together. It records the connection key and Secret UID in both comments. A mismatch, including an existing unmarked role or schema, stops database setup. The reader gets reporting function access, a six-connection limit and a 15-second statement timeout.
@@ -61,5 +67,5 @@ This withdraws the matching scrape, Service and network policies. It replaces th
 ## Boundaries
 
 - Grafana reads each Tomo database directly. That couples kam-09 and kam-10 to Tomo's schema, and crosses each install's isolation for one role and one port. The functions, the read-only role, the connection limit, and the statement timeout keep that crossing narrow; withdraw network access with `--remove` and retire the reader separately.
-- The connection to the database is not encrypted, the same as Tomo's own services inside the cluster.
+- The optional datasource requires `verify-full`. Metrics-only runs do not withdraw a previously installed datasource.
 - Anyone who can edit dashboards in Grafana can call the functions with their own SQL. They return no content and no identity, but they do reveal usage volume, timing, and one member's activity pattern under a pseudonymous key.
