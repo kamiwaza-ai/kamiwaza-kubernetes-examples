@@ -1,9 +1,7 @@
 # Helm values for prometheus-postgres-exporter.
 #
-# Install:
-#   helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
-#   helm upgrade --install postgres-exporter prometheus-community/prometheus-postgres-exporter \
-#     --version 8.2.0 -n kamiwaza -f exporters/postgres-exporter-values.yaml
+# Follow “Optional PostgreSQL exporter” in ../README.md.
+# Use only after its approval and conflict checks.
 #
 # Optional: require a dedicated monitoring login and separate Secret.
 # Review grants, server DNS and the verified CA mount with the DBA first.

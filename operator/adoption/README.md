@@ -94,6 +94,8 @@ provenance blocks preview.
 sha256sum -c "${edge:?}/inputs" --status
 ```
 
+For the synthetic rehearsal follow the [recorded manager grant and withdrawal](../lifecycle-journeys/#2-grant-adoption-authority). For a real source, separately freeze the installed manager revision, complete values, image digest and reviewed policy overlay before granting authority. The platform checksum alone does not approve the manager change.
+
 The overlay [operator-values.yaml](operator-values.yaml) sets a new policy
 revision and grants adoption. Use the [installed manager preview](../../operations/apply-overrides-reinstall/) with `TARGET=operator` and this overlay. Preserve the installed controller ownership, pull configuration and image pins. Stop if the complete diff changes anything outside the approved policy and withheld-kind handoff. Set `manager.adoptWithheldKinds=false` in the reviewed overlay for the preview phase. Check the approved context and pin both clients before starting that procedure.
 

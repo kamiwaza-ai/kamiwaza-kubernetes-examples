@@ -1,11 +1,11 @@
 $ python3 -m unittest discover -s tests -p test_workstation_checks.py
 mutate workstation
 files monitoring/grafana-prometheus/tomo/connect-tomo.sh, troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh, extensions/remove-check.sh, security/ldap/keycloak-federation/keycloak-declarative-common.sh, security/ldap/keycloak-federation/apply-keycloak-ldap.sh, operations/apply-overrides-reinstall/compare-release.py, operator/quickstart/verify.sh, security/certificate-lifecycle/README.md
-planted 20 edits from the list you wrote.
-killed    20. The check failed on a planted defect.
+planted 23 edits from the list you wrote.
+killed    23. The check failed on a planted defect.
 survived  0. The check passed with the defect in place.
 invalid   0. The edit left code that does not parse, so it was not run.
-score     20 of 20 caught of the defects that ran, 100%.
+score     23 of 23 caught of the defects that ran, 100%.
 
 What this cannot show. A survivor is a defect the check did not notice, or an edit that changes nothing a person could see (an equivalent defect). Only a reader can tell which.
 A count is about the defects planted and says nothing about the ones that were not.
@@ -13,23 +13,26 @@ Edits are single and come from a fixed list, so a defect that needs two is not m
 The automatic edits read JavaScript and TypeScript. --edits takes a list of edits for any other language.
 
 every defect
-  killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:504  edit: ignore failed discovery. exit 1
-  killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:250  edit: share PodMonitor between namespaces. exit 1
+  killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:509  edit: ignore failed discovery. exit 1
+  killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:254  edit: share PodMonitor between namespaces. exit 1
   killed    troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh:168  edit: hide denied read. exit 1
   killed    extensions/remove-check.sh:46  edit: delete replacement instead of original. exit 1
   killed    troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh:23  edit: allow ambiguous installations. exit 1
-  killed    security/ldap/keycloak-federation/keycloak-declarative-common.sh:328  edit: allow unexpected client roles. exit 1
+  killed    security/ldap/keycloak-federation/keycloak-declarative-common.sh:320  edit: allow unexpected client roles. exit 1
   killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:78  edit: ignore catalog installations. exit 1
-  killed    security/ldap/keycloak-federation/apply-keycloak-ldap.sh:44  edit: accept a partially failed sync. exit 1
+  killed    security/ldap/keycloak-federation/apply-keycloak-ldap.sh:27  edit: accept a partially failed sync. exit 1
   killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:93  edit: pick the first of two database Pods. exit 1
   killed    troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh:86  edit: stale Ready condition. exit 1
-  killed    security/ldap/keycloak-federation/keycloak-declarative-common.sh:267  edit: omit provider check for third user. exit 1
+  killed    security/ldap/keycloak-federation/keycloak-declarative-common.sh:259  edit: omit provider check for third user. exit 1
   killed    operations/apply-overrides-reinstall/compare-release.py:22  edit: private changes on stdout. exit 1
   killed    troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh:177  edit: stale model Ready condition. exit 1
-  killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:474  edit: reconnect accepts drifted settings. exit 1
+  killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:479  edit: reconnect accepts drifted settings. exit 1
   killed    operator/quickstart/verify.sh:15  edit: accept a manager scaled to zero. exit 1
   killed    operator/quickstart/verify.sh:16  edit: accept stale manager availability. exit 1
   killed    operator/quickstart/verify.sh:17  edit: accept insufficient manager replicas. exit 1
-  killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:168  edit: allow withdrawal against a replacement monitor. exit 1
-  killed    security/ldap/keycloak-federation/keycloak-declarative-common.sh:426  edit: treat a redirect as successful federation teardown. exit 1
+  killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:171  edit: allow withdrawal against a replacement monitor. exit 1
+  killed    security/ldap/keycloak-federation/keycloak-declarative-common.sh:418  edit: treat a redirect as successful federation teardown. exit 1
   killed    security/certificate-lifecycle/README.md:207  edit: compare retention before deletion finishes. exit 1
+  killed    security/ldap/keycloak-federation/keycloak-declarative-common.sh:42  edit: omit verified transport key. exit 1
+  killed    security/ldap/keycloak-federation/keycloak-declarative-common.sh:210  edit: ignore mapper configuration. exit 1
+  killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:139  edit: retry against replacement object. exit 1

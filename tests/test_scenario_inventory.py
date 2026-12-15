@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-LINK = re.compile(r"\[[^]]+\]\(([^)#]+)\)")
+LINK = re.compile(r"(?<![!\\])\[[^]]+\]\(([^)#]+)\)")
 
 
 # Reviewed retained identities. Record any retirement in VERIFICATION.md before changing these sets.

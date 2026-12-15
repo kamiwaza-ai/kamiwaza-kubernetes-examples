@@ -1,10 +1,7 @@
 # Helm values for kube-prometheus-stack (Prometheus + Grafana + Alertmanager).
 #
-# Install:
-#   helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
-#   helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
-#   --version 91.5.2 -n monitoring --create-namespace \
-#   -f kube-prometheus-stack-values.yaml
+# Follow “Quick start (metrics)” in README.md.
+# Use only after its approval and conflict checks.
 
 crds:
   enabled: true

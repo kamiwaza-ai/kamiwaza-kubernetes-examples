@@ -43,7 +43,7 @@ kubectl() {
     *api-resources*) echo extensions.extensions.kamiwaza.io;;
     *'get extensions.'*) echo sample;;
     *'get pods'*) echo '{"items":[{"metadata":{"labels":{"kamiwaza.io/extension":"sample","kamiwaza.io/component":"api-backend"}}}]}';;
-    *'create -f -'*) cat >/dev/null; echo 'NetworkPolicy fixture sample-allow-prometheus original'; echo 'PodMonitor monitoring monitor-name second';;
+    *'create -f -'*) if grep -q '^kind: PodMonitor' ;then echo second;else echo original;fi;;
     *'get NetworkPolicy'*) if [[ $LIVE == late ]]; then echo original 3; else echo "$LIVE" 3; fi;;
     *'get PodMonitor'*) if [[ $LIVE == late ]]; then echo other 4; else echo second 4; fi;;
     *'delete --raw'*) jq -er '.preconditions | [.uid,.resourceVersion] | join(":")' >>"$TOMO_STATE/removed";;
@@ -60,9 +60,37 @@ kubectl() {
                 self.assertEqual(result.returncode == 0, permitted, result.stderr)
                 deleted = Path(tmp) / 'removed'
                 if permitted:
-                    self.assertEqual(deleted.read_text().splitlines(), ['original:3', 'second:4'])
+                    self.assertEqual(deleted.read_text().splitlines(), ['second:4', 'original:3'])
                 else:
                     self.assertFalse(deleted.exists())
+
+    def test_interrupted_connection_preserves_the_first_object(self):
+        commands = r"""
+kubectl() {
+  case "$*" in
+    'config current-context') echo approved;;
+    *'get namespace '*) echo namespace;;
+    *api-resources*) echo extensions.extensions.kamiwaza.io;;
+    *'get extensions.'*) echo sample;;
+    *'get pods'*) echo '{"items":[{"metadata":{"labels":{"kamiwaza.io/extension":"sample","kamiwaza.io/component":"api-backend"}}}]}';;
+    *'get NetworkPolicy'*) echo "$CURRENT";;
+    *'apply -f -'*) cat >/dev/null; echo first;;
+    *'create -f -'*)
+      if grep -q '^kind: PodMonitor'; then
+        [[ $CURRENT != interrupted ]] || return 1
+        echo second
+      else
+        echo created-policy >&2; echo first
+      fi;;
+    *) return 1;;
+  esac
+}
+"""
+        for current in ('interrupted', 'replacement', 'first'):
+            result = run(TOMO, commands, '--extension', 'sample', EXPECTED_CONTEXT='approved',
+                         TOMO_STATE=self.state, TOMO_INGRESS_REVIEWED='kamiwaza', CURRENT=current)
+            self.assertEqual('created-policy' in result.stderr, current == 'interrupted')
+            self.assertEqual(result.returncode == 0, current == 'first', result.stderr)
 
     def test_quickstart_rejects_completed_rollout_without_current_capacity(self):
         for desired, available, generation in [(0, 0, 2), (2, 1, 2), (2, 2, 1), (2, 2, 2)]:
@@ -275,7 +303,7 @@ kubectl() {
     *"get $KIND."*) echo shared;;
     *'get pods'*postgres*) echo 'unexpected database discovery' >&2; return 1;;
     *'get pods'*) echo "$API_PODS";;
-    *'create -f -'*) cat > "$CAPTURE"; echo 'NetworkPolicy lab policy first'; echo 'PodMonitor monitoring monitor second';;
+    *'create -f -'*) echo --- >>"$CAPTURE"; cat >>"$CAPTURE"; echo created;;
     *) return 1;;
   esac
 }''', '--namespace', namespace, CAPTURE=str(capture), KIND=kind, EXPECTED_CONTEXT='approved', TOMO_STATE=tmp, TOMO_INGRESS_REVIEWED=namespace,
@@ -323,11 +351,11 @@ kubectl() {
     *'get namespace '*) echo namespace;;
     *'get NetworkPolicy'*) echo first;;
     *'get PodMonitor'*) echo second;;
-    *'apply -f -'*) cat >/dev/null; echo scraped >&2; echo 'NetworkPolicy lab policy first'; echo 'PodMonitor monitoring monitor second';;
+
     *'get extensions.'*) echo lab;;
     *'get pods'*postgres*) echo "$PODS";;
     *'get pods'*) echo '{"items":[{"metadata":{"labels":{"kamiwaza.ai/extension":"lab","kamiwaza.ai/component":"api-backend"}}}]}';;
-    *'create -f -'*) cat >/dev/null; echo scraped >&2; echo 'NetworkPolicy lab policy first'; echo 'PodMonitor monitoring monitor second';;
+    *'create -f -'*|*'apply -f -'*) echo scraped >&2; if grep -q '^kind: PodMonitor'; then echo second; else echo first; fi;;
     *) return 1;;
   esac
 }
@@ -495,13 +523,53 @@ cd "$TEST_DIR"
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse((Path(tmp) / 'calls').exists())
 
+    def test_verified_forward_requires_matching_namespaces_and_key(self):
+        for failure in ('context', 'namespace', 'pin', 'none'):
+            result = run(LDAP / 'keycloak-declarative-common.sh', r"""
+kubectl() {
+  if [[ $1 == config ]]; then if [[ $FAILURE == context ]]; then echo other; else echo approved; fi; return; fi
+  [[ $1 == --context && $2 == approved && $3 == --request-timeout=15s ]] || return 1
+  case "$*" in
+    *'namespace kamiwaza'*) echo platform;;
+    *'namespace ldap'*) if [[ $FAILURE == namespace ]]; then echo other; else echo directory; fi;;
+    *'get secret'*) echo read >&2; printf offline | base64;;
+    *) return 1;;
+  esac
+}
+curl() {
+  [[ $* == *'--connect-to keycloak.test:443:127.0.0.1:8443'* && $* == *'--pinnedpubkey '* && $FAILURE != pin ]]
+}
+trap 'kc_decl_load_env apply || exit 10' EXIT
+""", EXPECTED_CONTEXT='approved', PLATFORM_NS_UID='platform', LDAP_NS_UID='directory', FAILURE=failure,
+                         KEYCLOAK_SERVICE_DNS='keycloak.test', KEYCLOAK_CA='offline', KEYCLOAK_PIN='sha256//'+'A'*43+'=',
+                         KEYCLOAK_URL='https://localhost:8443')
+            self.assertEqual(result.returncode == 0, failure == 'none', result.stderr)
+            self.assertEqual(result.stderr.count('read'), 2 if failure == 'none' else 0)
+
+    def test_mapper_requires_declared_config_and_correct_parent(self):
+        for drift in ('parent', 'mode', 'none'):
+            result = run(LDAP / 'keycloak-declarative-common.sh', r"""
+check() {
+  load_manifest
+  find_mapper_component_id() { echo mapper; }
+  kc_curl() {
+    jq --arg drift "$DRIFT" '.id="mapper" | .parentId="approved" |
+      if $drift=="parent" then .parentId="other" elif $drift=="mode" then .config.mode=["OTHER"] else . end' "$DECL_ROOT/mappers/group-ldap-mapper.json"
+    echo 200
+  }
+  verify_mapper offline approved "$DECL_ROOT/mappers/group-ldap-mapper.json" || exit 9
+}
+trap check EXIT
+""", KEYCLOAK_URL='https://example.invalid', DRIFT=drift)
+            self.assertEqual(result.returncode == 0, drift == 'none', result.stderr)
+
     def test_remote_tls_exception_refused_before_setup(self):
         result = run(LDAP / 'keycloak-declarative-common.sh', '''
 kubectl() { echo 'unexpected read' >&2; }
 trap 'kc_decl_load_env apply || exit 10' EXIT
 ''', KEYCLOAK_INSECURE_TLS='1', KEYCLOAK_URL='https://example.invalid')
         self.assertEqual(result.returncode, 10)
-        self.assertIn('restricted to the localhost', result.stderr)
+        self.assertIn('Unverified TLS', result.stderr)
 
     def test_explicit_false_and_invalid_federation_actions(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -600,10 +668,10 @@ curl() {
         for fault in ('grant', 'stale', 'mapper', 'users', 'provider', 'present', 'none'):
             with tempfile.TemporaryDirectory() as tmp:
                 state = Path(tmp)
-                (state / 'provider').write_text('{"url":"https://localhost:8443","realm":"realm","provider":"p"}')
+                (state / 'provider').write_text('{"url":"https://example.invalid","realm":"realm","provider":"p"}')
                 (state / 'grants').write_text('{"group":"g","role":"r"}\n')
                 result = run(LDAP / 'revert-keycloak-ldap.sh', commands, FEDERATION_STATE=tmp, FAULT=fault,
-                             KEYCLOAK_URL='https://localhost:8443', KEYCLOAK_ADMIN_PASSWORD='offline')
+                             KEYCLOAK_URL='https://example.invalid', KEYCLOAK_ADMIN_PASSWORD='offline')
                 self.assertEqual(result.returncode == 0, fault == 'none', (fault, result.stderr))
                 self.assertEqual('Done.' in result.stdout, fault == 'none')
                 self.assertTrue((state / 'provider').is_file() and (state / 'grants').is_file())
@@ -623,10 +691,10 @@ curl() {
             for action in ('apply', 'revert'):
                 if action == 'revert':
                     state.mkdir()
-                    (state / 'provider').write_text(json.dumps(dict(url='https://localhost:8443', realm='realm', provider='first')))
+                    (state / 'provider').write_text(json.dumps(dict(url='https://example.invalid', realm='realm', provider='first')))
                     (state / 'grants').write_text('{"group":"g","role":"r"}\n')
                 result = run(LDAP / f'{action}-keycloak-ldap.sh', commands, FEDERATION_STATE=str(state),
-                             KEYCLOAK_URL='https://localhost:8443', KEYCLOAK_ADMIN_PASSWORD='offline', LDAP_BIND_PASSWORD='offline')
+                             KEYCLOAK_URL='https://example.invalid', KEYCLOAK_ADMIN_PASSWORD='offline', LDAP_BIND_PASSWORD='offline')
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn('Provider', result.stderr)
                 self.assertNotIn('unexpected write', result.stderr)

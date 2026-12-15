@@ -160,3 +160,9 @@ ts	id	event	commit	hash	note	result
 2026-12-15T20:27:40Z	workstation	run	032bc8e	e989563fbc3d8a69	exit 0, 8 s	holds
 2026-12-15T20:27:48Z	workstation	sync	032bc8e	e989563fbc3d8a69	Verify original connection and manager capacity, authenticated teardown responses and completed platform deletion	holds
 2026-12-15T20:30:37Z	workstation	mutate	032bc8e	e989563fbc3d8a69	killed 20, survived 0, invalid 0. 20 planted. Report in verify/mutation/workstation.txt	killed 20 of 20
+2026-12-15T20:46:06Z	inventory	run	8ba0afe	67d2be3331dd61fb	exit 0, 0.1 s	holds
+2026-12-15T20:46:07Z	inventory	sync	8ba0afe	67d2be3331dd61fb	Reject image and escaped category links	holds
+2026-12-15T20:46:10Z	inventory	mutate	8ba0afe	67d2be3331dd61fb	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-15T20:46:10Z	workstation	run	8ba0afe	73b69d1b0e605b76	exit 0, 8.7 s	holds
+2026-12-15T20:46:19Z	workstation	sync	8ba0afe	73b69d1b0e605b76	Require a pinned local federation channel, exact mapper readback and preserved retry receipts	holds
+2026-12-15T20:49:40Z	workstation	mutate	8ba0afe	73b69d1b0e605b76	killed 23, survived 0, invalid 0. 23 planted. Report in verify/mutation/workstation.txt	killed 23 of 23

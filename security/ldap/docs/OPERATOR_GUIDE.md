@@ -98,11 +98,17 @@ Optional richer content lives in `ldap-samples/bootstrap.ldif` (`title`, `manage
 
 ### 6a. From your workstation
 
-The operator does not route the Keycloak admin API (`/admin`) through the Gateway. Open a port-forward in a second terminal first:
+Use two dedicated shells in `security/ldap`. From the independently approved installation record export `EXPECTED_CONTEXT`, `PLATFORM_NS_UID` for `kamiwaza`, and `LDAP_NS_UID` for `ldap` in **both** shells. Keep the kubeconfig fixed. Do not use a pre-existing forward. In the first shell:
 
 ```bash
-kubectl -n kamiwaza port-forward svc/keycloak 8443:443
+set -euo pipefail
+export KAMIWAZA_NAMESPACE=kamiwaza
+source keycloak-federation/keycloak-declarative-common.sh
+check_forward_target
+kubectl --context "$EXPECTED_CONTEXT" -n "$KAMIWAZA_NAMESPACE" port-forward --address 127.0.0.1 svc/keycloak 8443:443
 ```
+
+In the second shell, export `KAMIWAZA_NAMESPACE=kamiwaza`, `KEYCLOAK_URL=https://localhost:8443`, `KEYCLOAK_SERVICE_DNS` (the certificate's Service DNS name), `KEYCLOAK_CA` (approved CA file) and `KEYCLOAK_PIN` (the installation-specific public key pin in curl `sha256//` format). Get these from the approved certificate record, never from the open port. Stop if the key is shared across installations or the record is missing. The client connects to loopback with the Service name for TLS and checks the CA, hostname and key on every request. Close the forward after the exercise.
 
 Have the administrator provision empty top-level `user` and `admin` fixture groups without subgroups, client roles or realm roles in a disposable realm. Use curl 7.84 or later. During an exclusive change window, create a new provider and save its removal receipt outside the checkout. Keep this directory until you complete the [teardown procedure](../keycloak-federation/).
 
@@ -110,11 +116,11 @@ Have the administrator provision empty top-level `user` and `admin` fixture grou
 export FEDERATION_STATE="$(mktemp -d)/federation"
 (
   cd keycloak-federation || exit 1
-  KEYCLOAK_URL=https://localhost:8443 KEYCLOAK_INSECURE_TLS=1 bash apply-keycloak-ldap.sh
+  bash apply-keycloak-ldap.sh
 )
 ```
 
-Select `KEYCLOAK_URL` explicitly. Only `https://localhost:8443` permits cluster credential lookup. For a remote HTTPS authority supply credentials from its approved credential store instead. The scripts sign in as the operator's master-realm administrator `admin`; `KEYCLOAK_ADMIN_PASSWORD` comes from Secret `kamiwaza/kamiwaza-user-admin` key `password`. `LDAP_BIND_PASSWORD` comes from Secret `ldap/openldap-secret` key `federation-bind-password`. On the local forward, both are read with `kubectl` when not exported. `KEYCLOAK_INSECURE_TLS=1` skips server verification; use it only on the loopback port-forward, because the Keycloak certificate names the in-cluster Service, not `localhost`.
+Select `KEYCLOAK_URL` explicitly. Only `https://localhost:8443` permits cluster credential lookup. For a remote HTTPS authority supply credentials from its approved credential store instead. The scripts sign in as the operator's master-realm administrator `admin`; `KEYCLOAK_ADMIN_PASSWORD` comes from Secret `kamiwaza/kamiwaza-user-admin` key `password`. `LDAP_BIND_PASSWORD` comes from Secret `ldap/openldap-secret` key `federation-bind-password`. On the local forward, both are read with `kubectl` when not exported. Unverified TLS is not permitted.
 
 ### 6b. Admin Console parity
 
@@ -144,7 +150,7 @@ No mapper assigns a group, role, or tenant the directory does not state. A user 
 4. Decode the token: `realm_access.roles` should include **`user`** and **`admin`**.
 
 ```bash
-(cd keycloak-federation && KEYCLOAK_URL=https://localhost:8443 KEYCLOAK_INSECURE_TLS=1 bash validate-keycloak-ldap.sh)
+(cd keycloak-federation && bash validate-keycloak-ldap.sh)
 ```
 
 `validate-keycloak-ldap.sh` checks that the live provider still reports `editMode: READ_ONLY`, `syncRegistrations: false`, and the read-only bind account — a configuration that drifted in the Admin Console is caught here.
@@ -189,7 +195,7 @@ Then Keycloak: **Synchronize changed users**.
 | Job fails on the read-only proof    | The bind account can write. Check that the access rule inserted at step 4 above was not replaced, and that the account is not the directory manager.                                                                                                  |
 | Federation reads nothing            | The bind account has no read access, which the directory reports as `No such object` rather than as a permission error. Delete the completed Job and re-apply so it grants the access again.                                                          |
 | `0 users` synced                    | Empty directory, or the users DN and object classes do not match `ldap-provider.json`. `ldapsearch` on `ou=people` as the bind account.                                                                                                               |
-| TLS errors from workstation scripts | `KEYCLOAK_INSECURE_TLS=1` (development only) or trust the cluster CA.                                                                                                                                                                                 |
+| TLS errors from workstation scripts | Check the approved Service DNS name, CA and installation key pin.                                                                                                                                                                                     |
 | DNS: FQDNs resolve to the wrong IP  | Clusters whose node search domain has a wildcard record can hijack `*.svc.cluster.local` under the default `ndots:5`. The Job sets `dnsConfig.options: [{name: ndots, value: "1"}]` and the FQDN carries a trailing dot to force absolute resolution. |
 
 ---

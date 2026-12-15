@@ -200,21 +200,52 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza delete networkpolicy keycl
 
 ## Verification
 
+Use Bash, jq and curl. Set `PLATFORM_NS` and `PLATFORM_NAME` from the approved installation. Prepare `EXPECTED_TARGETS` independently from the approved scrape plan and Pod inventory: one tab-separated namespace, job and instance per target, including every expected replica. Do not generate it from Prometheus. Set `GRAFANA_URL` to this stack's approved HTTPS origin and `GRAFANA_NETRC` to a protected, host-specific read-only credential file. If either API is unavailable, leave verification incomplete.
+
 ```bash
-# Scrape configuration registered
-kubectl --context "${EXPECTED_CONTEXT:?}" get servicemonitors,podmonitors -n monitoring
-
-# Every Kamiwaza target is up, and operator conditions are exported
-kubectl --context "${EXPECTED_CONTEXT:?}" port-forward svc/kube-prometheus-stack-prometheus 9090:9090 -n monitoring &
-curl -s 'http://127.0.0.1:9090/api/v1/query?query=kamiwaza_platform_condition'
-# http://127.0.0.1:9090/targets lists each scrape and its last error
-
-# Dashboards loaded
-kubectl --context "${EXPECTED_CONTEXT:?}" get configmap -n monitoring -l grafana_dashboard=1
-
-# Access Grafana
-kubectl --context "${EXPECTED_CONTEXT:?}" port-forward svc/kube-prometheus-stack-grafana 3000:80 -n monitoring
+(
+  set -euo pipefail
+  umask 077
+  test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
+  [[ ${PLATFORM_NS:?} =~ ^[a-z0-9-]+$ && ${PLATFORM_NAME:?} =~ ^[a-z0-9.-]+$ ]]
+  [[ ${GRAFANA_URL:?} == https://* && -s ${EXPECTED_TARGETS:?} ]]
+  work=$(mktemp -d)
+  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get servicemonitors,podmonitors -n monitoring
+  kubectl --context "$EXPECTED_CONTEXT" -n monitoring port-forward --address 127.0.0.1 svc/kube-prometheus-stack-prometheus :9090 >"$work/forward" 2>&1 &
+  forward=$!
+  trap 'kill "$forward" 2>/dev/null || :; wait "$forward" || :; rm -f "$work/forward" "$work/dashboard"; rmdir "$work"' EXIT
+  for attempt in {1..50}; do
+    kill -0 "$forward"
+    port=$(sed -nE 's/^Forwarding from 127\.0\.0\.1:([0-9]+) -> .*/\1/p' "$work/forward")
+    if [[ $port =~ ^[0-9]+$ ]]; then break; fi
+    sleep 0.2
+  done
+  [[ $port =~ ^[0-9]+$ ]]
+  prom_query() {
+    kill -0 "$forward"
+    curl -q -fsS --noproxy '*' --connect-timeout 3 --max-time 15 -G --data-urlencode "query=$1" \
+      "http://127.0.0.1:$port/api/v1/query" |
+      jq -ec 'select(.status=="success" and .data.resultType=="vector" and (.data.result|length)>0) | .data.result'
+  }
+  ready="kamiwaza_platform_condition{namespace=\"$PLATFORM_NS\",name=\"$PLATFORM_NAME\",type=\"Ready\"}"
+  prom_query "($ready == 1) and (time() - timestamp($ready) < 120)" | jq -e 'length==1' >/dev/null
+  prom_query '(up == 1) and (time() - timestamp(up) < 120)' |
+    jq -e --rawfile plan "$EXPECTED_TARGETS" --arg ns "$PLATFORM_NS" '
+      [.[] | [.metric.namespace,.metric.job,.metric.instance] | @tsv] as $healthy |
+      ($plan | split("\n") | map(select(length>0))) as $expected |
+      ($expected|length)>0 and any($expected[]; startswith($ns+"\t")) and
+      all($expected[]; (split("\t")|length)==3) and (($expected - $healthy)|length)==0' >/dev/null
+  for file in monitoring/grafana-prometheus/dashboards/*.json; do
+    name=$(jq -er '.metadata.name | select(test("^kam-[0-9]{2}$"))' "$file")
+    code=$(curl -q -fsS --connect-timeout 5 --max-time 30 --netrc-file "${GRAFANA_NETRC:?}" -o "$work/dashboard" -w '%{http_code}' \
+      "${GRAFANA_URL%/}/apis/dashboard.grafana.app/v2/namespaces/default/dashboards/$name")
+    test "$code" = 200
+    jq -e --slurpfile expected "$file" '.kind=="Dashboard" and .metadata.name==$expected[0].metadata.name and .spec==$expected[0].spec' "$work/dashboard" >/dev/null
+  done
+)
 ```
+
+This checks the selected Ready series, the reviewed target list and dashboard resources. It does not test panel rendering or optional log delivery.
 
 The chart stores the generated Grafana admin password in `Secret/monitoring/kube-prometheus-stack-grafana`. Read it only into a protected local credential flow; do not print it into terminal logs or automation output.
 

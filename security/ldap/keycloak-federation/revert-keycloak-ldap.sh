@@ -4,18 +4,8 @@
 # Order: group->role mappings listed in manifest -> LDAP mappers listed in manifest
 # -> optional remove-imported-users -> LDAP provider.
 #
-# Requires: bash, curl, jq
-#
-# Defaults (override by exporting):
-#   KEYCLOAK_URL              required; for local lookup use https://localhost:8443 (kubectl -n kamiwaza port-forward svc/keycloak 8443:443)
-#   KEYCLOAK_ADMIN_PASSWORD   local forward only: from kubectl secret kamiwaza/kamiwaza-user-admin when unset
-#
-# Optional:
-#   REVERT_SKIP_REMOVE_IMPORTED_USERS=1   skip POST .../remove-imported-users
-#   KEYCLOAK_INSECURE_TLS=1                 skip TLS verify (local dev)
-#
-# Usage:
-#   KEYCLOAK_URL=https://localhost:8443 ./revert-keycloak-ldap.sh
+# Requires Bash, curl 7.84+ and jq. Follow the verified transport and
+# credential procedure in ../docs/OPERATOR_GUIDE.md before running.
 
 set -euo pipefail
 

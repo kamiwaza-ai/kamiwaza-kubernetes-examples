@@ -30,7 +30,7 @@ The operator release needs adoption authority. The [adoption overlay](../adoptio
 
 ```bash
 NS=kamiwaza-examples
-QUICKSTART=../quickstart
+test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
 ```
 
 ## 1. Create the source fixture
@@ -41,7 +41,25 @@ Apply the fixture with the source field manager. Then prove that the source serv
 set -euo pipefail
 umask 077
 record=$(mktemp -d)
-kubectl --context "${EXPECTED_CONTEXT:?}" apply --server-side --field-manager=legacy-helmfile -k adoption
+printf 'Private fixture record: %s\n' "$record"
+fixture_client=(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$NS")
+free=$("${fixture_client[@]}" get -k adoption --ignore-not-found -o name)
+test -z "$free"
+"${fixture_client[@]}" create --field-manager=legacy-helmfile -k adoption \
+  -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' >"$record/created"
+fixture_uid() {
+  awk -v kind="$1" -v name="$2" '$1==kind && $2==name && NF==3 {print $3; n++} END {exit n!=1}' "$record/created"
+}
+fixture_version() {
+  local uid
+  uid=$(fixture_uid "$1" "$2") || return 1
+  "${fixture_client[@]}" get "$1" "$2" -o json |
+    jq -er --arg uid "${uid:?}" 'select(.metadata.uid==$uid and .metadata.deletionTimestamp==null) | .metadata.resourceVersion'
+}
+fixture_version Deployment legacy-core-head >/dev/null
+fixture_version ConfigMap not-in-adoption-allowlist >/dev/null
+fixture_version Service core-api >/dev/null
+fixture_version PersistentVolumeClaim legacy-core-data >/dev/null
 job=$(kubectl --context "${EXPECTED_CONTEXT:?}" create -f adoption/pre-change-check.yaml -o json)
 name=$(jq -er .metadata.name <<<"$job")
 uid=$(jq -er .metadata.uid <<<"$job")
@@ -63,15 +81,46 @@ The last command lists the field managers of each allowlisted resource. Every ma
 
 ## 2. Grant adoption authority
 
+Use a dedicated manager. Set `MANAGER_REVISION`, `MANAGER_NS_UID` and `OPERATOR_IMAGE_DIGEST` from the approved installation record. The installed release values, not another quickstart file, are the baseline. Keep both proposed changes private. Supply a fresh `RESTORE_POLICY_REVISION` approved for withdrawal.
+
 ```bash
 sha256sum -c "${edge:?}/inputs" --status
-helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza-platform-operator "${OPERATOR_CHART:?}" \
-  --namespace kamiwaza-examples-system \
-  --values "${QUICKSTART}/operator-values.local.yaml" \
-  --values ../adoption/operator-values.yaml \
-  --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
-  --set-json 'image.pullSecrets=["kamiwaza-image-pull"]'
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system rollout status deployment/kamiwaza-platform-operator --timeout=5m
+manager=(helm --kube-context "$EXPECTED_CONTEXT" -n kamiwaza-examples-system)
+manager_target() {
+  test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace kamiwaza-examples-system -o jsonpath='{.metadata.uid}')" = "${MANAGER_NS_UID:?}"
+  "${manager[@]}" status kamiwaza-platform-operator -o json |
+    jq -e --arg rev "${1:?}" '.info.status=="deployed" and (.version|tostring)==$rev' >/dev/null
+}
+manager_target "${MANAGER_REVISION:?}"
+"${manager[@]}" get values kamiwaza-platform-operator --revision "$MANAGER_REVISION" -o json >"$record/baseline.json"
+jq -e --arg digest "${OPERATOR_IMAGE_DIGEST:?}" '.image.digest==$digest and (.adminPolicy.operations.adoptionAllowed // false)==false' "$record/baseline.json"
+cp ../adoption/operator-values.yaml "$record/grant.yaml"
+jq -n --arg revision "${RESTORE_POLICY_REVISION:?}" '{adminPolicy:{revision:$revision,operations:{adoptionAllowed:false}}}' >"$record/withdraw.yaml"
+manager_args=(kamiwaza-platform-operator "$OPERATOR_CHART" -f "$record/baseline.json")
+"${manager[@]}" get manifest kamiwaza-platform-operator --revision "$MANAGER_REVISION" >"$record/live.yaml"
+for action in grant withdraw; do
+  "${manager[@]}" template "${manager_args[@]}" --is-upgrade -f "$record/$action.yaml" >"$record/$action.rendered"
+  diff -u "$record/live.yaml" "$record/$action.rendered" >"$record/$action.diff" || test "$?" = 1
+done
+sha256sum "$record"/{baseline.json,grant.yaml,withdraw.yaml,live.yaml,grant.rendered,withdraw.rendered} "$edge/inputs" >"$record/manager.inputs"
+sha256sum "$record/manager.inputs"
+```
+
+Review both diffs and all hooks privately. Require unchanged image, watches, controller ownership and pull configuration. Permit only the approved policy revisions, adoption permission and necessary RBAC. Record the approved hash separately as `MANAGER_INPUTS_SHA`. On interruption restore authority first if the grant revision is still current. Stop for administrator intervention on an unknown outcome or intervening release.
+
+```bash
+manager_change() {
+  local action=$1 revision=$2
+  test "$(sha256sum "$record/manager.inputs" | cut -d' ' -f1)" = "${MANAGER_INPUTS_SHA:?}"
+  sha256sum -c "$record/manager.inputs" --status
+  sha256sum -c "$edge/inputs" --status
+  manager_target "$revision"
+  "${manager[@]}" upgrade "${manager_args[@]}" --reset-values -f "$record/$action.yaml" --timeout=5m -o json |
+    jq -er 'select(.info.status=="deployed") | .version' >"$record/$action.revision"
+  manager_target "$(<"$record/$action.revision")"
+  kubectl --context "$EXPECTED_CONTEXT" -n kamiwaza-examples-system rollout status deployment/kamiwaza-platform-operator --timeout=5m
+}
+manager_change grant "$MANAGER_REVISION"
 ```
 
 ## 3. Create platform intent in Preview mode
@@ -111,7 +160,8 @@ Run `helm upgrade` with the same values again. The inventory revision must not c
 Change an allowlisted resource after the preview. Then request transfer with the old revision.
 
 ```bash
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" annotate --field-manager=legacy-helmfile service core-api example.invalid/drift=after-preview
+service_version=$(fixture_version Service core-api)
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" annotate --field-manager=legacy-helmfile --resource-version="${service_version:?}" service core-api example.invalid/drift=after-preview
 kubectl --context "$EXPECTED_CONTEXT" -n "$NS" get service core-api --show-managed-fields -o json |
   jq -e 'any(.metadata.managedFields[]; .manager=="legacy-helmfile" and
     (.fieldsV1["f:metadata"]["f:annotations"] | has("f:example.invalid/drift"))) and
@@ -162,7 +212,8 @@ Only after that gate, remove drift while still in Preview. Wait for a distinct r
 
 ```bash
 test "$(preview_revision)" = "${DRIFT_REVISION:?}"
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" annotate --field-manager=legacy-helmfile service core-api example.invalid/drift-
+service_version=$(fixture_version Service core-api)
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" annotate --field-manager=legacy-helmfile --resource-version="${service_version:?}" service core-api example.invalid/drift-
 REVISION=$(preview_revision)
 test "$REVISION" != "$DRIFT_REVISION"
 ```
@@ -221,22 +272,23 @@ Pass criteria:
 
 ## Cleanup
 
-Remove the fixture objects that the platform does not use. Then return the platform release to the quickstart values.
+Withdraw adoption authority before removing the two disposable objects. Require the original UIDs even if the names still match. If the initial creation stopped partway, use only the recorded identities; reconcile unknown results with the administrator. Never delete the Service or PVC as fixture cleanup.
 
 ```bash
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" delete deployment legacy-core-head
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" delete configmap not-in-adoption-allowlist
+manager_change withdraw "$(<"$record/grant.revision")"
+remove_fixture() {
+  local uid
+  uid=$(fixture_uid "$1" "$2")
+  jq -n --arg uid "${uid:?}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
+    kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s delete --raw "$3/$2" -f - >/dev/null
+}
+remove_fixture Deployment legacy-core-head "/apis/apps/v1/namespaces/$NS/deployments"
+remove_fixture ConfigMap not-in-adoption-allowlist "/api/v1/namespaces/$NS/configmaps"
 # The generated check expires automatically.
 sha256sum -c "${edge:?}/inputs" --status
 helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza "${PLATFORM_CHART:?}" \
   --namespace "${NS}" \
   --values "$PLATFORM_VALUES"
-sha256sum -c "${edge:?}/inputs" --status
-helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza-platform-operator "${OPERATOR_CHART:?}" \
-  --namespace kamiwaza-examples-system \
-  --values "${QUICKSTART}/operator-values.local.yaml" \
-  --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
-  --set-json 'image.pullSecrets=["kamiwaza-image-pull"]'
 ```
 
-The PVC `legacy-core-data` is retained data that the platform owns. Delete it only when you delete the platform with `DeleteAll`, or by hand after `helm uninstall`.
+The PVC `legacy-core-data` is retained data. Keep its creation record and use the [approved retention procedure](../retention-recovery/) for any later destruction.

@@ -1,25 +1,8 @@
 #!/usr/bin/env bash
 # Apply declarative LDAP user federation to Keycloak (create only).
 #
-# Requires: bash, curl, jq
-#
-# Defaults (export before running to override):
-#   KEYCLOAK_URL              required; for local lookup use https://localhost:8443 (kubectl -n kamiwaza port-forward svc/keycloak 8443:443)
-#   KEYCLOAK_ADMIN_PASSWORD   local forward only: from kubectl secret kamiwaza/kamiwaza-user-admin when unset and kubectl works
-#   LDAP_BIND_PASSWORD        read-only federation bind credential; from kubectl secret
-#                             ldap/openldap-secret key federation-bind-password when unset
-#
-# Optional:
-#   KEYCLOAK_ADMIN            default admin
-#   KEYCLOAK_TOKEN_REALM      default master
-#   KEYCLOAK_INSECURE_TLS=1   skip TLS verify (local dev when CA is not in system trust store)
-#
-# Usage:
-#   KEYCLOAK_URL=https://localhost:8443 ./apply-keycloak-ldap.sh
-#   # For a remote authority, first select its administrator and approved directory credentials.
-#   export KEYCLOAK_URL=https://other.example
-#   unset KEYCLOAK_INSECURE_TLS  # Verify the remote server using its trusted CA.
-#   ./apply-keycloak-ldap.sh
+# Requires Bash, curl 7.84+ and jq. Follow the verified transport and
+# credential procedure in ../docs/OPERATOR_GUIDE.md before running.
 
 set -euo pipefail
 
@@ -78,8 +61,9 @@ mkdir "${FEDERATION_STATE:?Set a new private receipt directory outside the check
 BODY=$(build_ldap_component_body "$RID")
 location=$(kc_curl -fsS -X POST "$(kc_admin_api)/realms/$(realm_name)/components" \
   -H @<(printf 'Authorization: Bearer %s\n' "$TOKEN") -H 'Content-Type: application/json' \
-  --data-binary @- -o /dev/null -w '%header{location}' <<<"$BODY")
+  --data-binary @- -o /dev/null -w '%{http_code} %header{location}' <<<"$BODY")
 unset BODY
+[[ $location == "201 "* ]] || exit 1
 LDAP_CID=${location##*/}
 [[ $LDAP_CID =~ ^[a-zA-Z0-9_-]+$ ]] || {
   echo 'Missing creation ID. Inspect the realm before continuing.' >&2
@@ -96,7 +80,7 @@ while IFS= read -r row; do
   apply_mapper "$TOKEN" "$LDAP_CID" "$f"
 done < <(jq -c '.mappers[]' "$_MNF")
 
-verify_federation_mappers_present "$TOKEN" "$LDAP_CID" || exit 1
+verify_federation_mappers "$TOKEN" "$LDAP_CID" || exit 1
 
 echo "  applying declared group->realm role mappings..."
 apply_declared_group_role_mappings "$TOKEN"

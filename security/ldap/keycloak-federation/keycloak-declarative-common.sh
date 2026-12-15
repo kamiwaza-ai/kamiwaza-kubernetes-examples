@@ -36,66 +36,50 @@ require_cmd() {
   }
 }
 
-# Wrap curl for optional TLS skip (local dev: cert-manager / mkcert not in system trust store).
-# Only the explicit loopback port-forward may use the local TLS exception.
 kc_curl() {
-  local insecure=()
-  case "${KEYCLOAK_INSECURE_TLS:-}" in
-  1 | true | TRUE | yes | YES) insecure=(-k) ;;
-  esac
-  curl -q --connect-timeout 5 --max-time 120 "${insecure[@]}" "$@"
+  local transport=()
+  if [[ ${KEYCLOAK_URL:?} == https://localhost:8443 ]]; then
+    transport=(--noproxy '*' --cacert "${KEYCLOAK_CA:?}" --pinnedpubkey "${KEYCLOAK_PIN:?}"
+      --connect-to "${KEYCLOAK_SERVICE_DNS:?}:443:127.0.0.1:8443")
+  fi
+  curl -q --connect-timeout 5 --max-time 120 "${transport[@]}" "$@"
 }
 
-# Defaults for an operator-managed platform in namespace kamiwaza. Override by
-# exporting before running the script.
-# The operator does not route the Keycloak admin API (/admin) through the
-# Gateway, so reach Keycloak with a port-forward:
-#   kubectl -n kamiwaza port-forward svc/keycloak 8443:443
-# mode: "apply" also fills LDAP_BIND_PASSWORD from kubectl when unset. It reads the
-# read-only federation bind credential, never the directory manager password.
+check_forward_target() {
+  local namespace=${KAMIWAZA_NAMESPACE:-kamiwaza}
+  [[ $(kubectl config current-context) == "${EXPECTED_CONTEXT:?}" ]] || return 1
+  [[ $(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace "$namespace" -o jsonpath='{.metadata.uid}') == "${PLATFORM_NS_UID:?}" ]] || return 1
+  [[ $(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace ldap -o jsonpath='{.metadata.uid}') == "${LDAP_NS_UID:?}" ]] || return 1
+}
+
 kc_decl_load_env() {
-  local mode="${1:-apply}"
-  local namespace="${KAMIWAZA_NAMESPACE:-kamiwaza}"
-  : "${KEYCLOAK_URL:?Select the approved authority or https://localhost:8443 for the local forward}"
-  case "$KEYCLOAK_URL" in
-  https://localhost:8443) ;;
-  https://*)
-    case "${KEYCLOAK_INSECURE_TLS:-}" in
-    1 | true | TRUE | yes | YES)
-      echo 'Unverified TLS is restricted to the localhost:8443 lab forward' >&2
-      return 1
-      ;;
-    esac
-    ;;
-  *)
-    echo 'Keycloak requires HTTPS' >&2
+  local mode="${1:-apply}" namespace="${KAMIWAZA_NAMESPACE:-kamiwaza}"
+  [[ ${KEYCLOAK_URL:?Select the approved HTTPS authority} == https://* ]] || return 1
+  [[ -z ${KEYCLOAK_INSECURE_TLS:-} ]] || {
+    echo 'Unverified TLS is not supported' >&2
     return 1
-    ;;
-  esac
-  if [[ $KEYCLOAK_URL != https://localhost:8443 ]]; then
-    : "${KEYCLOAK_ADMIN_PASSWORD:?Supply the administrator credential for this authority}"
-    if [[ $mode == apply ]]; then
-      : "${LDAP_BIND_PASSWORD:?Supply the approved directory reader credential}"
+  }
+  if [[ $KEYCLOAK_URL == https://localhost:8443 ]]; then
+    check_forward_target || return 1
+    [[ ${KEYCLOAK_SERVICE_DNS:?} =~ ^[a-z0-9.-]+$ && ${KEYCLOAK_PIN:?} =~ ^sha256//[A-Za-z0-9+/]{43}=$ ]] || return 1
+    kc_curl -fsS -o /dev/null "$(kc_admin_base)/realms/master" || return 1
+    if [[ -z ${KEYCLOAK_ADMIN_PASSWORD:-} ]]; then
+      KEYCLOAK_ADMIN_PASSWORD=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$namespace" get secret kamiwaza-user-admin -o jsonpath='{.data.password}' | base64 -d) || return 1
+    fi
+    if [[ $mode == apply && -z ${LDAP_BIND_PASSWORD:-} ]]; then
+      LDAP_BIND_PASSWORD=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n ldap get secret openldap-secret -o jsonpath='{.data.federation-bind-password}' | base64 -d) || return 1
     fi
   fi
-  # The operator's durable master-realm administrator. Its password is in the
-  # platform Secret kamiwaza-user-admin (key password).
-  export KEYCLOAK_ADMIN="${KEYCLOAK_ADMIN:-admin}"
-  if [[ -z ${KEYCLOAK_ADMIN_PASSWORD:-} ]] && command -v kubectl >/dev/null 2>&1; then
-    local pw
-    pw="$(kubectl get secret -n "$namespace" kamiwaza-user-admin -o jsonpath='{.data.password}' 2>/dev/null | base64 -d || true)"
-    [[ -n $pw ]] && export KEYCLOAK_ADMIN_PASSWORD="$pw"
-  fi
-  if [[ $mode == "apply" ]] && [[ -z ${LDAP_BIND_PASSWORD:-} ]] && command -v kubectl >/dev/null 2>&1; then
-    local lb
-    lb="$(kubectl get secret -n ldap openldap-secret -o jsonpath='{.data.federation-bind-password}' 2>/dev/null | base64 -d || true)"
-    [[ -n $lb ]] && export LDAP_BIND_PASSWORD="$lb"
+  : "${KEYCLOAK_ADMIN_PASSWORD:?Supply the administrator credential for this authority}"
+  if [[ $mode == apply ]]; then
+    : "${LDAP_BIND_PASSWORD:?Supply the approved directory reader credential}"
   fi
 }
 
 # Base URL with no trailing slash (e.g. https://localhost:8443)
 kc_admin_base() {
   local u="${KEYCLOAK_URL:-}"
+  if [[ $u == https://localhost:8443 ]]; then u="https://${KEYCLOAK_SERVICE_DNS:?}"; fi
   u="${u%/}"
   [[ -n $u ]] || {
     echo "error: KEYCLOAK_URL is not set (example: https://localhost:8443)" >&2
@@ -211,21 +195,29 @@ federation_identity() {
     '{url:$url,realm:$realm,provider:$provider}'
 }
 
-verify_federation_mappers_present() {
-  local token="$1" ldap_cid="$2"
-  local missing=0
-  local row fname mname mid
-  while IFS= read -r row; do
-    [[ -z $row ]] && continue
-    fname="$(echo "$row" | jq -r .file)"
-    mname="$(jq -r .name "${DECL_ROOT}/${fname}")"
-    mid="$(find_mapper_component_id "$token" "$ldap_cid" "$mname")"
-    if [[ -z $mid ]]; then
-      echo "error: federation mapper not found in Keycloak after apply: ${mname} (${fname})" >&2
-      missing=1
-    fi
-  done < <(jq -c '.mappers[]' "$_MNF")
-  return "$missing"
+verify_mapper() {
+  local token=$1 parent=$2 path=$3 name id response
+  name=$(jq -er .name "$path") || return 1
+  id=$(find_mapper_component_id "$token" "$parent" "$name") || return 1
+  [[ -n $id ]] || return 1
+  response=$(kc_curl -sS -w '\n%{http_code}' "$(kc_admin_api)/realms/$(realm_name)/components/$id" \
+    -H @<(printf 'Authorization: Bearer %s\n' "$token")) || return 1
+  [[ ${response##*$'\n'} == 200 ]] || return 1
+  jq -e --arg id "$id" --arg parent "$parent" --slurpfile expected "$path" '
+    . as $live | $expected[0] as $want |
+    .id==$id and .parentId==$parent and .name==$want.name and
+    .providerId==$want.providerId and .providerType==$want.providerType and
+    all($want.config|to_entries[]; $live.config[.key]==.value)' <<<"${response%$'\n'*}" >/dev/null
+}
+
+verify_federation_mappers() {
+  local file
+  while read -r file; do
+    verify_mapper "$1" "$2" "$DECL_ROOT/$file" || {
+      echo "Missing or changed mapper: $file" >&2
+      return 1
+    }
+  done < <(jq -r '.mappers[].file' "$_MNF")
 }
 
 apply_mapper() {
@@ -248,17 +240,17 @@ apply_mapper() {
       -H @<(printf 'Authorization: Bearer %s\n' "$token"))"
     merged="$(echo "$current" | jq --argjson d "$body" \
       '.name = $d.name | .providerId = $d.providerId | .providerType = $d.providerType | .parentId = $d.parentId | .config = $d.config')"
-    kc_curl -sS -f -X PUT "$(kc_admin_api)/realms/$(realm_name)/components/${existing_id}" \
+    kc_expect_status 204 -X PUT "$(kc_admin_api)/realms/$(realm_name)/components/${existing_id}" \
       -H @<(printf 'Authorization: Bearer %s\n' "$token") \
       -H "Content-Type: application/json" \
       --data-binary @- <<<"$merged" >/dev/null
-    echo "  updated mapper: ${mname}"
+
   else
-    kc_curl -sS -f -X POST "$(kc_admin_api)/realms/$(realm_name)/components" \
+    kc_expect_status 201 -X POST "$(kc_admin_api)/realms/$(realm_name)/components" \
       -H @<(printf 'Authorization: Bearer %s\n' "$token") \
       -H "Content-Type: application/json" \
       --data-binary @- <<<"$body" >/dev/null
-    echo "  created mapper: ${mname}"
+
   fi
 }
 

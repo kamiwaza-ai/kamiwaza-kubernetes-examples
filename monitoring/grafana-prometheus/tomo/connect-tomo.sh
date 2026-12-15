@@ -130,31 +130,34 @@ select_receipt() {
   }
 }
 
-save_pair() {
-  local file=$receipt_dir/$1 method=create current kind ns name uid
+save_object() {
+  local file=$receipt_dir/$1 kind=$2 ns=$3 name=$4 uid live result
   if [[ -e $file ]]; then
-    [[ $(wc -l <"$file") == 2 ]] || return 1
-    while read -r kind ns name uid; do
-      current=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$ns" get "$kind" "$name" -o jsonpath='{.metadata.uid}') || return 1
-      [[ $current == "${uid:?}" ]] || return 1
-    done <"$file"
-    method=apply
+    read -r _ _ _ uid <"$file" || return 1
+    [[ $(<"$file") == "$kind $ns $name ${uid:?}" ]] || return 1
+    live=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$ns" get "$kind" "$name" -o jsonpath='{.metadata.uid}') || return 1
+    [[ $live == "$uid" ]] || return 1
+    result=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s apply -f - -o jsonpath='{.metadata.uid}') || return 1
+    [[ $result == "$uid" ]] || return 1
+    return 0
   fi
-  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s "$method" -f - -o jsonpath='{.kind}{" "}{.metadata.namespace}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' >"$file.new" || return 1
-  [[ $(wc -l <"$file.new") == 2 ]] || return 1
-  if [[ $method == apply ]]; then cmp -s "$file" "$file.new" || return 1; fi
-  mv "$file.new" "$file"
+  # The create-only request cannot adopt an unrecorded object after an interrupted response.
+  uid=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s create -f - -o jsonpath='{.metadata.uid}') || return 1
+  [[ $uid =~ ^[[:alnum:]-]+$ ]] || return 1
+  (
+    set -C
+    printf '%s %s %s %s\n' "$kind" "$ns" "$name" "$uid" >"$file"
+  )
 }
 
 disconnect() {
   local ext="$1" key="$2" file kind ns name uid current path secret version
   local live i paths=() guards=()
   select_receipt "$key" "$ext"
-  [[ -s $receipt_dir/scrape ]] || return 1
-  [[ ! -e $receipt_dir/scrape.new && ! -e $receipt_dir/database.new ]] || return 1
-  for file in "$receipt_dir/database" "$receipt_dir/scrape"; do
+  [[ -s $receipt_dir/scrape-policy ]] || return 1
+  for file in "$receipt_dir"/{database-service,database-policy,monitor,scrape-policy}; do
     [[ -e $file ]] || continue
-    [[ $(wc -l <"$file") == 2 ]] || return 1
+    [[ $(wc -l <"$file") == 1 ]] || return 1
     while read -r kind ns name uid; do
       case "$kind" in
       Service) path="/api/v1/namespaces/$ns/services" ;;
@@ -210,7 +213,7 @@ labels() {
 
 connect_scrape() {
   local ext="$1" key="$2"
-  save_pair scrape <<YAML
+  save_object scrape-policy NetworkPolicy "$NAMESPACE" "$ext-allow-prometheus" <<YAML || return 1
 # Admit the Prometheus pods, and nothing else, to Tomo's metrics ports. Port
 # 8000 also serves Tomo's member API, which still authenticates every request.
 apiVersion: networking.k8s.io/v1
@@ -242,7 +245,8 @@ spec:
           protocol: TCP
         - port: 9100
           protocol: TCP
----
+YAML
+  save_object monitor PodMonitor "$MONITORING_NAMESPACE" "tomo-$key" <<YAML || return 1
 # Every install's targets share job="tomo" and differ by the extension label.
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
@@ -354,7 +358,7 @@ SQL
   fi
   database=$(timeout -k 5s 45s kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NAMESPACE" exec "$db" -- printenv POSTGRES_DB) || return 1
   [[ $database =~ ^[A-Za-z0-9_-]+$ ]] || return 1
-  save_pair database <<YAML || return 1
+  save_object database-policy NetworkPolicy "$NAMESPACE" "$ext-allow-grafana-db" <<YAML || return 1
 # Admit the Grafana pods, and nothing else, to this install's database.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -380,7 +384,8 @@ spec:
       ports:
         - port: 5432
           protocol: TCP
----
+YAML
+  save_object database-service Service "$NAMESPACE" "$ext-reporting-db" <<YAML || return 1
 # Tomo's own database Service carries a revision hash that changes on upgrade.
 # This one selects the same pod by install and component, so it keeps its name.
 apiVersion: v1

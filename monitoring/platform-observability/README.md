@@ -76,11 +76,28 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples wait --for=condit
 
 ```bash
 set -euo pipefail
+COLLECTOR_UID=$(awk '$1=="Deployment" && $2=="otel-collector" {print $3}' "${collector_receipts:?}")
+SERVICE_UID=$(awk '$1=="Service" && $2=="otel-collector" {print $3}' "$collector_receipts")
+collector_client=(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples)
 collector_id() {
-  kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get pods -l app.kubernetes.io/name=otel-collector -o json |
-    jq -er 'select(.items | length == 1) | .items[0] | select(.status.containerStatuses[0].ready) |
-      [.metadata.uid, .status.containerStatuses[0].restartCount] | @tsv'
+  local pod rs rs_uid uid
+  pod=$("${collector_client[@]}" get pods -l app.kubernetes.io/name=otel-collector -o json |
+    jq -ec 'select(.items|length==1) | .items[0] | select(.metadata.deletionTimestamp==null and .status.containerStatuses[0].ready==true)')
+  uid=$(jq -er .metadata.uid <<<"$pod")
+  rs=$(jq -ec '.metadata.ownerReferences[] | select(.controller and .kind=="ReplicaSet")' <<<"$pod")
+  rs_uid=$(jq -er .uid <<<"$rs")
+  "${collector_client[@]}" get replicaset "$(jq -er .name <<<"$rs")" -o json |
+    jq -e --arg rs "$rs_uid" --arg owner "${COLLECTOR_UID:?}" '
+      .metadata.uid==$rs and any(.metadata.ownerReferences[]; .controller and .kind=="Deployment" and .uid==$owner)' >/dev/null
+  test "$("${collector_client[@]}" get deployment otel-collector -o jsonpath='{.metadata.uid}')" = "$COLLECTOR_UID"
+  test "$("${collector_client[@]}" get service otel-collector -o jsonpath='{.metadata.uid}')" = "${SERVICE_UID:?}"
+  "${collector_client[@]}" get endpointslices -l kubernetes.io/service-name=otel-collector -o json |
+    jq -e --arg service "$SERVICE_UID" --arg pod "${uid:?}" '
+      (.items|length)>0 and all(.items[]; any(.metadata.ownerReferences[]; .kind=="Service" and .uid==$service)) and
+      ([.items[].endpoints[]? | select(.conditions.ready==true) | .targetRef.uid] | unique)==[$pod]' >/dev/null
+  jq -er '[.metadata.uid,.status.containerStatuses[0].restartCount] | @tsv' <<<"$pod"
 }
+shopt -s inherit_errexit
 before=$(collector_id)
 probe_uid=$(kubectl --context "${EXPECTED_CONTEXT:?}" create -f telemetry-check.yaml -o jsonpath='{.metadata.uid}')
 kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples logs -f job/telemetry-check --pod-running-timeout=2m
@@ -135,15 +152,14 @@ kubectl --context "${EXPECTED_CONTEXT:?}" create --dry-run=client -f dashboard.y
 Before disruption, copy the approved context, Deployment UID from the creation receipt, original replica count and original Pod UID to the standby operator through the protected record. The fixture requires one available replica. Do not infer identity from a name after the interruption.
 
 ```bash
-COLLECTOR_UID=$(awk '$1=="Deployment" && $2=="otel-collector" {print $3}' "$collector_receipts")
 COLLECTOR_REPLICAS=$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get deployment otel-collector -o json |
   jq -er --arg uid "${COLLECTOR_UID:?}" 'select(.metadata.uid==$uid and .spec.replicas==1 and .status.availableReplicas==1) | .spec.replicas')
 original=$(collector_id)
 ORIGINAL_POD_UID=${original%%$'\t'*}
-printf '%s\n' "$EXPECTED_CONTEXT" "$COLLECTOR_UID" "$COLLECTOR_REPLICAS" "$ORIGINAL_POD_UID" >"$collector_receipts.recovery"
+printf '%s\n' "$EXPECTED_CONTEXT" "$COLLECTOR_UID" "$COLLECTOR_REPLICAS" "$ORIGINAL_POD_UID" "$SERVICE_UID" >"$collector_receipts.recovery"
 ```
 
-Load this block in **both** shells before scaling. Set `RECOVERY` to that private `.recovery` file. The standby operator needs no functions from the first shell. Run `collector_scale "$COLLECTOR_REPLICAS"` on any interruption.
+Use Bash 5. Give the standby the original creation receipt as `collector_receipts` and the same checked-out guide and Job manifest. Load this block in **both** shells before scaling. Set `RECOVERY` to that private `.recovery` file. The standby operator needs no functions from the first shell. Run `collector_scale "$COLLECTOR_REPLICAS"` on any interruption.
 
 ```bash
 set -euo pipefail
@@ -152,37 +168,45 @@ EXPECTED_CONTEXT=${saved[0]:?}
 COLLECTOR_UID=${saved[1]:?}
 COLLECTOR_REPLICAS=${saved[2]:?}
 ORIGINAL_POD_UID=${saved[3]:?}
+SERVICE_UID=${saved[4]:?}
 test "$COLLECTOR_REPLICAS" = 1
 collector_scale() {
   local patch
   test "$(kubectl config current-context)" = "$EXPECTED_CONTEXT"
   patch=$(jq -cn --arg uid "$COLLECTOR_UID" --argjson replicas "$1" '
     [{op:"test",path:"/metadata/uid",value:$uid},{op:"replace",path:"/spec/replicas",value:$replicas}]')
-  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples patch deployment otel-collector --type=json -p "$patch"
-  kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples rollout status deployment/otel-collector --timeout=5m
-  test "$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get deployment otel-collector -o jsonpath='{.metadata.uid}')" = "$COLLECTOR_UID"
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=10s -n kamiwaza-examples patch deployment otel-collector --type=json -p "$patch"
+  kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples rollout status deployment/otel-collector --timeout=90s
+  test "$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=10s -n kamiwaza-examples get deployment otel-collector -o jsonpath='{.metadata.uid}')" = "$COLLECTOR_UID"
 }
 ```
 
-In the primary shell only:
+In the primary shell only, run the following subshell. The standby operator starts a three-minute timer **before** scale-down and restores immediately on loss of the primary shell or expiry. A timeout, incomplete check or manual recovery invalidates the measurement. Never wait for a hung client before restoring from standby.
 
 ```bash
-collector_scale 0
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get endpointslices -l kubernetes.io/service-name=otel-collector -o json |
-  jq -e '[.items[].endpoints[]?] | length == 0'
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=30s
+(
+  set -euo pipefail
+  trap 'collector_scale "$COLLECTOR_REPLICAS"' EXIT
+  collector_scale 0
+  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=10s -n kamiwaza-examples get service otel-collector -o json |
+    jq -e --arg uid "$SERVICE_UID" '.metadata.uid==$uid'
+  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=10s -n kamiwaza-examples get endpointslices -l kubernetes.io/service-name=otel-collector -o json |
+    jq -e --arg uid "$SERVICE_UID" '(.items|length)>0 and all(.items[];
+      any(.metadata.ownerReferences[]; .kind=="Service" and .uid==$uid) and (.endpoints|length)==0)'
+  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=10s -n kamiwaza-examples wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=10s
+  read -r -t 20 -p 'List deployments in the signed-in application now. Type listed only on success: ' result
+  test "$result" = listed
+)
 ```
 
-While there are no endpoints, require an authenticated deployment list to succeed. Readiness alone does not measure export. Restore the collector even on failure:
+If restoration fails, run `collector_scale "$COLLECTOR_REPLICAS"` in the standby shell immediately. Confirm the original Deployment and Service. In either shell reload the definition and receipt variables at the start of step 4 through `shopt`, but do not create the Job until this check passes:
 
 ```bash
-collector_scale "$COLLECTOR_REPLICAS"
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get pods -l app.kubernetes.io/name=otel-collector -o json |
-  jq -e --arg old "$ORIGINAL_POD_UID" 'select(.items|length==1) | .items[0] |
-    .metadata.uid!=$old and .metadata.deletionTimestamp==null and .status.containerStatuses[0].ready==true'
+replacement=$(collector_id)
+test "${replacement%%$'\t'*}" != "$ORIGINAL_POD_UID"
 ```
 
-Repeat both blocks in step 4 on the replacement, including the `collector_id` definition and a fresh Job creation. Require a new counter increase, not a previous Job's status.
+Repeat both blocks in step 4. Require a new counter increase from the replacement, not an old Job status. Confirm the same replacement UID before and after the check.
 
 ## Disable export
 

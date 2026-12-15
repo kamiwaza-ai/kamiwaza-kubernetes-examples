@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
 # Validate Keycloak LDAP federation matches manifest (post-apply checks).
 #
-# Requires: bash, curl, jq
-# Uses same env as apply-keycloak-ldap.sh (KEYCLOAK_URL, KEYCLOAK_ADMIN_PASSWORD, etc.)
-#
-# Usage:
-#   KEYCLOAK_URL=https://localhost:8443 KEYCLOAK_INSECURE_TLS=1 ./validate-keycloak-ldap.sh
+# Requires Bash, curl 7.84+ and jq. Follow the verified transport and
+# credential procedure in ../docs/OPERATOR_GUIDE.md before running.
 
 set -euo pipefail
 
@@ -55,7 +52,7 @@ fi
 
 echo ""
 echo "== User federation mappers"
-if verify_federation_mappers_present "$TOKEN" "$LDAP_CID"; then
+if verify_federation_mappers "$TOKEN" "$LDAP_CID"; then
   while IFS= read -r row; do
     [[ -z $row ]] && continue
     fname="$(echo "$row" | jq -r .file)"
