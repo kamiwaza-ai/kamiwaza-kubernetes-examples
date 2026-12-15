@@ -1,9 +1,9 @@
 # made by 100x verify mutate
 # command: python3 -m unittest discover -s tests -p test_scenario_inventory.py
-# defect: VERIFICATION.md:36 edit: duplicate replacing a scenario
+# defect: VERIFICATION.md:56 edit: duplicate replacing a scenario
 # exit: 1
-# digest: d68fccd4e695d52b
-FAIL  inventory. a planted defect made the check fail at VERIFICATION.md:36: edit: duplicate replacing a scenario (exit 1)
+# digest: 3fa57170e73f2a3a
+FAIL  inventory. a planted defect made the check fail at VERIFICATION.md:56: edit: duplicate replacing a scenario (exit 1)
 F
 ======================================================================
 FAIL: test_every_guide_is_accounted_for_once (test_scenario_inventory.ScenarioInventoryTest.test_every_guide_is_accounted_for_once)
@@ -17,6 +17,6 @@ Traceback (most recent call last):
 AssertionError: Regex matched: '>' matches '(?m)^(?:\\s|`{3}|~{3}|<|\\[|>)' in '> [The upgraded platform passed. Fresh installation was tested only in an earlier non-FIPS lab.](../../VERIFICATION.md#quickstart)' : operator/quickstart
 
 ----------------------------------------------------------------------
-Ran 1 test in 0.063s
+Ran 1 test in 0.077s
 
 FAILED (failures=1)
