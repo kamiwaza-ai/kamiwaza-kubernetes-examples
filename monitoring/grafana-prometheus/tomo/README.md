@@ -1,6 +1,6 @@
 # Tomo monitoring
 
-> See [verification status](../../../VERIFICATION.md) for observed results and unverified steps.
+> See [Tomo monitoring verification](../../../VERIFICATION.md#tomo-monitoring) for observed results and unverified steps.
 
 `connect-tomo.sh` connects every installed Tomo extension to this monitoring stack for two dashboards:
 

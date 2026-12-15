@@ -1,6 +1,6 @@
 # Apply configuration changes, reinstall, and uninstall
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> See [Configuration and reinstall verification](../../VERIFICATION.md#configuration-and-reinstall) for observed results and unverified steps.
 
 Change the configuration of a running platform, reinstall it, or uninstall it.
 Helm is the complete install interface (ADR-0066). Every change goes through

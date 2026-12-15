@@ -1,8 +1,8 @@
 # Keycloak declarative LDAP federation (lab)
 
-> See [verification status](../../../VERIFICATION.md) for observed results and unverified steps.
+> See [Keycloak LDAP federation verification](../../../VERIFICATION.md#keycloak-ldap-federation) for observed results and unverified steps.
 
-Scripts and JSON that apply **read-only** directory federation to Keycloak. Run them from a workstation with `curl`, `jq`, and `kubectl` against `KEYCLOAK_URL`; see **`../docs/OPERATOR_GUIDE.md` §5**.
+Scripts and JSON that apply **read-only** directory federation to Keycloak. Run them from a workstation with `curl`, `jq`, and `kubectl` against `KEYCLOAK_URL`; see the [workstation federation procedure](../docs/OPERATOR_GUIDE.md#6a-from-your-workstation). Stop unless the reader checks passed and you have approval to change a disposable realm.
 
 There is no in-cluster Job for this any more. The Job that used to run it installed its tooling from the internet at container start, so nothing about it could be pinned.
 

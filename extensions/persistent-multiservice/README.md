@@ -1,6 +1,6 @@
 # Persistent multi-service extension
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> See [Persistent extension verification](../../VERIFICATION.md#persistent-extension) for observed results and unverified steps.
 
 ## Purpose
 

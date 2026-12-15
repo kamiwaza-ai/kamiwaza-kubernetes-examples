@@ -1,6 +1,6 @@
 # Fresh platform quickstart
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> See [Quickstart verification](../../VERIFICATION.md#quickstart) for observed results and unverified steps.
 
 Install one Kamiwaza platform with two Helm releases. The manager runs in
 `kamiwaza-examples-system` and watches only the dedicated

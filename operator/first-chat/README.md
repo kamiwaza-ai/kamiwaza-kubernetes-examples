@@ -1,6 +1,6 @@
 # First chat quickstart
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> [The CPU manifest passed admission. The first completion is untested.](../../VERIFICATION.md#first-chat)
 
 Run one chat completion on a small CPU model. Use the existing platform and
 one `ModelDeployment`. Do not install a second platform.

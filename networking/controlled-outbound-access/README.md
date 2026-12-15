@@ -1,6 +1,6 @@
 # Controlled outbound access
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> See [Controlled egress verification](../../VERIFICATION.md#controlled-egress) for observed results and unverified steps.
 
 Let one extension reach one administrator-approved destination class through
 an external enforcing proxy. Direct, unlisted, IP-literal, and link-local

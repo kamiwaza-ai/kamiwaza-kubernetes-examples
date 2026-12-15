@@ -1,6 +1,6 @@
 # Platform observability
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> See [Platform observability verification](../../VERIFICATION.md#platform-observability) for observed results and unverified steps.
 
 Send platform OTLP telemetry to one administrator-approved sink. Chart the
 operator's own Prometheus metrics. The included collector is bounded test

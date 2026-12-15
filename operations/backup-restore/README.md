@@ -2,7 +2,7 @@
 
 The operator does not take backups or restore database rows. A `RetainData` reinstall reuses volumes. It does not replay a backup and does not prove recovery from volume loss.
 
-**Verification:** A lab restored both databases to an isolated PostgreSQL server. The [native check](../../VERIFICATION.md) read both logical archives without restoring them. Neither test established application recovery or snapshot recovery.
+**Verification:** A lab restored both databases to an isolated PostgreSQL server. The [native check](../../VERIFICATION.md#backup-and-restore) read both logical archives without restoring them. Neither test established application recovery or snapshot recovery.
 
 ## 1. Capture logical backups
 
@@ -33,6 +33,14 @@ Confirm the target identity and database names before you restore. Connect as an
 export PGSERVICEFILE="${RESTORE_SERVICE_FILE:?Set the disposable target service file}"
 psql 'service=core-restore-check' -X -Atc 'SELECT current_database(), inet_server_addr()'
 psql 'service=keycloak-restore-check' -X -Atc 'SELECT current_database(), inet_server_addr()'
+```
+
+**Stop here.** Compare both database names and server addresses with the independent provisioning record. Require the intended empty databases on the disposable target. Stop on any error, missing address, mismatch or uncertainty. Do not change the service file or connection environment between checks and restore.
+
+Only after confirming both targets, restore the archives:
+
+```bash
+set -euo pipefail
 pg_restore --dbname='service=core-restore-check' \
   --exit-on-error --single-transaction --no-owner --no-privileges "$backup_dir/core.dump"
 pg_restore --dbname='service=keycloak-restore-check' \

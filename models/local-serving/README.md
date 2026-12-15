@@ -1,6 +1,6 @@
 # Local model-serving matrix
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> See [Local serving verification](../../VERIFICATION.md#local-serving) for observed results and unverified steps.
 
 ## Purpose
 

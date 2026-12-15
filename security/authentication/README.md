@@ -136,5 +136,5 @@ kubectl -n "kw-auth-${VARIANT}" get pvc,secret -o custom-columns='KIND:kind,NAME
 
 ## Verification boundary
 
-See [scenario status](../../VERIFICATION.md) for the observed cases. Neither
+See [scenario status](../../VERIFICATION.md#authentication) for the observed cases. Neither
 the chart render nor a discovery response proves signed-in access.

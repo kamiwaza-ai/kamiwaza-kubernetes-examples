@@ -1,6 +1,6 @@
 # Application API autoscaling
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> See [API autoscaling verification](../../VERIFICATION.md#api-autoscaling) for observed results and unverified steps.
 
 Give the replica count of the application API to a Kubernetes
 `HorizontalPodAutoscaler`. The HPA scales the operator-owned

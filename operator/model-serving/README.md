@@ -1,6 +1,6 @@
 # Declarative model serving
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> See [Declarative serving verification](../../VERIFICATION.md#declarative-serving) for observed results and unverified steps.
 
 Observe how a served model is deployed in this release, and prove that the serving controller restores its own desired state after a child object is deleted.
 

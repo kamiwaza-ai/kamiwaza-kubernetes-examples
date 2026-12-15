@@ -1,6 +1,6 @@
 # Independent extension lifecycle
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> See [Independent extensions verification](../../VERIFICATION.md#independent-extensions) for observed results and unverified steps.
 
 Apply one native `Extension` through the extension controller in the shared manager.
 

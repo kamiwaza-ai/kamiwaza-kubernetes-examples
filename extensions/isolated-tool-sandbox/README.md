@@ -1,6 +1,6 @@
 # Isolated tool sandbox
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> See [Tool sandbox verification](../../VERIFICATION.md#tool-sandbox) for observed results and unverified steps.
 
 ## Purpose
 

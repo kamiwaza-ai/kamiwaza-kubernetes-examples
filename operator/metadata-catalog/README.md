@@ -1,6 +1,6 @@
 # Metadata Catalog opt-in
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> See [Metadata Catalog verification](../../VERIFICATION.md#metadata-catalog) for observed results and unverified steps.
 
 ## Purpose
 

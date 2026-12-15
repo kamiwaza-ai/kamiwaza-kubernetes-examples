@@ -1,6 +1,6 @@
 # Multi-zone scheduling and disruption
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> See [Multi-zone verification](../../VERIFICATION.md#multi-zone) for observed results and unverified steps.
 
 Claim high availability across three zones. Keep the application API healthy
 through one voluntary Pod eviction.

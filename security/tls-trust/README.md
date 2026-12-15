@@ -2,7 +2,7 @@
 
 Add an approved server CA for a declared destination. The administrator owns the source CA. The operator builds and distributes the trust bundle. Do not edit that generated bundle or patch application Pods.
 
-**Verification:** Trust policy and bundle behavior have offline coverage. A connection from the intended workload with a site CA has not been verified. See [verification status](../../VERIFICATION.md).
+**Verification:** Trust policy and bundle behavior have offline coverage. A connection from the intended workload with a site CA has not been verified. See [Custom TLS trust verification](../../VERIFICATION.md#custom-tls-trust).
 
 ## 1. Publish the approved CA
 

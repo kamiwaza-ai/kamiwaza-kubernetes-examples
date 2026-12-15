@@ -2,7 +2,7 @@
 
 Deploy a native `Extension` with a signed receiver path. The operator verifies the bundle digest and publishes `/hooks` through the platform Envoy edge. Envoy requires platform authorization before the connector validates the webhook signature. A caller that can send only a signature cannot call this protected route.
 
-**Verification:** The protected route rejected missing authorization and invalid signatures. A queued event survived connector replacement while the receiver was down. The [live check](../../VERIFICATION.md) used a loopback client before the queue staging fix. It did not exercise the revised bundle or check Job together.
+**Verification:** The [native delivery check](../../VERIFICATION.md#webhook-connector) used a separate client before the queue staging change. The revised queue recovered locally. The revised bundle and check Job still need a joint cluster test.
 
 ## Prerequisites
 
@@ -57,7 +57,12 @@ check_delivery() {
     jq --arg phase "$1" --arg key "$2" \
       '.spec.template.spec.containers[0].env += [{name:"CHECK_PHASE",value:$phase},{name:"EVENT_KEY",value:$key}]' |
     kubectl create -f - -o name)
-  kubectl -n kw-webhook wait --for=condition=Complete "$job" --timeout=5m
+  printf 'Check Job: %s\n' "$job"
+  if ! kubectl -n kw-webhook wait --for=condition=Complete "$job" --timeout=5m; then
+    kubectl -n kw-webhook get "$job" -o jsonpath='{.status.conditions}{"\n"}' || true
+    kubectl -n kw-webhook logs "$job" --tail=30 || true
+    return 1
+  fi
   kubectl -n kw-webhook logs "$job"
 }
 kubectl -n kw-webhook rollout status deployment/webhook-receiver --timeout=5m
@@ -66,15 +71,15 @@ check_delivery normal "$(openssl rand -hex 16)"
 
 The Job must refuse an unsigned platform request, refuse a bad signature on an authorized request, and record one delivery after two valid submissions with the same idempotency key. No token or signature belongs in the logs.
 
-Use a fresh key for the outage. First prove that it is absent. Run the submit phase only after the receiver stops. It does not query the offline receiver.
+Use a fresh key for the outage. First prove that it is absent. If any step fails after scaling down, run `kubectl -n kw-webhook scale deployment/webhook-receiver --replicas=1` from a second terminal and wait for rollout. Do not count a failed check as delivery evidence.
 
 ```bash
 key=$(openssl rand -hex 16)
 check_delivery before "$key"
 kubectl -n kw-webhook scale deployment/webhook-receiver --replicas=0
 kubectl -n kw-webhook rollout status deployment/webhook-receiver --timeout=2m
-kubectl -n kw-webhook get pod -l app.kubernetes.io/name=webhook-receiver
-# Stop if any receiver Pod is still present.
+kubectl -n kw-webhook get pods -l app.kubernetes.io/name=webhook-receiver -o json |
+  jq -e '.items | length == 0'
 check_delivery submit "$key"
 ```
 

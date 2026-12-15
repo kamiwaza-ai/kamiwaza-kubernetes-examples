@@ -1,6 +1,6 @@
 # Organization deployment profiles
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> See [Deployment profiles verification](../../VERIFICATION.md#deployment-profiles) for observed results and unverified steps.
 
 ## Purpose
 

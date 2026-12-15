@@ -12,11 +12,8 @@ def visible(path):
     return re.sub(r"^```.*?^```[ \t]*$", "", text, flags=re.S | re.M)
 
 
-def column_links(text, column):
-    for line in text.splitlines():
-        if line.startswith("|"):
-            for target in LINK.findall(line.split("|")[column]):
-                yield target.rstrip("/")
+def anchor(heading):
+    return re.sub(r"[^\w -]", "", heading.lower()).replace(" ", "-")
 
 
 class ScenarioInventoryTest(unittest.TestCase):
@@ -35,10 +32,9 @@ class ScenarioInventoryTest(unittest.TestCase):
                 self.assertTrue(path.is_file(), link)
                 if fragment:
                     target = visible(path)
-                    anchors = set(re.findall(r'<a id="([^"]+)">', target))
-                    for heading in re.findall(r"^#+ (.+)$", target, re.M):
-                        anchors.add(re.sub(r"[^\w -]", "", heading.lower()).replace(" ", "-"))
-                    self.assertIn(fragment, anchors, link)
+                    headings = re.findall(r"^#+ (.+)$", target, re.M)
+                    anchors = [anchor(re.sub(r"\[([^]]+)\]\([^)]+\)", r"\1", h)) for h in headings]
+                    self.assertEqual(anchors.count(fragment), 1, link)
         index = index.split("## Scenario index\n")[1].split("## Scenario practices used here")[0]
         scenarios, supporting = report.split("## Platform and lifecycle\n")[1].split("## Supporting guides")
         guides = [
@@ -48,16 +44,30 @@ class ScenarioInventoryTest(unittest.TestCase):
         ]
         directories = [p.parent for p in guides if p.name == "README.md"]
         runbooks = [str(p) for p in guides if p.name != "README.md"]
-        for section, width in ((scenarios, 3), (supporting, 2)):
-            for line in section.splitlines():
-                if line.startswith("|"):
-                    cells = line.strip("|").split("|")
-                    self.assertEqual(len(cells), width, line)
-                    self.assertTrue(all(cell.strip() for cell in cells), line)
-        rows = list(column_links(scenarios, 1))
-        self.assertCountEqual(rows, column_links(index, 2))
-        self.assertCountEqual(rows, [str(p) for p in directories if len(p.parts) == 2])
+        entries = self.entries(scenarios, require_limit=True)
+        index_paths = re.findall(r"^\|[^|]+\|\s*\[[^]]+\]\(([^)]+)\)", index, re.M)
+        self.assertCountEqual(entries, [path.rstrip("/") for path in index_paths])
+        self.assertCountEqual(entries, [str(p) for p in directories if len(p.parts) == 2])
         self.assertCountEqual(
-            column_links(supporting, 1), [str(p) for p in directories if len(p.parts) > 2]
+            self.entries(supporting, require_limit=False),
+            [str(p) for p in directories if len(p.parts) > 2],
         )
         self.assertCountEqual(runbooks, [p for p in LINK.findall(report) if p.endswith(".md")])
+
+    def entries(self, section, require_limit):
+        paths = []
+        for block in re.split(r"^### ", section, flags=re.M)[1:]:
+            heading, _, body = block.partition("\n")
+            match = re.fullmatch(r"\[([^]]+)\]\(([^)]+)/\)", heading)
+            self.assertIsNotNone(match, heading)
+            title, path = match.groups()
+            paths.append(path)
+            guide = visible(ROOT / path / "README.md")
+            target = "../" * len(Path(path).parts) + f"VERIFICATION.md#{anchor(title)}"
+            self.assertIn(f"]({target})", guide, path)
+            content = body.split("\n## ", 1)[0]
+            evidence, _, limit = content.partition("**Still requires:**")
+            self.assertTrue(evidence.strip(), path)
+            if require_limit:
+                self.assertTrue(limit.strip(), path)
+        return paths

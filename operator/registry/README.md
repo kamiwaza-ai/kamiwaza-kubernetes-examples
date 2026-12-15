@@ -1,6 +1,6 @@
 # Administrator-owned development registry
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> See [Registry verification](../../VERIFICATION.md#registry) for observed results and unverified steps.
 
 Deploy a small authenticated OCI registry for isolated development clusters.
 

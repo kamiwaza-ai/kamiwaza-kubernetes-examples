@@ -2,7 +2,7 @@
 
 Publish the platform through an administrator-owned Gateway. The Gateway forwards TLS to the operator's Envoy edge. Envoy serves the platform certificate, routes requests, and enforces platform authorization.
 
-**Verification:** An internal Gateway passed TLS through to Envoy. Authenticated requests succeeded and anonymous requests failed. The [test](../../VERIFICATION.md) used a loopback forward to the Gateway, not public DNS or a public listener.
+**Verification:** An internal Gateway passed TLS through to Envoy. Authenticated requests succeeded and anonymous requests failed. The [test](../../VERIFICATION.md#gateway-access) used a loopback forward to the Gateway, not public DNS or a public listener.
 
 ## Prerequisites
 

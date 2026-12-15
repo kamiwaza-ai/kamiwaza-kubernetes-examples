@@ -1,6 +1,6 @@
 # Managed workload drift repair
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> See [Drift repair verification](../../VERIFICATION.md#drift-repair) for observed results and unverified steps.
 
 Prove that the operator restores a replaceable platform Deployment after deletion. Retained Secrets must not rotate. Completed lifecycle Jobs must not run again.
 

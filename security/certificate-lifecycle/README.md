@@ -155,5 +155,5 @@ kubectl -n "${NS}" get pvc
 ## Verification boundary
 
 Offline tests and a prior cert-manager lab do not prove every issuance mode.
-See [scenario status](../../VERIFICATION.md). Qualify the handshake, renewal,
+See [scenario status](../../VERIFICATION.md#certificate-lifecycle). Qualify the handshake, renewal,
 and consumer transition separately for each mode.

@@ -1,6 +1,6 @@
 # Retention, deletion, and recovery
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> See [Retention and recovery verification](../../VERIFICATION.md#retention-and-recovery) for observed results and unverified steps.
 
 ## Purpose
 

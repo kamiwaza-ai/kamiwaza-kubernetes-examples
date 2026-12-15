@@ -1,6 +1,6 @@
 # Upgrade the operator Helm release
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> See [Chart upgrades verification](../../VERIFICATION.md#chart-upgrades) for observed results and unverified steps.
 
 Upgrade the shared manager chart without confusing operator lifecycle with
 `KamiwazaPlatform.spec.version`.

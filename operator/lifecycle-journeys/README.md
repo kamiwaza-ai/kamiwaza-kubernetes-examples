@@ -1,6 +1,6 @@
 # Adoption rehearsal with a source fixture
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> See [Adoption rehearsal verification](../../VERIFICATION.md#adoption-rehearsal) for observed results and unverified steps.
 
 ## Purpose
 

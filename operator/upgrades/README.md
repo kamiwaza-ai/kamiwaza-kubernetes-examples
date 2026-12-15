@@ -1,6 +1,6 @@
 # Controlled platform upgrade
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> See [Controlled upgrade verification](../../VERIFICATION.md#controlled-upgrade) for observed results and unverified steps.
 
 Request the exact supported forward upgrade and observe preflight, versioned
 Jobs, and staged convergence.

@@ -1,6 +1,6 @@
 # Tomo shared-workroom isolation
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> See [Tomo workrooms verification](../../VERIFICATION.md#tomo-workrooms) for observed results and unverified steps.
 
 Deploy the real Tomo application from the Kamiwaza application catalog, then prove that two tenants share the main platform and its published models without sharing private agents, conversations, files, or credentials.
 

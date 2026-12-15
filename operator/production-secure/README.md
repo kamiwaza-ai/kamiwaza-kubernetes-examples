@@ -12,7 +12,7 @@ Administrator policy lives in `operator-values.yaml`. Platform intent lives in
 `platform.yaml`. Use only the reviewed image pins for the selected build.
 
 This example keeps telemetry export off. It does not qualify production
-security. See [verification status](../../VERIFICATION.md).
+security. See [Production secure verification](../../VERIFICATION.md#production-secure).
 
 ## Prerequisites
 
