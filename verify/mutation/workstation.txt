@@ -15,7 +15,7 @@ The automatic edits read JavaScript and TypeScript. --edits takes a list of edit
 every defect
   killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:434  edit: ignore failed discovery. exit 1
   killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:200  edit: share PodMonitor between namespaces. exit 1
-  killed    troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh:166  edit: hide denied read. exit 1
+  killed    troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh:169  edit: hide denied read. exit 1
   killed    extensions/remove-check.sh:46  edit: delete replacement instead of original. exit 1
   killed    troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh:23  edit: allow ambiguous installations. exit 1
   killed    security/ldap/keycloak-federation/keycloak-declarative-common.sh:321  edit: allow unexpected client roles. exit 1

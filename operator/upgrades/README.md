@@ -37,9 +37,9 @@ edge and the migration digest in the installed release compatibility artifact.
 
 ```bash
 cat "${OPERATOR_RELEASE_DIR}/dist/compatibility.json"
-kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
   -o custom-columns=DESIRED:.spec.version,CURRENT:.status.currentVersion,TRANSITION:.status.activeTransition.type
-kubectl -n kamiwaza-examples get deployment extension-operator kuberay-operator \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get deployment extension-operator kuberay-operator \
   --ignore-not-found
 ```
 
@@ -73,12 +73,12 @@ prerequisites before it changes any platform child.
 ## 4. Observe without bypassing blockers
 
 ```bash
-kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza -w
-kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza -w
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
   -o jsonpath='{.status.activeTransition}{"\n"}'
-kubectl -n kamiwaza-examples get jobs \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get jobs \
   -l app.kubernetes.io/managed-by=kamiwaza-platform-operator
-kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
   -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
 ```
 
@@ -96,8 +96,8 @@ the same deterministic Job and does not advance dependent components.
 ## 5. Verify completion
 
 ```bash
-helm test kamiwaza --namespace kamiwaza-examples --timeout 35m
-kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+helm --kube-context "${EXPECTED_CONTEXT:?}" test kamiwaza --namespace kamiwaza-examples --timeout 35m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
   -o custom-columns=DESIRED:.status.desiredVersion,CURRENT:.status.currentVersion,GENERATION:.metadata.generation,OBSERVED:.status.observedGeneration
 ```
 
@@ -116,11 +116,12 @@ A rollback is allowed only if the release-specific recovery procedure establishe
 ```bash
 set -euo pipefail
 test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
-test "$(kubectl -n kamiwaza-examples get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')" = "${OLD_UID:?}"
-helm -n kamiwaza-examples status kamiwaza -o json |
+test "$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')" = "${OLD_UID:?}"
+helm --kube-context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples status kamiwaza -o json |
   jq -e --arg rev "${EXPECTED_REVISION:?}" '(.version | tostring)==$rev'
 [[ ${SOURCE_REVISION:?Set the approved pre-upgrade revision} =~ ^[1-9][0-9]*$ ]]
-helm -n kamiwaza-examples rollback kamiwaza "$SOURCE_REVISION" --timeout=10m
+(( SOURCE_REVISION < EXPECTED_REVISION ))
+helm --kube-context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples rollback kamiwaza "$SOURCE_REVISION" --timeout=10m
 ```
 
 Follow the source release recovery checks. If migration started (`ForwardOnlyDatastoreMigration`) or its status is uncertain, **do not run rollback**. Use the administrator's pre-upgrade backup and the edge-specific migration procedure. No automated downgrade is published.

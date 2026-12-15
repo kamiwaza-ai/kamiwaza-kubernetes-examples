@@ -341,7 +341,11 @@ kubectl --request-timeout=15s -n kamiwaza-examples get kamiwazaplatform kamiwaza
     {context:$context, namespace:.metadata.namespace, release:"kamiwaza", revision:$revision,
      platformUID:.metadata.uid, clusterID:.spec.clusterID}' >"$record/installation.json"
 test "$(kubectl config current-context)" = "$context"
-printf 'Private installation receipt: %s\n' "$record/installation.json"
+kubectl --request-timeout=15s -n kamiwaza-examples get pvc,secret -o json |
+  jq -er --arg uid "$(jq -er .platformUID "$record/installation.json")" '
+    .items[] | select(.metadata.labels["platform.kamiwaza.ai/uid"]==$uid) |
+    [.kind,.metadata.name,.metadata.uid] | @tsv' | LC_ALL=C sort >"$record/retained.tsv"
+printf 'Private installation receipt and retention inventory: %s\n' "$record"
 ```
 
 `verify.sh` checks that the manager is available and the platform is Ready
@@ -350,7 +354,7 @@ matches `spec.version`. A fresh quickstart has no `ModelDeployment` objects.
 
 ## Cleanup
 
-Preserve the private receipt in the approved installation record before leaving the change window. After approved changes, update the revision from the change result and retain the previous receipt. Existing installations need an equivalent independently maintained record. Never recreate approval from the live object. Set `EXPECTED_CONTEXT`, `EXPECTED_REVISION`, `OLD_UID` and `EXPECTED_CLUSTER_ID` from that record.
+Compare `retained.tsv` (kind, name, UID) against the complete provisioned claim and generated credential inventory, including any credentials with earlier ownership labels. Resolve omissions and document exceptions independently. Preserve the private receipt in the approved installation record before leaving the change window. After approved changes, update the revision from the change result and retain the previous receipt. Existing installations need an equivalent independently maintained record. Never recreate approval from the live object. Set `EXPECTED_CONTEXT`, `EXPECTED_REVISION`, `OLD_UID` and `EXPECTED_CLUSTER_ID` from that record.
 
 Start with [Confirm the policy and capture the baseline](../deletion/#1-confirm-the-policy-and-capture-the-baseline). Verify the recorded release, cluster ID, platform UID and live `RetainData` policy before uninstall. Stop if any differ. Keep the manager running until the platform finalizer completes.
 

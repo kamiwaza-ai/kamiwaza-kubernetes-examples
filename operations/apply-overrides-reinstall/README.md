@@ -32,7 +32,7 @@ reconcile. See [drift repair](../../operator/drift-repair/).
 
 ## 1. Preview the change
 
-Use Bash, `jq` and the exact installed chart package. Work in an exclusive change window. Confirm release name, namespace, chart version and deployed revision against the installation record. Choose **one** target per review. Use a private directory outside the checkout because the render and diff may contain sensitive values.
+Use Bash, `jq` and the exact installed chart package. Work in an exclusive change window. Confirm release name, namespace, chart version and deployed revision against the installation record. Choose **one** target per review. From the independent record set `EXPECTED_CONTEXT`, `EXPECTED_REVISION`, and `OLD_UID` for the platform or `MANAGER_NS_UID` for the operator namespace. Use a private directory outside the checkout because the render and diff may contain sensitive values.
 
 ```bash
 set -euo pipefail
@@ -44,16 +44,22 @@ case "${TARGET:?Set operator or platform}" in
   *) exit 1 ;;
 esac
 revision() {
-  helm status "$release" -n "$ns" -o json |
+  test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}" || return 1
+  if [[ $release == kamiwaza ]]; then
+    test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$ns" get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')" = "${OLD_UID:?}" || return 1
+  else
+    test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace "$ns" -o jsonpath='{.metadata.uid}')" = "${MANAGER_NS_UID:?}" || return 1
+  fi
+  helm --kube-context "${EXPECTED_CONTEXT:?}" status "$release" -n "$ns" -o json |
     jq -er 'select(.info.status=="deployed") | .version'
 }
 before=$(revision)
 test "$before" = "${EXPECTED_REVISION:?Set the recorded release revision}"
-helm get values "$release" -n "$ns" --revision "$before" -o yaml >"$work/current.yaml"
-helm get manifest "$release" -n "$ns" --revision "$before" >"$work/live.yaml"
+helm --kube-context "${EXPECTED_CONTEXT:?}" get values "$release" -n "$ns" --revision "$before" -o yaml >"$work/current.yaml"
+helm --kube-context "${EXPECTED_CONTEXT:?}" get manifest "$release" -n "$ns" --revision "$before" >"$work/live.yaml"
 cp "${OVERLAY:?Set the reviewed overlay path}" "$work/change.yaml"
 args=("$release" "${CHART:?Set the exact installed chart path}" -n "$ns" -f "$work/current.yaml" -f "$work/change.yaml")
-helm template "${args[@]}" --is-upgrade >"$work/next.yaml"
+helm --kube-context "${EXPECTED_CONTEXT:?}" template "${args[@]}" --is-upgrade >"$work/next.yaml"
 diff -u "$work/live.yaml" "$work/next.yaml" || test "$?" -eq 1
 ```
 
@@ -63,10 +69,10 @@ Review the **entire** release diff. Stop on unrelated changes to policy, scope, 
 
 ```bash
 test "$release" = kamiwaza
-test "$(revision)" = "$before"
-helm upgrade "${args[@]}" --timeout=5m
-kubectl -n "$ns" wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=30m
-helm test kamiwaza --namespace "$ns" --timeout 35m
+test "$(revision)" = "${before:?}"
+helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade "${args[@]}" --timeout=5m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "$ns" wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=30m
+helm --kube-context "${EXPECTED_CONTEXT:?}" test kamiwaza --namespace "$ns" --timeout 35m
 ```
 
 ## 3. Apply an administrator policy change
@@ -75,9 +81,9 @@ Use the operator preview from step 1, not the platform preview.
 
 ```bash
 test "$release" = kamiwaza-platform-operator
-test "$(revision)" = "$before"
-helm upgrade "${args[@]}" --rollback-on-failure --timeout=10m
-kubectl -n "$ns" rollout status deployment/kamiwaza-platform-operator --timeout=5m
+test "$(revision)" = "${before:?}"
+helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade "${args[@]}" --rollback-on-failure --timeout=10m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "$ns" rollout status deployment/kamiwaza-platform-operator --timeout=5m
 ```
 
 A chart version change follows [chart upgrades](../../operator/chart-upgrades/).
@@ -103,11 +109,11 @@ renders the workloads again. See
 ## Verification
 
 ```bash
-helm list -n kamiwaza-examples
-helm list -n kamiwaza-examples-system
-kubectl -n kamiwaza-examples get kamiwazaplatform kamiwaza \
+helm --kube-context "${EXPECTED_CONTEXT:?}" list -n kamiwaza-examples
+helm --kube-context "${EXPECTED_CONTEXT:?}" list -n kamiwaza-examples-system
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatform kamiwaza \
   -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.reason}{"\n"}{end}'
-kubectl -n kamiwaza-examples get deploy,sts
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get deploy,sts
 ```
 
 - The release shows a new revision.

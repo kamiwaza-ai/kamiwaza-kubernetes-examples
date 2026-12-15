@@ -32,7 +32,6 @@ Monitoring stays external: the operator never installs, upgrades, or owns any pa
 - A platform reconciled by the Kamiwaza platform operator in namespace `kamiwaza`, with cert-manager installed.
 - `kubectl` configured for your cluster.
 - `helm` 3 or later.
-- A default `ReadWriteOnce` StorageClass with at least 10 GiB for Loki. If the cluster has no default, add `--set singleBinary.persistence.storageClass=<storage-class>` to the Loki install command.
 
 The scrape configuration and dashboards target the resource names and labels the operator renders. For a platform in another namespace, change each `namespaceSelector`, the NetworkPolicy namespace, and the exporter namespace before applying them. The dashboards find the namespace themselves.
 
@@ -62,6 +61,8 @@ kubectl apply -k monitoring/grafana-prometheus/dashboards/
 ```
 
 ### Optional cluster-wide logs on a dedicated cluster
+
+A default `ReadWriteOnce` StorageClass with at least 10 GiB for Loki. If the cluster has no default, add `--set singleBinary.persistence.storageClass=<storage-class>` to the Loki install command.
 
 Do not use these values on a shared cluster. Alloy discovers Pods on every node and collects Kubernetes events. Obtain approval for **all namespaces**, including system workloads, the named reader group, and 744 hours of retention before installing either chart. Loki here uses HTTP with no authentication or gateway. Require an isolated private network with enforced ingress restricted to the approved Alloy writers and Grafana readers, and approved Grafana access controls. Verify denial from an unrelated client first. If that boundary, plaintext transport or retention is not approved, skip both charts. Do not expose Loki directly.
 
@@ -101,7 +102,9 @@ jq -n --arg uid "${uid:?}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:
 helm uninstall postgres-exporter -n kamiwaza
 ```
 
-Resolve the existing operator release from your installation record. Its namespace can differ from the platform namespace. Verify the chart and release in that namespace. Stop on any mismatch. The quickstart uses `kamiwaza-platform-operator` in `kamiwaza-examples-system`.
+### Optional operator metrics
+
+Use Helm 4.2 or later for this operator chart change. Resolve the existing operator release from your installation record. Its namespace can differ from the platform namespace. Verify the chart and release in that namespace. Stop on any mismatch. The quickstart uses `kamiwaza-platform-operator` in `kamiwaza-examples-system`.
 
 ```bash
 set -euo pipefail

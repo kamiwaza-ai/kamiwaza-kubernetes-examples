@@ -57,8 +57,8 @@ constraint that the cluster cannot satisfy keeps Pods `Pending`.
 Check the labels without changing them:
 
 ```bash
-kubectl get nodes -L topology.kubernetes.io/zone
-kubectl get storageclass "${KAMIWAZA_STORAGE_CLASS}" -o jsonpath='{.volumeBindingMode}{"\n"}'
+kubectl --context "${EXPECTED_CONTEXT:?}" get nodes -L topology.kubernetes.io/zone
+kubectl --context "${EXPECTED_CONTEXT:?}" get storageclass "${KAMIWAZA_STORAGE_CLASS}" -o jsonpath='{.volumeBindingMode}{"\n"}'
 ```
 
 ## Files
@@ -73,7 +73,7 @@ kubectl get storageclass "${KAMIWAZA_STORAGE_CLASS}" -o jsonpath='{.volumeBindin
 Use a dedicated platform under an exclusive change window. Follow the [installed release preview](../../operations/apply-overrides-reinstall/) with `TARGET=platform`, the recorded revision, the exact installed chart and `OVERLAY=platform-values.yaml`. Keep the private `current.yaml` as the baseline. Helm replaces whole lists. Reconcile the overlay with every existing scheduling entry first. Review the full diff, failure-domain key, spread constraints and replica floors. Reject any unrelated change. Apply only the reviewed arguments from that guide. Set `EXERCISE_REVISION` from the successful upgrade result. Do not refresh it from live state.
 
 ```bash
-kubectl -n kamiwaza-examples wait --for=condition=Ready \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples wait --for=condition=Ready \
   kamiwazaplatform/kamiwaza --timeout=30m
 ```
 
@@ -90,22 +90,22 @@ for name in core-api core-etcd spicedb; do
   minimum=3
   if [[ $name == core-api ]]; then
     minimum=2
-    selector=$(kubectl -n kamiwaza-examples get platformscaletarget kamiwaza-application-api -o jsonpath='{.status.selector}')
+    selector=$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get platformscaletarget kamiwaza-application-api -o jsonpath='{.status.selector}')
   fi
-  kubectl -n kamiwaza-examples get pods -l "${selector:?}" -o json |
+  kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get pods -l "${selector:?}" -o json |
     jq -r '.items[] | select(.metadata.deletionTimestamp == null and
       any(.status.conditions[]?; .type=="Ready" and .status=="True")) |
       [.metadata.name,.metadata.uid,.spec.nodeName] | @tsv' |
     while read -r pod uid node; do
-      zone=$(kubectl get node "${node:?}" -o json | jq -er '.metadata.labels["topology.kubernetes.io/zone"] | strings | select(length>0)')
+      zone=$(kubectl --context "${EXPECTED_CONTEXT:?}" get node "${node:?}" -o json | jq -er '.metadata.labels["topology.kubernetes.io/zone"] | strings | select(length>0)')
       printf '%s\t%s\t%s\t%s\n' "$pod" "$uid" "$node" "${zone:?}"
     done >"$placement/$name"
   cat "$placement/$name"
   test "$(cut -f4 "$placement/$name" | sort -u | wc -l)" -ge "$minimum"
 done
-kubectl -n kamiwaza-examples get pdb
-kubectl -n kamiwaza-examples get platformscaletarget
-kubectl -n kamiwaza-examples get kamiwazaplatform kamiwaza \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get pdb
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get platformscaletarget
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatform kamiwaza \
   -o jsonpath='{range .status.advisories[*]}{.capability}{"\t"}{.reason}{"\n"}{end}'
 ```
 
@@ -125,17 +125,17 @@ Start a fresh probe on a disposable installation. Stop on a name collision. Open
 ```bash
 set -euo pipefail
 NS=kamiwaza-examples
-job_uid=$(kubectl create -f service-continuity-check.yaml -o jsonpath='{.metadata.uid}')
+job_uid=$(kubectl --context "${EXPECTED_CONTEXT:?}" create -f service-continuity-check.yaml -o jsonpath='{.metadata.uid}')
 # Second terminal:
-kubectl -n kamiwaza-examples logs -f job/service-continuity-check --pod-running-timeout=2m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples logs -f job/service-continuity-check --pod-running-timeout=2m
 ```
 
 In the first terminal, record all original UIDs. Verify that the selected Pod is a Ready Core API replica owned by this installation. Confirm the disruption budget permits one eviction.
 
 ```bash
-selector=$(kubectl -n "$NS" get platformscaletarget kamiwaza-application-api -o jsonpath='{.status.selector}')
+selector=$(kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" get platformscaletarget kamiwaza-application-api -o jsonpath='{.status.selector}')
 api_pods() {
-  kubectl -n "$NS" get pods -l "${selector:?}" -o json |
+  kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" get pods -l "${selector:?}" -o json |
     jq -e '[.items[] | select(.metadata.deletionTimestamp == null and
       any(.status.conditions[]?; .type=="Ready" and .status=="True")) |
       {name:.metadata.name,uid:.metadata.uid,node:.spec.nodeName}]'
@@ -150,22 +150,22 @@ After the first successful sample, evict the first listed replica only:
 pod=$(jq -er '.[0].name' <<<"$original")
 uid=$(jq -er '.[0].uid' <<<"$original")
 sample() {
-  kubectl -n "$NS" logs job/service-continuity-check | tail -1 | awk '/^healthy [0-9]+$/ {print $2}'
+  kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" logs job/service-continuity-check | tail -1 | awk '/^healthy [0-9]+$/ {print $2}'
 }
 start=$(sample)
 test "${start:?Wait for the first success}" -lt 300
 jq -n --arg name "$pod" --arg ns "$NS" --arg uid "$uid" \
   '{apiVersion:"policy/v1",kind:"Eviction",metadata:{name:$name,namespace:$ns},deleteOptions:{preconditions:{uid:$uid}}}' |
-  kubectl create --raw "/api/v1/namespaces/$NS/pods/$pod/eviction" -f -
-kubectl -n "$NS" wait --for=delete "pod/$pod" --timeout=2m
-kubectl -n "$NS" rollout status deployment/core-api --timeout=3m
+  kubectl --context "${EXPECTED_CONTEXT:?}" create --raw "/api/v1/namespaces/$NS/pods/$pod/eviction" -f -
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" wait --for=delete "pod/$pod" --timeout=2m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" rollout status deployment/core-api --timeout=3m
 api_pods | jq -e --argjson old "$original" '
   select(length >= ($old | length)) | map(select(.uid as $id | all($old[]; .uid != $id))) | select(length == 1)'
 recovered=$(sample)
 test "${recovered:?Probe already finished}" -lt 300
-kubectl -n "$NS" wait --for=condition=complete job/service-continuity-check --timeout=10m
-test "${job_uid:?}" = "$(kubectl -n "$NS" get job/service-continuity-check -o jsonpath='{.metadata.uid}')"
-kubectl -n "$NS" logs job/service-continuity-check | tail -2
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" wait --for=condition=complete job/service-continuity-check --timeout=10m
+test "${job_uid:?}" = "$(kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" get job/service-continuity-check -o jsonpath='{.metadata.uid}')"
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" logs job/service-continuity-check | tail -2
 ```
 
 Require `healthy 300` and the completion message from that same Job. Confirm the new UID and the node's zone against the placement inventory. A denied eviction or a probe that finishes too soon does not prove continuity. Sampling cannot rule out shorter interruptions.
@@ -180,7 +180,7 @@ The continuity Job expires automatically. Never delete a different Job by name. 
 
 ```bash
 jq -n --arg uid "${job_uid:?}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
-  kubectl delete --raw /apis/batch/v1/namespaces/kamiwaza-examples/jobs/service-continuity-check -f - >/dev/null
+  kubectl --context "${EXPECTED_CONTEXT:?}" delete --raw /apis/batch/v1/namespaces/kamiwaza-examples/jobs/service-continuity-check -f - >/dev/null
 ```
 
 In the original preview shell, restore only if the exercise revision is still current. Use the saved complete values, not the quickstart file. Review the restoration diff before applying:
@@ -188,8 +188,8 @@ In the original preview shell, restore only if the exercise revision is still cu
 ```bash
 test "$(revision)" = "${EXERCISE_REVISION:?}"
 restore=(kamiwaza "$CHART" -n kamiwaza-examples -f "$work/current.yaml")
-helm get manifest kamiwaza -n kamiwaza-examples --revision "$EXERCISE_REVISION" >"$work/exercise.yaml"
-helm template "${restore[@]}" --is-upgrade >"$work/restored.yaml"
+helm --kube-context "${EXPECTED_CONTEXT:?}" get manifest kamiwaza -n kamiwaza-examples --revision "$EXERCISE_REVISION" >"$work/exercise.yaml"
+helm --kube-context "${EXPECTED_CONTEXT:?}" template "${restore[@]}" --is-upgrade >"$work/restored.yaml"
 diff -u "$work/exercise.yaml" "$work/restored.yaml" || test "$?" -eq 1
 ```
 
@@ -197,8 +197,8 @@ Stop on drift. After approval:
 
 ```bash
 test "$(revision)" = "$EXERCISE_REVISION"
-helm upgrade "${restore[@]}" --timeout=10m
-helm -n kamiwaza-examples test kamiwaza --timeout=35m
+helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade "${restore[@]}" --timeout=10m
+helm --kube-context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples test kamiwaza --timeout=35m
 ```
 
 `RetainData` keeps every PVC. Volumes stay in the zone where they were

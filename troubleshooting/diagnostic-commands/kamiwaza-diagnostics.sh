@@ -90,12 +90,15 @@ else
   fi
   echo '  Conditions:'
   jq -r '.status.conditions[]? | [.type,.status,.reason] | @tsv' <<<"$snapshot" | indent
-  if jq -e '[.status.components[]?] as $parts |
-    (["applicationAPI","durableData","identityAndAccess"] - [$parts[].name] | length)==0 and
-    all($parts[]; .state=="Ready" or .state=="DisabledByPlan")' <<<"$snapshot" >/dev/null; then
+  if missing=$(jq -er '
+    [.status.components[]?] as $parts |
+    [(.spec.components // {} | to_entries[]) | select(.value.enabled==true) | .key] as $enabled |
+    ((["applicationAPI","durableData","identityAndAccess"] - [$parts[].name]) +
+      ($enabled - [$parts[] | select(.state=="Ready") | .name]) +
+      [$parts[] | select(.state!="Ready" and .state!="DisabledByPlan") | .name]) | unique | join(", ")' <<<"$snapshot") && [[ -z $missing ]]; then
     pass 'all reported components Ready or disabled by plan'
   else
-    fail 'component status missing or not Ready'
+    fail "component status missing or not Ready: ${missing:-invalid component data}"
     jq -r '.status.components[]? | [.name,.state,.reason,.message] | @tsv' <<<"$snapshot" | indent
   fi
   jq -r '.status.advisories[]? | [.capability,.reason,.message] | @tsv' <<<"$snapshot" | indent

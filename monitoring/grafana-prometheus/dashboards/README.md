@@ -1,6 +1,6 @@
 # Kamiwaza Grafana dashboards
 
-> [Grafana returned all ten resources. Live queries and visual checks remain open.](../../../VERIFICATION.md#grafana-dashboards)
+> [The 647ddb7 receipt covers earlier dashboards. Revised bodies need import, query and visual checks.](../../../VERIFICATION.md#grafana-dashboards)
 
 Ten Grafana dashboards for a platform reconciled by the Kamiwaza platform operator: eight for the platform, and two for the Tomo extension.
 
@@ -70,17 +70,27 @@ The sidecar loads ConfigMaps labelled `grafana_dashboard=1` into the **Kamiwaza*
 
 ## Install through the Grafana API
 
-For a Grafana 13 instance without the sidecar, create each dashboard through the v2 API with an account that can write dashboards:
+For Grafana 13 without the sidecar, use the approved HTTPS origin of the default organization and a private, host-specific netrc file with dashboard write access. Use Bash and jq. This creates only missing dashboards. A conflict stops the import. Compare any existing object with the intended body before a separately approved update.
 
 ```bash
+set -euo pipefail
+umask 077
+[[ ${GRAFANA_URL:?} == https://* ]]
+reply=$(mktemp)
+trap 'rm -f "$reply"' EXIT
 for dashboard in monitoring/grafana-prometheus/dashboards/*.json; do
-  curl -sS -u "$GRAFANA_USER:$GRAFANA_PASSWORD" -H 'Content-Type: application/json' \
-    --data-binary @"$dashboard" \
-    "$GRAFANA_URL/apis/dashboard.grafana.app/v2/namespaces/default/dashboards"
+  printf 'Creating %s\n' "$dashboard"
+  name=$(jq -er '.metadata.name | strings | select(length>0)' "$dashboard")
+  code=$(curl -sS --connect-timeout 5 --max-time 30 --netrc-file "${GRAFANA_NETRC:?}" \
+    -H 'Content-Type: application/json' --data-binary @"$dashboard" -o "$reply" -w '%{http_code}' \
+    "${GRAFANA_URL%/}/apis/dashboard.grafana.app/v2/namespaces/default/dashboards")
+  case $code in
+    201) jq -e --arg name "$name" '.kind=="Dashboard" and .metadata.name==$name' "$reply" >/dev/null ;;
+    409) echo "$dashboard already exists; review before replacing" >&2; exit 1 ;;
+    *) echo "$dashboard rejected: HTTP $code" >&2; exit 1 ;;
+  esac
 done
 ```
-
-`default` is the namespace of Grafana's default organization. Use `PUT .../dashboards/<name>` to replace a dashboard that already exists.
 
 ## Datasource requirements
 

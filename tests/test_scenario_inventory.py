@@ -80,13 +80,19 @@ class ScenarioInventoryTest(unittest.TestCase):
         index = visible(ROOT / "README.md")
         report = visible(ROOT / "VERIFICATION.md")
         self.assertIn("VERIFICATION.md", LINK.findall(index))
-        for source, text in (("README.md", index), ("VERIFICATION.md", report)):
+        for source in ROOT.rglob("*.md"):
+            if any(part.startswith(".") for part in source.relative_to(ROOT).parts):
+                continue
+            text = visible(source)
             for link in re.findall(r"\]\(([^)]+)\)", text):
                 if link.startswith(("https://", "http://", "mailto:")):
                     continue
                 name, _, fragment = link.partition("#")
-                path = ROOT / (name or source)
+                path = (source.parent / name).resolve() if name else source
+                self.assertTrue(path.is_relative_to(ROOT), link)
                 if path.is_dir():
+                    if not fragment:
+                        continue
                     path /= "README.md"
                 self.assertTrue(path.is_file(), link)
                 if fragment:

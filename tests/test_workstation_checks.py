@@ -48,13 +48,45 @@ kubectl() {
                 self.assertEqual(result.returncode == 0, uid == 'approved', result.stderr)
                 self.assertEqual(result.stdout.strip(), 'delete:approved:8' if uid == 'approved' else '')
 
+    def test_apply_and_rollback_ignore_other_helm_context(self):
+        apply = (ROOT / 'operations/apply-overrides-reinstall/README.md').read_text()
+        rollback = (ROOT / 'operator/upgrades/README.md').read_text()
+        preview, upgrade = re.findall(r'```bash\n(.*?)```', apply, re.S)[:2]
+        rollback = re.findall(r'```bash\n(.*?)```', rollback, re.S)[-1]
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / 'release.sh'
+            for command, action in [(preview + upgrade, 'upgrade'), (rollback, 'rollback')]:
+                script.write_text(command)
+                for identity in ('approved', 'replacement'):
+                    result = run(script, """
+helm() {
+  [[ $1 == --kube-context && $2 == fixture ]] || return 1
+  case " $* " in
+    *' status '*) echo '{"version":3,"info":{"status":"deployed"}}';;
+    *' upgrade '*) echo upgrade;;
+    *' rollback '*) echo rollback;;
+  esac
+}
+kubectl() {
+  if [[ $1 == config ]]; then echo fixture; return; fi
+  [[ $1 == --context && $2 == fixture ]] || return 1
+  if [[ $* == *' get '* ]]; then echo "$LIVE"; fi
+}
+""", TMPDIR=tmp, HELM_KUBECONTEXT='other', EXPECTED_CONTEXT='fixture', LIVE=identity,
+                                 TARGET='platform', OLD_UID='approved', EXPECTED_REVISION='3',
+                                 SOURCE_REVISION='2', CHART='local', OVERLAY='/dev/null')
+                    self.assertEqual(result.returncode == 0, identity == 'approved', result.stderr)
+                    self.assertEqual(action in result.stdout.splitlines(), identity == 'approved')
+
     def test_deletion_requires_original_uid_and_revision(self):
         guide = (ROOT / 'operator/deletion/README.md').read_text()
         baseline, uninstall = re.findall(r'```bash\n(.*?)```', guide, re.S)[:2]
-        guard = baseline.split('kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "${NS}" get pvc,secret')[0]
+        guard = baseline.split('timeout -k 5s')[0]
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / 'delete.sh'
             script.write_text(guard + uninstall)
+            inventory = Path(tmp) / 'expected'
+            inventory.write_text('PersistentVolumeClaim\tclaim\tone\nSecret\tcredential\ttwo\n')
             for uid, revision in [('original', '2'), ('replacement', '2'), ('original', '3')]:
                 result = run(script, """
 helm() {
@@ -67,11 +99,13 @@ helm() {
 kubectl() {
   case "$*" in
     'config current-context') echo fixture;;
+    *'get PersistentVolumeClaim claim'*) echo '{"kind":"PersistentVolumeClaim","metadata":{"name":"claim","uid":"one","labels":{"platform.kamiwaza.ai/uid":"original"}}}';;
+    *'get Secret credential'*) echo '{"kind":"Secret","metadata":{"name":"credential","uid":"two","labels":{"platform.kamiwaza.ai/uid":"original"}}}';;
     *'get kamiwazaplatform kamiwaza -o json')
       echo '{"metadata":{"uid":"'"$UID_NOW"'"},"spec":{"clusterID":"id","deletionPolicy":"RetainData"}}';;
   esac
 }
-""", TMPDIR=tmp, DB_DEADLINE='10', HELM_KUBECONTEXT='other', EXPECTED_CONTEXT='fixture', OLD_UID='original', EXPECTED_CLUSTER_ID='id', EXPECTED_REVISION='2', UID_NOW=uid, REV=revision)
+""", TMPDIR=tmp, RETAINED_INVENTORY=str(inventory), DB_DEADLINE='10', HELM_KUBECONTEXT='other', EXPECTED_CONTEXT='fixture', OLD_UID='original', EXPECTED_CLUSTER_ID='id', EXPECTED_REVISION='2', UID_NOW=uid, REV=revision)
                 approved = uid == 'original' and revision == '2'
                 self.assertEqual(result.returncode == 0, approved, result.stderr)
                 self.assertEqual('uninstalled' in result.stdout, approved)
@@ -221,7 +255,7 @@ kubectl() {
         self.assertNotIn('[OK] no ModelDeployments', result.stdout)
 
     def test_diagnostics_reject_stale_or_incomplete_platform_evidence(self):
-        for observed, complete in ((7, True), (8, False), (8, True)):
+        for observed, complete, catalog in ((7, True, False), (8, False, False), (8, True, False), (8, True, True)):
             components = [dict(name=name, state='Ready') for name in ('durableData', 'applicationAPI', 'identityAndAccess')]
             ready = dict(type='Ready', status='True', observedGeneration=observed)
             status = dict(conditions=[ready], observedGeneration=8, components=components if complete else [])
@@ -231,9 +265,13 @@ kubectl() {
   case "$*" in
     *'get kamiwazaplatform '*) echo "$SNAPSHOT";;
   esac
-}""", KAMIWAZA_PLATFORM='lab', SNAPSHOT=json.dumps(dict(metadata=dict(generation=8), status=status)))
+}""", KAMIWAZA_PLATFORM='lab', SNAPSHOT=json.dumps(dict(metadata=dict(generation=8), status=status,
+                spec=dict(components=dict(metadataCatalog=dict(enabled=catalog))))))
             self.assertEqual('Ready at current generation' in result.stdout, observed == 8)
-            self.assertEqual('component status missing' in result.stdout, not complete)
+            self.assertEqual('component status missing' in result.stdout, not complete or catalog)
+            if catalog:
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('metadataCatalog', result.stdout)
 
     def test_read_failures_reach_the_summary(self):
         result = run(DIAG, """

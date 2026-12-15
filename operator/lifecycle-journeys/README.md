@@ -45,7 +45,11 @@ kubectl apply --server-side --field-manager=legacy-helmfile -k adoption
 job=$(kubectl create -f adoption/pre-change-check.yaml -o json)
 name=$(jq -er .metadata.name <<<"$job")
 uid=$(jq -er .metadata.uid <<<"$job")
-kubectl -n "$NS" wait --for=condition=complete "job/$name" --timeout=5m
+printf 'Source check Job: %s UID %s\n' "$name" "$uid"
+if ! kubectl -n "$NS" wait --for=condition=complete "job/$name" --timeout=5m; then
+  printf 'Stop. Inspect Job %s only after matching UID %s.\n' "$name" "$uid" >&2
+  exit 1
+fi
 test "$uid" = "$(kubectl -n "$NS" get job "$name" -o jsonpath='{.metadata.uid}')"
 kubectl -n "${NS}" wait --for=jsonpath='{.status.phase}'=Bound pvc/legacy-core-data --timeout=5m
 kubectl -n "${NS}" get service/core-api pvc/legacy-core-data configmap/not-in-adoption-allowlist \

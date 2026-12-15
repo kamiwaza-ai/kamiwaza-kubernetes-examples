@@ -38,19 +38,29 @@ Use a private directory outside the checkout. Match both release identities and 
 
 ```bash
 set -euo pipefail
+# Set these values from the approved pre-upgrade installation record.
+check_release() {
+  test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
+  test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace kamiwaza-examples-system -o jsonpath='{.metadata.uid}')" = "${MANAGER_NS_UID:?}"
+  test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kamiwaza-examples get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')" = "${OLD_UID:?}"
+  helm --kube-context "$EXPECTED_CONTEXT" status "$1" -n "$2" -o json |
+    jq -e --arg rev "${3:?}" '.info.status=="deployed" and (.version|tostring)==$rev'
+}
+check_release kamiwaza-platform-operator kamiwaza-examples-system "${OP_REV:?}"
+check_release kamiwaza kamiwaza-examples "${EXPECTED_REVISION:?}"
 umask 077
 work=$(mktemp -d)
-helm history kamiwaza -n kamiwaza-examples
-helm get values kamiwaza -n kamiwaza-examples -o yaml >"$work/platform-values.before.yaml"
-helm status kamiwaza-platform-operator -n kamiwaza-examples-system
-helm history kamiwaza-platform-operator -n kamiwaza-examples-system
-helm get values kamiwaza-platform-operator -n kamiwaza-examples-system -o yaml \
+helm --kube-context "${EXPECTED_CONTEXT:?}" history kamiwaza -n kamiwaza-examples
+helm --kube-context "${EXPECTED_CONTEXT:?}" get values kamiwaza -n kamiwaza-examples -o yaml >"$work/platform-values.before.yaml"
+helm --kube-context "${EXPECTED_CONTEXT:?}" status kamiwaza-platform-operator -n kamiwaza-examples-system
+helm --kube-context "${EXPECTED_CONTEXT:?}" history kamiwaza-platform-operator -n kamiwaza-examples-system
+helm --kube-context "${EXPECTED_CONTEXT:?}" get values kamiwaza-platform-operator -n kamiwaza-examples-system -o yaml \
   >"$work/operator-values.before.yaml"
 cp "$work/operator-values.before.yaml" "$work/operator-values.target.yaml"
 cp "$work/platform-values.before.yaml" "$work/platform-values.target.yaml"
-kubectl -n kamiwaza-examples-system get deployment kamiwaza-platform-operator \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system get deployment kamiwaza-platform-operator \
   -o custom-columns=IMAGE:.spec.template.spec.containers[0].image,AVAILABLE:.status.availableReplicas
-kubectl get crd \
+kubectl --context "${EXPECTED_CONTEXT:?}" get crd \
   kamiwazaplatforms.platform.kamiwaza.ai \
   platformscaletargets.platform.kamiwaza.ai \
   extensions.extensions.kamiwaza.io \
@@ -59,7 +69,7 @@ kubectl get crd \
   kamiwazaextensions.extensions.kamiwaza.io \
   modeldeployments.serving.kamiwaza.io \
   -o custom-columns=NAME:.metadata.name,STORED_VERSIONS:.status.storedVersions
-kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
   -o custom-columns=DESIRED:.status.desiredVersion,CURRENT:.status.currentVersion,OPERATOR:.status.operatorVersion,POLICY:.status.adminPolicyRevision
 ```
 
@@ -72,8 +82,8 @@ values.
 ```bash
 : "${CHART_REPOSITORY:?Set the signed target repository}" "${CHART_VERSION:?Set the exact target chart version}"
 for chart in kamiwaza-platform-operator kamiwaza-platform; do
-  helm show chart "$CHART_REPOSITORY/$chart" --version "$CHART_VERSION"
-  helm show values "$CHART_REPOSITORY/$chart" --version "$CHART_VERSION" >"$work/$chart.defaults.yaml"
+  helm --kube-context "${EXPECTED_CONTEXT:?}" show chart "$CHART_REPOSITORY/$chart" --version "$CHART_VERSION"
+  helm --kube-context "${EXPECTED_CONTEXT:?}" show values "$CHART_REPOSITORY/$chart" --version "$CHART_VERSION" >"$work/$chart.defaults.yaml"
 done
 ```
 
@@ -82,10 +92,10 @@ Reconcile each `.target.yaml` file with the target schema and defaults. Set the 
 ```bash
 operator_args=(kamiwaza-platform-operator "$CHART_REPOSITORY/kamiwaza-platform-operator" --version "$CHART_VERSION" --namespace kamiwaza-examples-system --values "$work/operator-values.target.yaml")
 platform_args=(kamiwaza "$CHART_REPOSITORY/kamiwaza-platform" --version "$CHART_VERSION" --namespace kamiwaza-examples --values "$work/platform-values.target.yaml")
-helm template "${operator_args[@]}" >"$work/operator.next"
-helm template "${platform_args[@]}" >"$work/platform.next"
-helm get manifest kamiwaza-platform-operator -n kamiwaza-examples-system >"$work/operator.live"
-helm get manifest kamiwaza -n kamiwaza-examples >"$work/platform.live"
+helm --kube-context "${EXPECTED_CONTEXT:?}" template "${operator_args[@]}" >"$work/operator.next"
+helm --kube-context "${EXPECTED_CONTEXT:?}" template "${platform_args[@]}" >"$work/platform.next"
+helm --kube-context "${EXPECTED_CONTEXT:?}" get manifest kamiwaza-platform-operator -n kamiwaza-examples-system >"$work/operator.live"
+helm --kube-context "${EXPECTED_CONTEXT:?}" get manifest kamiwaza -n kamiwaza-examples >"$work/platform.live"
 for release in operator platform; do
   diff -u "$work/$release.live" "$work/$release.next" || test "$?" -eq 1
 done
@@ -105,7 +115,8 @@ revision. A changed policy needs a new `adminPolicy.revision`.
 ## 3. Upgrade the operator release
 
 ```bash
-helm upgrade "${operator_args[@]}" \
+check_release kamiwaza-platform-operator kamiwaza-examples-system "$OP_REV"
+helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade "${operator_args[@]}" \
   --rollback-on-failure \
   --timeout=10m
 ```
@@ -125,8 +136,9 @@ the platform values against the schema the new manager serves. Prove
 readiness with `helm test`:
 
 ```bash
-helm upgrade "${platform_args[@]}" --timeout=5m
-helm test kamiwaza --namespace kamiwaza-examples --timeout 35m
+check_release kamiwaza kamiwaza-examples "$EXPECTED_REVISION"
+helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade "${platform_args[@]}" --timeout=5m
+helm --kube-context "${EXPECTED_CONTEXT:?}" test kamiwaza --namespace kamiwaza-examples --timeout 35m
 ```
 
 A new platform chart can change `spec.version` and the reviewed pins. A change
@@ -136,17 +148,17 @@ of `spec.version` is a platform upgrade. Follow the
 ## 5. Verify
 
 ```bash
-helm status kamiwaza-platform-operator -n kamiwaza-examples-system
-kubectl -n kamiwaza-examples-system rollout status \
+helm --kube-context "${EXPECTED_CONTEXT:?}" status kamiwaza-platform-operator -n kamiwaza-examples-system
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system rollout status \
   deployment/kamiwaza-platform-operator \
   --timeout=5m
-kubectl -n kamiwaza-examples-system logs \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system logs \
   deployment/kamiwaza-platform-operator \
   --since=10m
-kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai \
   -o 'custom-columns=NAME:.metadata.name,OPERATOR:.status.operatorVersion,POLICY:.status.adminPolicyRevision,READY:.status.conditions[?(@.type=="Ready")].status'
-kubectl -n kamiwaza-examples get extensions.extensions.kamiwaza.io,kamiwazaextensions.extensions.kamiwaza.io
-kubectl -n kamiwaza-examples get modeldeployments.serving.kamiwaza.io
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get extensions.extensions.kamiwaza.io,kamiwazaextensions.extensions.kamiwaza.io
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get modeldeployments.serving.kamiwaza.io
 ```
 
 Require one manager Deployment, the expected digest-pinned image, healthy

@@ -26,7 +26,7 @@ Assumed for most scenarios unless stated otherwise:
 | Helm 4.2 or later  | Required for the operator and platform chart workflows.                                                    |
 | Kustomize          | Available through `kubectl apply -k` for scenario resources.                                               |
 
-Choose the environment **before installing or upgrading a release**. Check the scenario prerequisites. Use the [operator quickstart](operator/quickstart/#4-install-the-shared-manager) only in the selected environment. Never apply an overlay for a dedicated manager to a shared release. The [identity outage case](operator/failure-diagnosis/#identity-dependency-outage) requires a dedicated manager and a disposable platform.
+Choose the environment **before installing or upgrading a release**. Check the scenario prerequisites. Use the [operator quickstart](operator/quickstart/) only in the selected environment. Never apply an overlay for a dedicated manager to a shared release. The [identity outage case](operator/failure-diagnosis/#identity-dependency-outage) requires a dedicated manager and a disposable platform.
 
 **Clone this repository:**
 

@@ -27,6 +27,7 @@ A reinstall with the same `spec.clusterID` binds retained data to the new platfo
 - The [quickstart](../quickstart/) platform release `kamiwaza` is installed in namespace `kamiwaza-examples`, reports `Ready=True`, and its values declare `spec.clusterID`.
 - Keep the complete installed platform values, including all overlays, in a private `platform-values.local.yaml` outside the checkout. Keep an exclusive change window through deletion. Set `EXPECTED_CONTEXT`, `OLD_UID`, `EXPECTED_REVISION` and `EXPECTED_CLUSTER_ID` from the approved installation record, never from a fresh lookup.
 - GNU timeout and a positive site-sized `DB_DEADLINE` in seconds for each database command. Exit 124 or 137 is a timeout, not a valid reading. Stop on any failed or empty query.
+- Set `RETAINED_INVENTORY` to the approved, complete `retained.tsv` from installation. Reconcile legitimate additions against the approved installation changes. Never derive the expected list from a deletion-time selector. An old-label credential requires administrator reconciliation before uninstall.
 - Permission to `exec` into the database pods, to read the PostgreSQL system identifier.
 
 ## 1. Confirm the policy and capture the baseline
@@ -47,10 +48,22 @@ check_install() {
     jq -e --arg uid "${OLD_UID:?}" --arg cluster "${EXPECTED_CLUSTER_ID:?}" '
       .metadata.uid == $uid and .spec.clusterID == $cluster and .spec.deletionPolicy == "RetainData"' >/dev/null
 }
+retained() {
+  local kind name uid owner=${1:?}
+  while IFS=$'\t' read -r kind name uid; do
+    [[ $kind == PersistentVolumeClaim || $kind == Secret ]] || return 1
+    kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NS" get "$kind" "${name:?}" -o json |
+      jq -er --arg owner "$owner" --arg uid "${uid:?}" '
+        select(.metadata.uid==$uid and .metadata.deletionTimestamp==null and .metadata.labels["platform.kamiwaza.ai/uid"]==$owner) |
+        [.kind,.metadata.name,.metadata.uid] | @tsv' || return 1
+  done <"$baseline/expected.tsv"
+}
 check_install
-kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "${NS}" get pvc,secret -l "platform.kamiwaza.ai/uid=${OLD_UID}" \
-  -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid,VERSION:.metadata.resourceVersion \
-  > "$baseline"/deletion-retained-before.txt
+cp "${RETAINED_INVENTORY:?}" "$baseline/expected.tsv"
+grep -q '^PersistentVolumeClaim[[:space:]]' "$baseline/expected.tsv"
+grep -q '^Secret[[:space:]]' "$baseline/expected.tsv"
+retained "$OLD_UID" >"$baseline/deletion-retained-before.txt"
+cmp "$baseline/expected.tsv" "$baseline/deletion-retained-before.txt"
 timeout -k 5s "${DB_DEADLINE:?}" kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "${NS}" exec core-postgres-0 -- \
   psql -U core -d postgres -tAc 'select system_identifier from pg_control_system()' \
   > "$baseline"/deletion-core-db-before.txt
@@ -72,6 +85,7 @@ Do not uninstall the operator release first. The manager must run the platform f
 
 ```bash
 check_install
+retained "$OLD_UID" | cmp "$baseline/expected.tsv" -
 helm --kube-context "$EXPECTED_CONTEXT" -n "${NS}" uninstall kamiwaza
 kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "${NS}" get kamiwazaplatform kamiwaza --ignore-not-found \
   -o jsonpath='{range .status.retainedResources[*]}{.identity.kind}{"\t"}{.identity.name}{"\t"}{.reason}{"\n"}{end}'
@@ -83,9 +97,7 @@ The optional inventory read prints nothing if deletion has completed. Other API 
 ## 3. Verify retention and isolation
 
 ```bash
-kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "${NS}" get pvc,secret -l "platform.kamiwaza.ai/uid=${OLD_UID}" \
-  -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid,VERSION:.metadata.resourceVersion \
-  > "$baseline"/deletion-retained-after.txt
+retained "$OLD_UID" >"$baseline/deletion-retained-after.txt"
 diff "$baseline"/deletion-retained-before.txt "$baseline"/deletion-retained-after.txt
 kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "${NS}" get kamiwazaextensions.extensions.kamiwaza.io,extensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io \
   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid \
@@ -106,7 +118,8 @@ helm --kube-context "$EXPECTED_CONTEXT" install kamiwaza "${PLATFORM_CHART:?Set 
   --values "${RECOVERY_VALUES:?Set the private complete platform values path}"
 helm --kube-context "$EXPECTED_CONTEXT" -n "${NS}" test kamiwaza --timeout 35m
 NEW_UID="$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')"
-test "${NEW_UID}" != "${OLD_UID}"
+test "${NEW_UID:?}" != "${OLD_UID}"
+retained "$NEW_UID" | cmp "$baseline/expected.tsv" -
 ```
 
 `helm test` passes only when the platform reports `Ready=True` for its current generation.
@@ -128,7 +141,7 @@ timeout -k 5s "${DB_DEADLINE:?}" kubectl --context "$EXPECTED_CONTEXT" --request
 Pass criteria:
 
 - Every PVC and Secret UID from `"$baseline"/deletion-retained-before.txt` now carries the new platform UID label.
-- No PVC or Secret still carries the old platform UID label. Known operator gap: the generated `kamiwaza-svc-credentials` Secret keeps the old label, because the operator's retained Secret list does not name it. Record it if it shows. A later `DeleteAll` does not select it.
+- No PVC or Secret still carries the old platform UID label. Known operator gap: the generated `kamiwaza-svc-credentials` Secret keeps the old label, because the operator's retained Secret list does not name it. Stop and report it if present. Do not relabel it or authorize destructive cleanup. A later `DeleteAll` does not select it.
 - Both database system identifiers are unchanged.
 - You can sign in with the same administrator credential as before.
 

@@ -4,6 +4,7 @@ metadata:
   generateName: legacy-service-check-
   namespace: kamiwaza-examples
 spec:
+  activeDeadlineSeconds: 240
   backoffLimit: 2
   ttlSecondsAfterFinished: 600
   template:
@@ -20,9 +21,9 @@ spec:
           image: docker.io/curlimages/curl@sha256:463eaf60785eb2ed151afc79f8567011c3967d5cad7af5f14c336f22fbcbfb85
           command: [sh, -ec]
           args:
-            [
-              'test "$(curl --fail --silent --show-error --retry 8 --retry-all-errors http://core-api:7777/)" = legacy-source-ready',
-            ]
+            - >-
+              test "$(curl --fail --silent --show-error --connect-timeout 3 --max-time 10
+              --retry-max-time 60 --retry 8 --retry-all-errors http://core-api:7777/)" = legacy-source-ready
           resources:
             requests: { cpu: 10m, memory: 16Mi }
             limits: { cpu: 50m, memory: 32Mi }

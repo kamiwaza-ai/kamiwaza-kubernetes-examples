@@ -2,6 +2,7 @@ import base64
 import io
 import json
 import os
+import re
 import unittest
 import urllib.error
 from pathlib import Path
@@ -36,6 +37,16 @@ def run_check(path, replies):
 
 
 class JobTest(unittest.TestCase):
+    def test_source_service_check_finishes_before_workstation_deadline(self):
+        job = yaml.safe_load((ROOT / "operator/lifecycle-journeys/adoption/pre-change-check.yaml").read_text())
+        deadline = job["spec"]["activeDeadlineSeconds"]
+        self.assertTrue(0 < deadline < 300)
+        check = job["spec"]["template"]["spec"]["containers"][0]["args"][0]
+        for option in ("--connect-timeout", "--max-time", "--retry-max-time"):
+            value = re.search(rf"{option} (\d+)\b", check)
+            self.assertIsNotNone(value, option)
+            self.assertTrue(0 < int(value[1]) < deadline)
+
     def test_worker_isolation_applies_to_every_container(self):
         job = "extensions/isolated-tool-sandbox/tool-check.yaml"
         labels = {"kamiwaza.io/sandbox": "true", "kamiwaza.io/parent-extension": "isolated-tool"}
