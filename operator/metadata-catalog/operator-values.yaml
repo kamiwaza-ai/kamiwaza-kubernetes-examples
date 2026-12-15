@@ -33,7 +33,7 @@ adminPolicy:
   images:
     requireDigests: true
     allowedRepositoryPrefixes:
-      - ghcr.io/kamiwaza-internal/
+      - registry.example.invalid/
       - cgr.dev/kamiwaza/
       - ghcr.io/authzed/
     pullSecretNames:

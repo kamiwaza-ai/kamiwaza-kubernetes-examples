@@ -2,6 +2,8 @@
 
 > [Content survived replacement on 1 GiB. The 100 GiB setup and trusted node pull remain untested.](../../VERIFICATION.md#registry)
 
+Before using these manifests, [prepare release images](../../README.md#prepare-release-images) in a private copy. Stop if any image or allowed prefix still uses `registry.example.invalid/`.
+
 Deploy a small authenticated OCI registry for isolated development clusters.
 
 **Tags:** #operator #registry #development #storage
@@ -16,9 +18,19 @@ This registry is external substrate. It has no `KamiwazaPlatform` owner referenc
 - Access to the release-pinned registry image.
 - `htpasswd` for the lab credential procedure below.
 
-Copy the manifest and replace `example-rwo` with the approved StorageClass:
+This path creates a new registry only. For any existing resource, stop before creating credentials. Use a separately approved integration with the existing registry instead. Set `REGISTRY_NS_UID` from the approved installation record, then copy the manifest and replace `example-rwo` with the approved StorageClass:
 
 ```bash
+set -euo pipefail
+umask 077
+test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
+registry_target() {
+  test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace kamiwaza-examples -o jsonpath='{.metadata.uid}')" = "${REGISTRY_NS_UID:?}"
+}
+registry_target
+[[ ${REGISTRY_IMAGE:?Set the complete verified inventory reference} =~ ^[^@[:space:]]+@sha256:[a-f0-9]{64}$ ]]
+[[ $REGISTRY_IMAGE != registry.example.invalid/* ]]
+test "$(awk '$1=="image:" {print $2}' registry.yaml)" = "$REGISTRY_IMAGE"
 cp registry.yaml registry.local.yaml
 sed -i "s/example-rwo/${KAMIWAZA_STORAGE_CLASS:?Set KAMIWAZA_STORAGE_CLASS}/g" \
   registry.local.yaml
@@ -31,8 +43,11 @@ For production, project credentials from the approved secret authority. For an i
 ```bash
 set -euo pipefail
 umask 077
+registry_target
+existing=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kamiwaza-examples get -f registry.local.yaml --ignore-not-found -o name)
+test -z "$existing"
 for secret in registry-htpasswd kamiwaza-registry-credentials; do
-  existing=$(kubectl -n kamiwaza-examples get secret "$secret" --ignore-not-found -o name)
+  existing=$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get secret "$secret" --ignore-not-found -o name)
   if [[ -n $existing ]]; then echo 'Existing registry credentials: stop for review' >&2; exit 1; fi
 done
 secret_receipts=$(mktemp)
@@ -49,11 +64,11 @@ printf '%s' "${REGISTRY_PASSWORD}" >"${CREDENTIAL_DIR}/password"
 printf '%s\n' "${REGISTRY_PASSWORD}" | \
   htpasswd -cBi "${CREDENTIAL_DIR}/htpasswd" "${REGISTRY_USERNAME}"
 
-kubectl -n kamiwaza-examples create secret generic registry-htpasswd \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples create secret generic registry-htpasswd \
   --from-file=htpasswd="${CREDENTIAL_DIR}/htpasswd" \
   -o jsonpath='{.metadata.name}{" "}{.metadata.uid}{"\n"}' >>"$secret_receipts"
 
-kubectl -n kamiwaza-examples create secret generic kamiwaza-registry-credentials \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples create secret generic kamiwaza-registry-credentials \
   --from-file=username="${CREDENTIAL_DIR}/username" \
   --from-file=password="${CREDENTIAL_DIR}/password" \
   -o jsonpath='{.metadata.name}{" "}{.metadata.uid}{"\n"}' >>"$secret_receipts"
@@ -67,20 +82,26 @@ On any failure stop. Preserve successful receipts. Review only the recorded UIDs
 
 The first Secret configures the registry. The second is the target-local credential reference named by immutable admin policy. The operator references it but never owns or mutates its data.
 
-## Preview and apply
+## Preview and create
 
 ```bash
-rc=0
-kubectl diff --server-side -f registry.local.yaml || rc=$?
-if ((rc > 1)); then echo 'Preview failed' >&2; exit "$rc"; fi
+registry_target
+registry_receipts=$(mktemp -d)
+printf 'Registry receipts: %s\n' "$registry_receipts"
+cp registry.local.yaml "$registry_receipts/approved.yaml"
+kubectl --context "$EXPECTED_CONTEXT" --request-timeout=30s -n kamiwaza-examples create --dry-run=server -f "$registry_receipts/approved.yaml" -o name
+sha256sum "$registry_receipts/approved.yaml"
 ```
 
-Review differences (exit 1) or confirm no change (exit 0). Stop on errors. Apply separately after approval.
+Review the complete file and record its SHA-256 separately. Require exactly the five expected resources, approved image and StorageClass. On any conflict or unknown result, stop and reconcile the recorded creations. Do not rerun creation against existing resources.
 
 ```bash
-kubectl apply --server-side \
-  --field-manager=kamiwaza-registry-admin \
-  -f registry.local.yaml
+registry_target
+test "$(sha256sum "$registry_receipts/approved.yaml" | cut -d' ' -f1)" = "${APPROVED_REGISTRY_SHA:?}"
+kubectl --context "$EXPECTED_CONTEXT" --request-timeout=30s -n kamiwaza-examples create \
+  --field-manager=kamiwaza-registry-admin -f "$registry_receipts/approved.yaml" \
+  -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' >"$registry_receipts/created"
+test "$(wc -l <"$registry_receipts/created")" = 5
 ```
 
 ## Verify
@@ -88,10 +109,10 @@ kubectl apply --server-side \
 In one terminal:
 
 ```bash
-kubectl -n kamiwaza-examples rollout status deployment/registry --timeout=5m
-kubectl -n kamiwaza-examples get service registry
-kubectl -n kamiwaza-examples get pvc registry-data
-kubectl -n kamiwaza-examples port-forward service/registry 5000:5000
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples rollout status deployment/registry --timeout=5m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get service registry
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get pvc registry-data
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples port-forward service/registry 5000:5000
 ```
 
 From another terminal, the unauthenticated probe should return HTTP `401`:
@@ -112,8 +133,8 @@ A 401 proves reachability and refusal, not a successful login. Use an approved O
 ```bash
 set -euo pipefail
 ns=kamiwaza-examples
-kubectl -n "$ns" get deployment/registry pvc/registry-data -o custom-columns=NAME:.metadata.name,UID:.metadata.uid
-kubectl -n "$ns" get pods -l app.kubernetes.io/name=registry -o custom-columns=NAME:.metadata.name,UID:.metadata.uid
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "$ns" get deployment/registry pvc/registry-data -o custom-columns=NAME:.metadata.name,UID:.metadata.uid
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "$ns" get pods -l app.kubernetes.io/name=registry -o custom-columns=NAME:.metadata.name,UID:.metadata.uid
 ```
 
 After comparing with the recorded identities:
@@ -121,9 +142,9 @@ After comparing with the recorded identities:
 ```bash
 jq -n --arg name "${REGISTRY_POD:?Set the test Pod name}" --arg uid "${REGISTRY_POD_UID:?Set the recorded Pod UID}" \
   '{apiVersion:"policy/v1",kind:"Eviction",metadata:{name:$name,namespace:"kamiwaza-examples"},deleteOptions:{preconditions:{uid:$uid}}}' |
-  kubectl create --raw "/api/v1/namespaces/kamiwaza-examples/pods/$REGISTRY_POD/eviction" -f -
-kubectl -n "$ns" wait --for=delete "pod/$REGISTRY_POD" --timeout=2m
-kubectl -n "$ns" rollout status deployment/registry --timeout=5m
+  kubectl --context "${EXPECTED_CONTEXT:?}" create --raw "/api/v1/namespaces/kamiwaza-examples/pods/$REGISTRY_POD/eviction" -f -
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "$ns" wait --for=delete "pod/$REGISTRY_POD" --timeout=2m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "$ns" rollout status deployment/registry --timeout=5m
 ```
 
 Repeat the inventory. Require a different Ready Pod UID and unchanged Deployment and bound claim UIDs. Restart the forward and repeat the authenticated fetch by digest into an empty client cache. Compare the raw manifest and blob to the originals with `sha256sum` and `cmp`. Fail on any mismatch. This verifies persistence, not a trusted node pull or model integration.
@@ -148,7 +169,7 @@ The admin policy is immutable. A changed policy needs a new `revision`.
 Record the installed revision and verify its chart and namespace. Build a private overlay with only the approved `adminPolicy.modelRegistry` settings and a new revision. Review the rendered change against the installed values, including image pins, pull Secrets and watch lists. Stop if another revision intervenes or an existing artifact store would be displaced.
 
 ```bash
-helm upgrade kamiwaza-platform-operator "${OPERATOR_CHART:?Use the exact installed chart}" \
+helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza-platform-operator "${OPERATOR_CHART:?Use the exact installed chart}" \
   --namespace kamiwaza-examples-system --reuse-values \
   --values "${REGISTRY_VALUES:?Set the reviewed registry overlay path}" \
   --rollback-on-failure --timeout=10m
@@ -165,9 +186,9 @@ the component reports `DisabledByPlan` with reason `ModelArtifactReviewUnset`.
 That is the expected result for this lab:
 
 ```bash
-kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
   -o jsonpath='{range .status.components[?(@.name=="modelArtifacts")]}{.state}{"\t"}{.reason}{"\n"}{end}'
-kubectl -n kamiwaza-examples get configmap core-config \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get configmap core-config \
   -o jsonpath='{.data.KAMIWAZA_MODEL_REGISTRY}{"\n"}'
 ```
 
@@ -178,8 +199,17 @@ Deployment, Service, ConfigMap, and ServiceAccount. PVC and Secret deletion are
 separate administrator decisions:
 
 ```bash
-kubectl -n kamiwaza-examples delete --ignore-not-found \
-  deployment/registry service/registry configmap/registry-config serviceaccount/registry
+registry_target
+registry_delete() {
+  local uid
+  uid=$(awk -v kind="$1" -v name="$2" '$1==kind && $2==name && NF==3 {print $3; n++} END {exit n!=1}' "${registry_receipts:?}/created")
+  jq -n --arg uid "${uid:?}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
+    kubectl --context "$EXPECTED_CONTEXT" --request-timeout=30s delete --raw "$3/$2" -f - >/dev/null
+}
+registry_delete Deployment registry /apis/apps/v1/namespaces/kamiwaza-examples/deployments
+registry_delete Service registry /api/v1/namespaces/kamiwaza-examples/services
+registry_delete ConfigMap registry-config /api/v1/namespaces/kamiwaza-examples/configmaps
+registry_delete ServiceAccount registry /api/v1/namespaces/kamiwaza-examples/serviceaccounts
 ```
 
 Review and delete `registry-data`, `registry-htpasswd`, and `kamiwaza-registry-credentials` only under the approved data-retention procedure.

@@ -21,6 +21,10 @@ Of 63 previous entries, 12 were retired, not passed:
 - The historical Helmfile trust guide, demonstration PKI, edge anchor, extensions overview, trust webhook, external model proof of concept, ingress override and two offline Kaizen patches do not apply to the operator. Use [CA trust](security/tls-trust/), [egress](security/egress/) and [external TLS](security/external-edge/).
 - The privileged debug Pod required broad access. Use [scoped diagnostics](troubleshooting/diagnostic-commands/) instead.
 
+## Offline receipt revisions
+
+The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD when the command ran. For measurements on an edited tree it is the **base**, not necessarily the tested source. In particular, inventory hash `67d2be3331dd61fb` and workstation hash `73b69d1b0e605b76` ran over edits based on `8ba0afe`. Their tested files are in `4b3fa985983f7021d80249ac7f9a442635a5c6fe`. Check out that revision, use the covered files and commands from its ledger, and compare its mutation reports. Timestamps refer to the original offline runs, not a release or a live test.
+
 ## Platform and lifecycle
 
 ### [Quickstart](operator/quickstart/)

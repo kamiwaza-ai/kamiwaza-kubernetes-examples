@@ -25,7 +25,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: server
-          image: ghcr.io/kamiwaza-internal/containers/images/model-fetch@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          image: registry.example.invalid/containers/images/model-fetch@sha256:0000000000000000000000000000000000000000000000000000000000000000
           command:
             - sleep
             - "2147483647"

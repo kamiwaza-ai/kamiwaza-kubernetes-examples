@@ -102,7 +102,8 @@ for action in grant withdraw; do
   "${manager[@]}" template "${manager_args[@]}" --is-upgrade -f "$record/$action.yaml" >"$record/$action.rendered"
   diff -u "$record/live.yaml" "$record/$action.rendered" >"$record/$action.diff" || test "$?" = 1
 done
-sha256sum "$record"/{baseline.json,grant.yaml,withdraw.yaml,live.yaml,grant.rendered,withdraw.rendered} "$edge/inputs" >"$record/manager.inputs"
+printf '%s\n' "$EXPECTED_CONTEXT" "$MANAGER_NS_UID" "$MANAGER_REVISION" >"$record/manager.target"
+sha256sum "$OPERATOR_CHART" "$record"/{manager.target,baseline.json,grant.yaml,withdraw.yaml,live.yaml,grant.rendered,withdraw.rendered} >"$record/manager.inputs"
 sha256sum "$record/manager.inputs"
 ```
 
@@ -113,7 +114,14 @@ manager_change() {
   local action=$1 revision=$2
   test "$(sha256sum "$record/manager.inputs" | cut -d' ' -f1)" = "${MANAGER_INPUTS_SHA:?}"
   sha256sum -c "$record/manager.inputs" --status
-  sha256sum -c "$edge/inputs" --status
+  printf '%s\n' "$EXPECTED_CONTEXT" "$MANAGER_NS_UID" "$MANAGER_REVISION" | cmp "$record/manager.target" -
+  if [[ $action == grant ]]; then
+    sha256sum -c "$edge/inputs" --status
+    test "$revision" = "$MANAGER_REVISION"
+  else
+    test "$action" = withdraw
+    test "$revision" = "${APPROVED_GRANT_REVISION:?}"
+  fi
   manager_target "$revision"
   "${manager[@]}" upgrade "${manager_args[@]}" --reset-values -f "$record/$action.yaml" --timeout=5m -o json |
     jq -er 'select(.info.status=="deployed") | .version' >"$record/$action.revision"
@@ -121,7 +129,10 @@ manager_change() {
   kubectl --context "$EXPECTED_CONTEXT" -n kamiwaza-examples-system rollout status deployment/kamiwaza-platform-operator --timeout=5m
 }
 manager_change grant "$MANAGER_REVISION"
+cat "$record/grant.revision"
 ```
+
+Record this returned revision independently as `APPROVED_GRANT_REVISION`. Supply it and the manager input hash to the standby administrator. Withdraw with `manager_change withdraw "$(<"$record/grant.revision")"` even if the platform preview files are gone. The frozen manager chart, target and baseline must remain available.
 
 ## 3. Create platform intent in Preview mode
 

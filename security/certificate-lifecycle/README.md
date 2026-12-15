@@ -2,6 +2,8 @@
 
 > [Eight lab Certificates reached Ready. Renewal and consumer transition remain untested.](../../VERIFICATION.md#certificate-lifecycle)
 
+Before using these manifests, [prepare release images](../../README.md#prepare-release-images) in a private copy. Stop if any image or allowed prefix still uses `registry.example.invalid/`.
+
 ## Purpose
 
 Validate the three transport authorities without moving ownership between them: platform-issued, external-controller-issued, and administrator-supplied. Exercise renewal and key replacement through annotation requests on the `KamiwazaPlatform`.

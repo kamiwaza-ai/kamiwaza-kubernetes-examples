@@ -161,15 +161,37 @@ No mapper assigns a group, role, or tenant the directory does not state. A user 
 
 1. Copy **`user-template.ldif`** and replace the placeholders.
 2. Omit the **`demo-engineering`** block unless that group already exists.
-3. Apply with **`ldapmodify`** as the directory manager, then set the password with `ldappasswd`:
+3. Use the approved lab only. Set `EXPECTED_CONTEXT`, `LDAP_NS_UID` and `LDAP_DEPLOYMENT_UID` from the original creation record. Keep the lab exclusive. Stop if the Pod changes. Run from the directory containing your private `MY.ldif`:
 
 ```bash
-POD="$(kubectl get pod -n ldap -l app=openldap -o jsonpath='{.items[0].metadata.name}')"
-kubectl cp MY.ldif "ldap/${POD}:/tmp/MY.ldif"
-kubectl -n ldap exec -it "$POD" -- ldapmodify -x -W -H ldap://127.0.0.1:389 \
-  -D "cn=admin,dc=kamiwaza,dc=local" -f /tmp/MY.ldif
-kubectl -n ldap exec -it "$POD" -- ldappasswd -x -W -H ldap://127.0.0.1:389 \
-  -D "cn=admin,dc=kamiwaza,dc=local" -S "uid=<uid>,ou=people,dc=kamiwaza,dc=local"
+set -euo pipefail
+lab=(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n ldap)
+lab_pod() {
+  local pod rs
+  test "$(kubectl config current-context)" = "$EXPECTED_CONTEXT" || return 1
+  test "$("${lab[@]}" get namespace ldap -o jsonpath='{.metadata.uid}')" = "${LDAP_NS_UID:?}" || return 1
+  test "$("${lab[@]}" get deployment openldap -o jsonpath='{.metadata.uid}')" = "${LDAP_DEPLOYMENT_UID:?}" || return 1
+  pod=$("${lab[@]}" get pods -l app=openldap -o json | jq -ec '
+    select(.items|length==1) | .items[0] | select(.metadata.deletionTimestamp==null and
+      any(.status.containerStatuses[]; .name=="openldap" and .ready==true))') || return 1
+  rs=$(jq -ec '.metadata.ownerReferences[] | select(.controller and .kind=="ReplicaSet")' <<<"$pod") || return 1
+  "${lab[@]}" get replicaset "$(jq -er .name <<<"$rs")" -o json |
+    jq -e --argjson rs "$rs" --arg owner "$LDAP_DEPLOYMENT_UID" '
+      .metadata.uid==$rs.uid and any(.metadata.ownerReferences[]; .controller and .kind=="Deployment" and .uid==$owner)' >/dev/null || return 1
+  jq -er '[.metadata.name,.metadata.uid] | @tsv' <<<"$pod"
+}
+original=$(lab_pod)
+read -r pod uid <<<"$original"
+remote="/tmp/${uid:?}.ldif"
+"${lab[@]}" cp -c openldap MY.ldif "$pod:$remote"
+test "$(lab_pod)" = "$original"
+"${lab[@]}" exec -it "$pod" -c openldap -- ldapmodify -x -W -H ldap://127.0.0.1:389 \
+  -D "cn=admin,dc=kamiwaza,dc=local" -f "$remote"
+test "$(lab_pod)" = "$original"
+"${lab[@]}" exec "$pod" -c openldap -- rm -f "$remote"
+test "$(lab_pod)" = "$original"
+"${lab[@]}" exec -it "$pod" -c openldap -- ldappasswd -x -W -H ldap://127.0.0.1:389 \
+  -D "cn=admin,dc=kamiwaza,dc=local" -S "uid=${NEW_LDAP_UID:?},ou=people,dc=kamiwaza,dc=local"
 ```
 
 Enter the manager password at the `-W` prompt. `ldappasswd -S` also prompts for the new password. Do not put passwords in command arguments or the LDIF.

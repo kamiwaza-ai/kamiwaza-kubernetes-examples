@@ -87,7 +87,7 @@ spec:
     spec:
       serviceAccountName: registry
       automountServiceAccountToken: false
-      # The quickstart pull Secret. The image is in a private registry.
+      # The quickstart pull Secret. Use the approved release mirror and verify this digest.
       imagePullSecrets:
         - name: kamiwaza-image-pull
       securityContext:
@@ -100,7 +100,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: registry
-          image: ghcr.io/kamiwaza-internal/containers/images/registry@sha256:966bcd92d8b2c8b44ef8faee20c6aeb21bc9865707f468960644ceed52c6220f
+          image: registry.example.invalid/containers/images/registry@sha256:966bcd92d8b2c8b44ef8faee20c6aeb21bc9865707f468960644ceed52c6220f
           imagePullPolicy: IfNotPresent
           args:
             - serve

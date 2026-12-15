@@ -31,10 +31,24 @@ if [[ -z $LDAP_CID || ! -f $receipt/grants || ! -f $receipt/provider ]]; then
   echo 'Missing provider or apply receipt. Refusing teardown.' >&2
   exit 1
 fi
-[[ $(federation_identity) == "$(<"$receipt/provider")" ]] || {
-  echo 'Provider identity changed. Refusing teardown.' >&2
-  exit 1
-}
+expected=$(federation_identity)
+if [[ $expected != "$(<"$receipt/provider")" ]]; then
+  # Old loopback receipts predate installation-specific TLS. Require explicit
+  # reconciliation with the independent creation record, never a live lookup.
+  [[ $KEYCLOAK_URL == https://localhost:8443 && ${APPROVED_LEGACY_PROVIDER:-} == "$LDAP_CID" && ${APPROVED_LEGACY_REALM:-} == "$RID" ]] || {
+    echo 'Provider identity changed. Refusing teardown.' >&2
+    exit 1
+  }
+  jq -e --arg realm "$RID" --arg provider "$LDAP_CID" '
+    .=={url:"https://localhost:8443",realm:$realm,provider:$provider}' "$receipt/provider" >/dev/null
+  if [[ ! -e $receipt/pinned-provider ]]; then
+    (
+      set -C
+      printf '%s\n' "$expected" >"$receipt/pinned-provider"
+    )
+  fi
+  [[ $(<"$receipt/pinned-provider") == "$expected" ]] || exit 1
+fi
 remove_recorded_grants "$TOKEN"
 
 # Delete mappers (children first). Reverse index loop for bash 3.2 (no mapfile).

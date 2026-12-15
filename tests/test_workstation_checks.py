@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -73,8 +74,8 @@ kubectl() {
     *api-resources*) echo extensions.extensions.kamiwaza.io;;
     *'get extensions.'*) echo sample;;
     *'get pods'*) echo '{"items":[{"metadata":{"labels":{"kamiwaza.io/extension":"sample","kamiwaza.io/component":"api-backend"}}}]}';;
-    *'get NetworkPolicy'*) echo "$CURRENT";;
-    *'apply -f -'*) cat >/dev/null; echo first;;
+    *'get NetworkPolicy'*) if [[ $CURRENT == drift ]]; then echo first; else echo "$CURRENT"; fi;;
+    *'diff --server-side'*) cat >/dev/null; [[ $CURRENT != drift ]];;
     *'create -f -'*)
       if grep -q '^kind: PodMonitor'; then
         [[ $CURRENT != interrupted ]] || return 1
@@ -86,11 +87,36 @@ kubectl() {
   esac
 }
 """
-        for current in ('interrupted', 'replacement', 'first'):
+        for current in ('interrupted', 'replacement', 'drift', 'first'):
             result = run(TOMO, commands, '--extension', 'sample', EXPECTED_CONTEXT='approved',
                          TOMO_STATE=self.state, TOMO_INGRESS_REVIEWED='kamiwaza', CURRENT=current)
             self.assertEqual('created-policy' in result.stderr, current == 'interrupted')
             self.assertEqual(result.returncode == 0, current == 'first', result.stderr)
+
+    def test_withdraw_original_paired_receipts(self):
+        key = hashlib.sha256(b'kamiwaza/sample').hexdigest()[:24]
+        record = Path(self.state) / key
+        record.mkdir()
+        (record / 'identity').write_text('approved\nkamiwaza\nns\nmonitoring\nns\nsample\n')
+        (record / 'scrape').write_text(f'NetworkPolicy kamiwaza sample-allow-prometheus a\nPodMonitor monitoring tomo-{key} b\n')
+        (record / 'database').write_text('NetworkPolicy kamiwaza sample-allow-grafana-db c\nService kamiwaza sample-reporting-db d\n')
+        for current in ('other', 'd'):
+            result = run(TOMO, r"""
+kubectl() {
+  case "$*" in
+    'config current-context') echo approved;;
+    *'get namespace '*) echo ns;;
+    *'get NetworkPolicy sample-allow-prometheus'*) echo a 1;;
+    *'get PodMonitor'*) echo b 2;;
+    *'get NetworkPolicy sample-allow-grafana-db'*) echo c 3;;
+    *'get Service'*) echo "$CURRENT" 4;;
+    *'delete --raw'*) jq -er .preconditions.uid >&2;;
+    *) return 1;;
+  esac
+}
+""", '--extension', 'sample', '--remove', TOMO_STATE=self.state, EXPECTED_CONTEXT='approved', CURRENT=current)
+            self.assertEqual(result.returncode == 0, current == 'd', result.stderr)
+            self.assertCountEqual(result.stderr.splitlines(), list('abcd') if current == 'd' else [])
 
     def test_quickstart_rejects_completed_rollout_without_current_capacity(self):
         for desired, available, generation in [(0, 0, 2), (2, 1, 2), (2, 2, 1), (2, 2, 2)]:
@@ -355,7 +381,8 @@ kubectl() {
     *'get extensions.'*) echo lab;;
     *'get pods'*postgres*) echo "$PODS";;
     *'get pods'*) echo '{"items":[{"metadata":{"labels":{"kamiwaza.ai/extension":"lab","kamiwaza.ai/component":"api-backend"}}}]}';;
-    *'create -f -'*|*'apply -f -'*) echo scraped >&2; if grep -q '^kind: PodMonitor'; then echo second; else echo first; fi;;
+    *'diff --server-side'*) cat >/dev/null; echo scraped >&2;;
+    *'create -f -'*) echo scraped >&2; if grep -q '^kind: PodMonitor'; then echo second; else echo first; fi;;
     *) return 1;;
   esac
 }
@@ -376,7 +403,7 @@ timeout() { echo attempted >&2; return 124; }
 kubectl() {
   case "$*" in
     *'get jobs tool-check'*) echo "$CURRENT";;
-    'delete --raw /apis/batch/v1/namespaces/kw-tool-sandbox/jobs/tool-check -f -')
+    '--request-timeout=30s delete --raw /apis/batch/v1/namespaces/kw-tool-sandbox/jobs/tool-check -f -')
       jq -er '.preconditions.uid' >&2;;
     *) return 1;;
   esac

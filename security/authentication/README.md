@@ -2,6 +2,8 @@
 
 > [Built-in API sign-in passed. Browser sign-in and enterprise integrations remain untested.](../../VERIFICATION.md#authentication)
 
+Before using these manifests, [prepare release images](../../README.md#prepare-release-images) in a private copy. Stop if any image or allowed prefix still uses `registry.example.invalid/`.
+
 ## Purpose
 
 Run four independent authentication profiles: built-in Keycloak, brokered OIDC, SAML, and LDAP through Keycloak. CAC/PIV certificate login is out of the operator's initial scope (operator ADR-0073), so this scenario has no CAC variant. Administrator policy in the operator chart values owns trust and provider configuration. Each `KamiwazaPlatform` selects one approved profile by name in `spec.components.identityAndAccess.profileRef`, and nothing else.

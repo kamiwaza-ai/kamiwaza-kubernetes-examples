@@ -152,6 +152,39 @@
             }
           }
         }
+      },
+      {
+        "kind": "QueryVariable",
+        "spec": {
+          "name": "platform",
+          "label": "Platform name",
+          "hide": "dontHide",
+          "refresh": "onTimeRangeChanged",
+          "skipUrlSync": false,
+          "current": {
+            "text": "",
+            "value": ""
+          },
+          "options": [],
+          "multi": false,
+          "includeAll": false,
+          "allowCustomValue": false,
+          "regex": "",
+          "sort": "alphabeticalAsc",
+          "definition": "label_values(kamiwaza_platform_condition{namespace=\"$namespace\"}, name)",
+          "query": {
+            "kind": "DataQuery",
+            "group": "prometheus",
+            "version": "v0",
+            "datasource": {
+              "name": "${datasource}"
+            },
+            "spec": {
+              "query": "label_values(kamiwaza_platform_condition{namespace=\"$namespace\"}, name)",
+              "refId": "PrometheusVariableQueryEditor-VariableQuery"
+            }
+          }
+        }
       }
     ],
     "elements": {
@@ -177,7 +210,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "max(kamiwaza_platform_condition{namespace=\"$namespace\", type=\"Ready\"})",
+                        "expr": "max(kamiwaza_platform_condition{namespace=\"$namespace\", name=\"$platform\", type=\"Ready\"})",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -276,7 +309,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum(kamiwaza_platform_component_state{namespace=\"$namespace\", state=\"Blocked\"} == bool 1)",
+                        "expr": "sum(kamiwaza_platform_component_state{namespace=\"$namespace\", name=\"$platform\", state=\"Blocked\"} == bool 1)",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -358,7 +391,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum(kamiwaza_platform_component_state{namespace=\"$namespace\", state=\"Progressing\"} == bool 1)",
+                        "expr": "sum(kamiwaza_platform_component_state{namespace=\"$namespace\", name=\"$platform\", state=\"Progressing\"} == bool 1)",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -1929,7 +1962,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "((kamiwaza_platform_component_state{namespace=\"$namespace\", state=~\"Progressing|Blocked\"} == 1) * on (namespace, name, component) group_left (reason) kamiwaza_platform_component_reason{namespace=\"$namespace\"})",
+                        "expr": "((kamiwaza_platform_component_state{namespace=\"$namespace\", name=\"$platform\", state=~\"Progressing|Blocked\"} == 1) * on (namespace, name, component) group_left (reason) kamiwaza_platform_component_reason{namespace=\"$namespace\", name=\"$platform\"})",
                         "legendFormat": "",
                         "instant": true,
                         "range": false,
@@ -2072,7 +2105,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "max by (component) ((kamiwaza_platform_component_state{namespace=\"$namespace\", component=~\".+\", state=\"DisabledByPlan\"} == 1) * 0 or (kamiwaza_platform_component_state{namespace=\"$namespace\", component=~\".+\", state=~\"Ready|ExternalReady\"} == 1) * 1 or (kamiwaza_platform_component_state{namespace=\"$namespace\", component=~\".+\", state=\"Progressing\"} == 1) * 2 or (kamiwaza_platform_component_state{namespace=\"$namespace\", component=~\".+\", state=\"Blocked\"} == 1) * 3)",
+                        "expr": "max by (component) ((kamiwaza_platform_component_state{namespace=\"$namespace\", name=\"$platform\", component=~\".+\", state=\"DisabledByPlan\"} == 1) * 0 or (kamiwaza_platform_component_state{namespace=\"$namespace\", name=\"$platform\", component=~\".+\", state=~\"Ready|ExternalReady\"} == 1) * 1 or (kamiwaza_platform_component_state{namespace=\"$namespace\", name=\"$platform\", component=~\".+\", state=\"Progressing\"} == 1) * 2 or (kamiwaza_platform_component_state{namespace=\"$namespace\", name=\"$platform\", component=~\".+\", state=\"Blocked\"} == 1) * 3)",
                         "legendFormat": "{{component}}"
                       }
                     },
@@ -2172,7 +2205,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "(kamiwaza_platform_component_state{namespace=\"$namespace\"} == 1) * on (namespace, name, component) group_left (reason) kamiwaza_platform_component_reason{namespace=\"$namespace\"}",
+                        "expr": "(kamiwaza_platform_component_state{namespace=\"$namespace\", name=\"$platform\"} == 1) * on (namespace, name, component) group_left (reason) kamiwaza_platform_component_reason{namespace=\"$namespace\", name=\"$platform\"}",
                         "legendFormat": "",
                         "instant": true,
                         "range": false,
@@ -2326,7 +2359,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "kamiwaza_platform_version_info{namespace=\"$namespace\"}",
+                        "expr": "kamiwaza_platform_version_info{namespace=\"$namespace\", name=\"$platform\"}",
                         "legendFormat": "{{current_version}} · operator {{operator_version}}",
                         "instant": true,
                         "range": false

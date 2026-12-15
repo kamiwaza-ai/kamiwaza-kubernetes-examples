@@ -2,6 +2,8 @@
 
 > [Policy checks passed. Live enforcement needs an approved proxy.](../../VERIFICATION.md#controlled-egress)
 
+Before using these manifests, [prepare release images](../../README.md#prepare-release-images) in a private copy. Stop if any image or allowed prefix still uses `registry.example.invalid/`.
+
 Let one extension reach one administrator-approved destination class through
 an external enforcing proxy. Direct, unlisted, IP-literal, and link-local
 requests stay denied.

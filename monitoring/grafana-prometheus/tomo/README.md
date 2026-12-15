@@ -67,6 +67,8 @@ TOMO_INGRESS_REVIEWED=kamiwaza DB_CONTROLLER_UID="${DB_CONTROLLER_UID:?}" DB_SYS
 
 A failed connection returns status 3 after trying other installs. After an interrupted pair, first verify the recorded object and confirm the other name is absent. Rerun to create only the missing peer, or withdraw the verified partial set. If an object exists without a receipt, never infer its identity. Reruns reuse the staged credential, even after a failed transaction. They never reset a working password. For rotation, have the DBA stage a separate reader and verify a second datasource before retiring the old one. Never overwrite a credential in place.
 
+A complete older `scrape` or `database` receipt is read as two ordered identities. Keep the original files. The script checks both names, copies the original UIDs into individual receipts and checks live identities before withdrawal. For an incomplete pair, a `.new` file or an unknown creation outcome, preserve all files and stop. Have the administrator reconcile creation audit records, live UIDs and effective ingress before separately approving any corrective action. Never infer ownership from names alone. Retry uses a server dry-run diff for an existing peer and refuses drift. Updating configuration requires separate approval and a conditional write with the original UID and current resourceVersion.
+
 Before removing or reusing an installation name, review its labels and withdraw its connection explicitly:
 
 ```bash

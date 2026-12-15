@@ -2,6 +2,8 @@
 
 > [The sample served protected requests and recovered after a digest mismatch.](../../VERIFICATION.md#independent-extensions)
 
+Before using these manifests, [prepare release images](../../README.md#prepare-release-images) in a private copy. Stop if any image or allowed prefix still uses `registry.example.invalid/`.
+
 Apply one native `Extension` through the extension controller in the shared manager.
 
 **Tags:** #operator #extensions #shared-manager #network-policy

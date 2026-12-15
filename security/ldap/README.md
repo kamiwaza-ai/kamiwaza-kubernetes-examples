@@ -91,7 +91,7 @@ For script-based validation and troubleshooting, use `docs/OPERATOR_GUIDE.md`.
 
 ## Operator gap
 
-The operator accepts a `LDAPThroughKeycloak` method in `adminPolicy.authProfiles`, and `auth-profile-fragment.yaml` loads. The operator has no runtime configurator for that method. A platform that selects the profile reports `ProviderIntentUntranslatable` on the identity capability and does not configure Keycloak. Until the operator implements the method, the workstation bundle in `keycloak-federation/` is the supported path. It writes the same read-only provider through the Keycloak admin API.
+The operator accepts a `LDAPThroughKeycloak` method in `adminPolicy.authProfiles`, and `auth-profile-fragment.yaml` loads. The operator has no runtime configurator for that method. A platform that selects the profile reports `ProviderIntentUntranslatable` on the identity capability and does not configure Keycloak. The workstation bundle in `keycloak-federation/` is an example for an approved disposable realm, not a release support claim. Only the administrator token request and component read were observed on the installation. Provider creation, synchronization, sign-in and teardown still require live verification.
 
 ## Cleanup
 

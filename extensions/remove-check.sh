@@ -41,12 +41,14 @@ while read -r kind name uid extra; do
   else
     [[ $name == "$check" ]] || exit 1
   fi
-  current=$(kubectl -n "$namespace" get "$resource" "$name" --ignore-not-found -o jsonpath='{.metadata.uid}')
+  trap 'echo "Pending cleanup: $kind/$name. Keep the receipt and reconcile before retrying." >&2' ERR
+  current=$(kubectl --request-timeout=15s -n "$namespace" get "$resource" "$name" --ignore-not-found -o jsonpath='{.metadata.uid}')
   [[ -n $current ]] || continue
   if [[ $current != "$uid" ]]; then
     echo "$kind/$name changed identity; stop cleanup" >&2
     exit 1
   fi
   jq -n --arg uid "$uid" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
-    kubectl delete --raw "/$group/namespaces/$namespace/$resource/$name" -f - >/dev/null
+    kubectl --request-timeout=30s delete --raw "/$group/namespaces/$namespace/$resource/$name" -f - >/dev/null
+  trap - ERR
 done <"$receipt"

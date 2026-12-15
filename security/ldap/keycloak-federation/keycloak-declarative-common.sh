@@ -154,7 +154,7 @@ find_ldap_component_id() {
     -H @<(printf 'Authorization: Bearer %s\n' "$token") \
     --data-urlencode "parent=${realm_id}" \
     --data-urlencode "type=$(ldap_provider_type)" |
-    jq -r --arg n "$name" '.[] | select(.name == $n) | .id' | head -1
+    jq -r --arg n "$name" '[.[] | select(.name==$n)] | if length>1 then error("Ambiguous LDAP provider") else .[0].id // empty end'
 }
 
 find_mapper_component_id() {

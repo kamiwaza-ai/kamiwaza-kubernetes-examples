@@ -44,8 +44,8 @@ set -euo pipefail
 test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
 existing=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace monitoring --ignore-not-found -o name)
 test -z "$existing"
-existing=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get crd servicemonitors.monitoring.coreos.com podmonitors.monitoring.coreos.com --ignore-not-found -o name)
-test -z "$existing"
+kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get crd -o json |
+  jq -e '.items | arrays | all(.[]; (.spec.group | endswith("monitoring.coreos.com")) | not)' >/dev/null
 existing=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get -f monitoring/grafana-prometheus/servicemonitors/scrape-networkpolicies.yaml --ignore-not-found -o name)
 test -z "$existing"
 helm --kube-context "$EXPECTED_CONTEXT" list -n monitoring --filter '^kube-prometheus-stack$' -o json | jq -e 'length==0'
@@ -251,7 +251,7 @@ The chart stores the generated Grafana admin password in `Secret/monitoring/kube
 
 ## Dashboards
 
-The dashboards are Grafana v2 dashboard resources and need Grafana 13 or later. Start at **kam-01 Platform Overview**; its tiles link to the dashboard for each component.
+The dashboards are Grafana v2 dashboard resources and need Grafana 13 or later. Select the platform namespace and platform name on **kam-01 Platform Overview**. Platform conditions, capabilities and version follow both selections. Workload and infrastructure counts remain namespace-wide; its tiles link to the dashboard for each component.
 
 | Dashboard                                  | Question it answers                                                               |
 | ------------------------------------------ | --------------------------------------------------------------------------------- |

@@ -2,6 +2,8 @@
 
 > [The example does not qualify production security.](../../VERIFICATION.md#production-secure)
 
+Before using these manifests, [prepare release images](../../README.md#prepare-release-images) in a private copy. Stop if any image or allowed prefix still uses `registry.example.invalid/`.
+
 ## Purpose
 
 Declare a production-shaped platform with immutable images, existing Secret references, fail-closed authentication, platform-issued workload identity, zone-aware placement, bounded disruption, and retained data.

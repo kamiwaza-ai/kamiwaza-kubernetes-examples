@@ -2,6 +2,8 @@
 
 > [Image, placement and route repairs passed. The identity case requires a dedicated manager.](../../VERIFICATION.md#failure-diagnosis)
 
+Before using these manifests, [prepare release images](../../README.md#prepare-release-images) in a private copy. Stop if any image or allowed prefix still uses `registry.example.invalid/`.
+
 ## Purpose
 
 Introduce one declarative fault at a time on an installed platform. Diagnose it from API validation, `KamiwazaPlatform` conditions and components, `ModelDeployment` conditions and phase, owned children, and then Kubernetes Events and workload logs. Repair the desired state, then confirm that the fault clears.

@@ -114,6 +114,30 @@ psql_superuser() {
     'exec psql -X -q -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 }
 
+split_receipt() {
+  local file=$1 first=$2 second=$3 a b uid
+  [[ -f $receipt_dir/$file ]] || return 0
+  [[ $(wc -l <"$receipt_dir/$file") == 2 ]] || return 1
+  { read -r a && read -r b; } <"$receipt_dir/$file" || return 1
+  uid=${a##* }
+  [[ $uid =~ ^[[:alnum:]-]+$ && $a == "$4 $uid" ]] || return 1
+  uid=${b##* }
+  [[ $uid =~ ^[[:alnum:]-]+$ && $b == "$5 $uid" ]] || return 1
+  if [[ ! -e $receipt_dir/$first ]]; then
+    (
+      set -C
+      printf '%s\n' "$a" >"$receipt_dir/$first"
+    ) || return 1
+  fi
+  if [[ ! -e $receipt_dir/$second ]]; then
+    (
+      set -C
+      printf '%s\n' "$b" >"$receipt_dir/$second"
+    ) || return 1
+  fi
+  [[ $(<"$receipt_dir/$first") == "$a" && $(<"$receipt_dir/$second") == "$b" ]]
+}
+
 select_receipt() {
   local identity source_uid monitoring_uid
   receipt_dir=$TOMO_STATE/$1
@@ -128,17 +152,22 @@ select_receipt() {
     echo 'Missing receipt or changed connection target' >&2
     return 1
   }
+  [[ ! -e $receipt_dir/scrape.new && ! -e $receipt_dir/database.new ]] || return 1
+  split_receipt scrape scrape-policy monitor "NetworkPolicy $NAMESPACE $2-allow-prometheus" "PodMonitor $MONITORING_NAMESPACE tomo-$1" || return 1
+  split_receipt database database-policy database-service "NetworkPolicy $NAMESPACE $2-allow-grafana-db" "Service $NAMESPACE $2-reporting-db"
 }
 
 save_object() {
-  local file=$receipt_dir/$1 kind=$2 ns=$3 name=$4 uid live result
+  local file=$receipt_dir/$1 kind=$2 ns=$3 name=$4 uid live
   if [[ -e $file ]]; then
     read -r _ _ _ uid <"$file" || return 1
     [[ $(<"$file") == "$kind $ns $name ${uid:?}" ]] || return 1
     live=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$ns" get "$kind" "$name" -o jsonpath='{.metadata.uid}') || return 1
     [[ $live == "$uid" ]] || return 1
-    result=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s apply -f - -o jsonpath='{.metadata.uid}') || return 1
-    [[ $result == "$uid" ]] || return 1
+    kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s diff --server-side --field-manager=kubectl-create -f - >/dev/null || {
+      echo "$kind/$name differs or cannot be verified; stop for review" >&2
+      return 1
+    }
     return 0
   fi
   # The create-only request cannot adopt an unrecorded object after an interrupted response.

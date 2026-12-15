@@ -2,6 +2,8 @@
 
 > [Offline controller checks passed. Live ingest and recovery need an isolated catalog.](../../VERIFICATION.md#metadata-catalog)
 
+Before using these manifests, [prepare release images](../../README.md#prepare-release-images) in a private copy. Stop if any image or allowed prefix still uses `registry.example.invalid/`.
+
 ## Purpose
 
 Enable the provider-neutral Metadata Catalog capability, ingest one fresh entity and relationship through the application API, disable workloads without deleting state, then re-enable and query the same result.
