@@ -24,8 +24,16 @@ spec:
         runAsUser: 65532
         runAsGroup: 65532
         seccompProfile: { type: RuntimeDefault }
+      volumes:
+        - name: source-data
+          persistentVolumeClaim:
+            claimName: legacy-core-data
       containers:
         - name: source-api
+          volumeMounts:
+            - name: source-data
+              mountPath: /mnt/source-data
+              readOnly: true
           image: docker.io/hashicorp/http-echo@sha256:fcb75f691c8b0414d670ae570240cbf95502cc18a9ba57e982ecac589760a186
           args: ["-listen=:7777", "-text=legacy-source-ready"]
           ports:

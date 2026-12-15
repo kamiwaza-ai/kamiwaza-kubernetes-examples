@@ -1,6 +1,6 @@
 # Diagnostic commands
 
-> [After cleanup, diagnostics reported zero errors and one historical restart warning.](../../VERIFICATION.md#diagnostics)
+> [Earlier diagnostics found one restart warning. The revised checks have offline evidence only.](../../VERIFICATION.md#diagnostics)
 
 **Scenario:** read-only diagnostic commands for a Kamiwaza platform that the Kamiwaza Platform Operator manages. Run `kamiwaza-diagnostics.sh` for a full report, or use single commands from this reference.
 

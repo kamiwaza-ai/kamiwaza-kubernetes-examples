@@ -38,7 +38,7 @@ The scrape configuration and dashboards target the resource names and labels the
 
 ## Quick start (metrics)
 
-Use a dedicated cluster with approved scrape targets. The example discovers monitors across namespaces. Review target access and restrict Grafana readers first. Logs are a separate opt-in below.
+Use a dedicated cluster with approved scrape targets. The example discovers monitors across namespaces. Review target access and restrict Grafana readers first. Logs are a separate opt-in below. Skip log panels and Warning event annotations on the dashboards until Loki is approved and provisioned.
 
 ```bash
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
@@ -73,6 +73,8 @@ helm --kube-context "$APPROVED_LOG_CONTEXT" install loki grafana/loki -n monitor
 helm --kube-context "$APPROVED_LOG_CONTEXT" install alloy grafana/alloy -n monitoring \
   --version 1.12.1 -f monitoring/grafana-prometheus/alloy-values.yaml
 ```
+
+Only after checking log ingestion and access controls, have the Grafana administrator add a server-side Loki datasource named `Loki` in the restricted organization. Use `http://loki.monitoring.svc.cluster.local:3100`, a 5000-line limit and **Save & test**. Do not make it the default. Remove the datasource when withdrawing logging.
 
 **Optional PostgreSQL exporter.** Require a dedicated namespace with restricted Pod labels and no existing exporter or matching access rule. Skip it unless the DBA has provisioned `platform_metrics` with only the required monitoring privileges and a dedicated `postgres-exporter-login` Secret. Never use the Core owner account. Require a verified TLS connection, a matching Service DNS name and the site CA mounted for the exporter. Review the target chart’s rendered connection settings before installing. If the server cannot meet these requirements, leave the exporter disabled and mark its panels unverified.
 

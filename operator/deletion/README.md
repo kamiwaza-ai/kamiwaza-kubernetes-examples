@@ -40,26 +40,26 @@ printf 'Private retention baseline: %s\n' "$baseline"
 NS=kamiwaza-examples
 check_install() {
   test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
-  helm -n "$NS" status kamiwaza -o json |
+  helm --kube-context "$EXPECTED_CONTEXT" -n "$NS" status kamiwaza -o json |
     jq -e --arg revision "${EXPECTED_REVISION:?}" '
       .info.status == "deployed" and (.version | tostring) == $revision' >/dev/null
-  kubectl --request-timeout=15s -n "$NS" get kamiwazaplatform kamiwaza -o json |
+  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NS" get kamiwazaplatform kamiwaza -o json |
     jq -e --arg uid "${OLD_UID:?}" --arg cluster "${EXPECTED_CLUSTER_ID:?}" '
       .metadata.uid == $uid and .spec.clusterID == $cluster and .spec.deletionPolicy == "RetainData"' >/dev/null
 }
 check_install
-kubectl --request-timeout=15s -n "${NS}" get pvc,secret -l "platform.kamiwaza.ai/uid=${OLD_UID}" \
+kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "${NS}" get pvc,secret -l "platform.kamiwaza.ai/uid=${OLD_UID}" \
   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid,VERSION:.metadata.resourceVersion \
   > "$baseline"/deletion-retained-before.txt
-timeout -k 5s "${DB_DEADLINE:?}" kubectl --request-timeout=15s -n "${NS}" exec core-postgres-0 -- \
+timeout -k 5s "${DB_DEADLINE:?}" kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "${NS}" exec core-postgres-0 -- \
   psql -U core -d postgres -tAc 'select system_identifier from pg_control_system()' \
   > "$baseline"/deletion-core-db-before.txt
-timeout -k 5s "${DB_DEADLINE:?}" kubectl --request-timeout=15s -n "${NS}" exec keycloak-postgres-0 -- \
+timeout -k 5s "${DB_DEADLINE:?}" kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "${NS}" exec keycloak-postgres-0 -- \
   psql -U keycloak -d postgres -tAc 'select system_identifier from pg_control_system()' \
   > "$baseline"/deletion-identity-db-before.txt
 test -s "$baseline"/deletion-core-db-before.txt
 test -s "$baseline"/deletion-identity-db-before.txt
-kubectl --request-timeout=15s -n "${NS}" get kamiwazaextensions.extensions.kamiwaza.io,extensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io \
+kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "${NS}" get kamiwazaextensions.extensions.kamiwaza.io,extensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io \
   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid \
   > "$baseline"/deletion-roots-before.txt
 ```
@@ -72,10 +72,10 @@ Do not uninstall the operator release first. The manager must run the platform f
 
 ```bash
 check_install
-helm -n "${NS}" uninstall kamiwaza
-kubectl --request-timeout=15s -n "${NS}" get kamiwazaplatform kamiwaza --ignore-not-found \
+helm --kube-context "$EXPECTED_CONTEXT" -n "${NS}" uninstall kamiwaza
+kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "${NS}" get kamiwazaplatform kamiwaza --ignore-not-found \
   -o jsonpath='{range .status.retainedResources[*]}{.identity.kind}{"\t"}{.identity.name}{"\t"}{.reason}{"\n"}{end}'
-kubectl -n "${NS}" wait --for=delete kamiwazaplatform/kamiwaza --timeout=10m
+kubectl --context "$EXPECTED_CONTEXT" -n "${NS}" wait --for=delete kamiwazaplatform/kamiwaza --timeout=10m
 ```
 
 The optional inventory read prints nothing if deletion has completed. Other API errors stop the procedure. Never remove the finalizer by hand.
@@ -83,15 +83,15 @@ The optional inventory read prints nothing if deletion has completed. Other API 
 ## 3. Verify retention and isolation
 
 ```bash
-kubectl --request-timeout=15s -n "${NS}" get pvc,secret -l "platform.kamiwaza.ai/uid=${OLD_UID}" \
+kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "${NS}" get pvc,secret -l "platform.kamiwaza.ai/uid=${OLD_UID}" \
   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid,VERSION:.metadata.resourceVersion \
   > "$baseline"/deletion-retained-after.txt
 diff "$baseline"/deletion-retained-before.txt "$baseline"/deletion-retained-after.txt
-kubectl --request-timeout=15s -n "${NS}" get kamiwazaextensions.extensions.kamiwaza.io,extensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io \
+kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "${NS}" get kamiwazaextensions.extensions.kamiwaza.io,extensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io \
   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid \
   > "$baseline"/deletion-roots-after.txt
 diff "$baseline"/deletion-roots-before.txt "$baseline"/deletion-roots-after.txt
-kubectl --request-timeout=15s -n "${NS}" get deployments -l app.kubernetes.io/managed-by=kamiwaza-platform-operator
+kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "${NS}" get deployments -l app.kubernetes.io/managed-by=kamiwaza-platform-operator
 ```
 
 Both diffs must be empty. Stateless platform Deployments are gone or terminating. Extension children stay.
@@ -101,11 +101,11 @@ Both diffs must be empty. Stateless platform Deployments are gone or terminating
 Install the platform release again with the same chart version and values. `CHART_REPOSITORY` and `CHART_VERSION` are the quickstart variables.
 
 ```bash
-helm install kamiwaza "${PLATFORM_CHART:?Set the recorded installed chart path}" \
+helm --kube-context "$EXPECTED_CONTEXT" install kamiwaza "${PLATFORM_CHART:?Set the recorded installed chart path}" \
   --namespace "${NS}" \
   --values "${RECOVERY_VALUES:?Set the private complete platform values path}"
-helm -n "${NS}" test kamiwaza --timeout 35m
-NEW_UID="$(kubectl --request-timeout=15s -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')"
+helm --kube-context "$EXPECTED_CONTEXT" -n "${NS}" test kamiwaza --timeout 35m
+NEW_UID="$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')"
 test "${NEW_UID}" != "${OLD_UID}"
 ```
 
@@ -114,13 +114,13 @@ test "${NEW_UID}" != "${OLD_UID}"
 ## 5. Verify recovery
 
 ```bash
-kubectl --request-timeout=15s -n "${NS}" get pvc,secret -l "platform.kamiwaza.ai/uid=${NEW_UID}" \
+kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "${NS}" get pvc,secret -l "platform.kamiwaza.ai/uid=${NEW_UID}" \
   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid
-kubectl --request-timeout=15s -n "${NS}" get pvc,secret -l "platform.kamiwaza.ai/uid=${OLD_UID}" -o name
-timeout -k 5s "${DB_DEADLINE:?}" kubectl --request-timeout=15s -n "${NS}" exec core-postgres-0 -- \
+kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "${NS}" get pvc,secret -l "platform.kamiwaza.ai/uid=${OLD_UID}" -o name
+timeout -k 5s "${DB_DEADLINE:?}" kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "${NS}" exec core-postgres-0 -- \
   psql -U core -d postgres -tAc 'select system_identifier from pg_control_system()' \
   | diff "$baseline"/deletion-core-db-before.txt -
-timeout -k 5s "${DB_DEADLINE:?}" kubectl --request-timeout=15s -n "${NS}" exec keycloak-postgres-0 -- \
+timeout -k 5s "${DB_DEADLINE:?}" kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "${NS}" exec keycloak-postgres-0 -- \
   psql -U keycloak -d postgres -tAc 'select system_identifier from pg_control_system()' \
   | diff "$baseline"/deletion-identity-db-before.txt -
 ```

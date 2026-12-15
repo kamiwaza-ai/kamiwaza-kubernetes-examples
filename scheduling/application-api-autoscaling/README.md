@@ -61,7 +61,7 @@ kubectl -n kamiwaza-examples top pod -l app.kubernetes.io/name=core-api
 
 ## 1. Give the authority to the scale subresource
 
-Confirm `Fixed` authority and that no KEDA object, HPA or other controller already scales this target. Stop on unknown ownership. Use Mike Farah yq v4 and jq. Run this check before changing authority and again before creating the HPA:
+Confirm `Fixed` authority and that no KEDA object, HPA or other controller already scales this target. Get the site administrator’s inventory of controllers with scale authority and their targets, including site-specific resources and GitOps writers. Stop on unknown ownership or incomplete discovery. Use Mike Farah yq v4 and jq. Run this check before changing authority and again before creating the HPA:
 
 ```bash
 set -euo pipefail
@@ -69,6 +69,12 @@ umask 077
 scale_record=$(mktemp -d)
 printf 'Private scaling receipts: %s\n' "$scale_record"
 no_scaler() {
+  local resources
+  resources=$(kubectl --request-timeout=15s api-resources --api-group=keda.sh -o name) || return 1
+  if grep -Fxq scaledobjects.keda.sh <<<"$resources"; then
+    kubectl --request-timeout=15s -n kamiwaza-examples get scaledobjects.keda.sh -o json |
+      jq -e 'all(.items[]; .spec.scaleTargetRef.name!="kamiwaza-application-api")' || return 1
+  fi
   kubectl --request-timeout=15s -n kamiwaza-examples get hpa -o json |
     jq -e 'all(.items[]; .metadata.name!="application-api" and .spec.scaleTargetRef.name!="kamiwaza-application-api")'
 }

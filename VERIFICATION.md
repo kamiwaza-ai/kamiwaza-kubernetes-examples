@@ -316,9 +316,9 @@ Of 63 previous entries, 12 were retired, not passed:
 
 ### [Diagnostics](troubleshooting/diagnostic-commands/)
 
-**Runtime (native):** No errors. One warning for existing sandbox controller restarts. **Runtime (lab):** Earlier diagnostics detected missing etcd and edge endpoints.
+**Runtime (native, earlier diagnostics before `a126538`):** No errors. One warning for existing sandbox controller restarts. **Offline:** The single-snapshot verifier rejected stale Ready and missing component data. **Runtime (lab):** Earlier diagnostics detected missing etcd and edge endpoints.
 
-**Still requires:** Investigate restart history separately from current readiness.
+**Still requires:** Run the revised diagnostics on the native installation. Investigate restart history separately from current readiness.
 
 ## Supporting guides
 

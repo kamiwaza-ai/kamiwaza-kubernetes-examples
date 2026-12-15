@@ -115,3 +115,9 @@ ts	id	event	commit	hash	note	result
 2026-12-15T18:48:36Z	inventory	run	9302389	415e4aede1791b4f	exit 0, 0.1 s	holds
 2026-12-15T18:48:36Z	inventory	sync	9302389	415e4aede1791b4f	Reject inline code around a paragraph evidence link	holds
 2026-12-15T18:48:38Z	inventory	mutate	9302389	415e4aede1791b4f	killed 21, survived 0, invalid 0. 21 planted. Report in verify/mutation/inventory.txt	killed 21 of 21
+2026-12-15T19:27:04Z	inventory	run	a126538	1329a4192e790d9e	exit 0, 0.1 s	holds
+2026-12-15T19:27:04Z	inventory	sync	a126538	1329a4192e790d9e	Treat code as label text without interpreting code as a link	holds
+2026-12-15T19:27:05Z	inventory	mutate	a126538	1329a4192e790d9e	killed 22, survived 0, invalid 0. 22 planted. Report in verify/mutation/inventory.txt	killed 22 of 22
+2026-12-15T19:27:06Z	workstation	run	a126538	24a6827cd929b702	exit 0, 3.8 s	holds
+2026-12-15T19:27:10Z	workstation	sync	a126538	24a6827cd929b702	Exercise the approved deletion context and reporting connection limit	holds
+2026-12-15T19:27:55Z	workstation	mutate	a126538	24a6827cd929b702	killed 11, survived 0, invalid 0. 11 planted. Report in verify/mutation/workstation.txt	killed 11 of 11

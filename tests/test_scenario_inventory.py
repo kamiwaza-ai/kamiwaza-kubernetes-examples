@@ -116,7 +116,9 @@ class ScenarioInventoryTest(unittest.TestCase):
             if name.startswith("."):
                 continue
             self.assertIn(f"]({name}/README.md)", index)
-            destinations = {p.rstrip("/") for p in LINK.findall(visible(category))}
+            # Code inside a link can be its label, but code containing a link is not clickable.
+            links = re.sub(r"(`+).*?\1", "code", visible(category))
+            destinations = {p.rstrip("/") for p in LINK.findall(links)}
             for path in directories:
                 if len(path.parts) == 2 and path.parts[0] == name:
                     self.assertIn(path.name, destinations, str(category.relative_to(ROOT)))

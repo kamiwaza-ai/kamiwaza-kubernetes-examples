@@ -361,7 +361,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "count((kube_pod_status_phase{namespace=\"$namespace\", phase=\"Running\"} == 1) * on (namespace, pod) group_left (label_kamiwaza_ai_extension) max by (namespace, pod, label_kamiwaza_ai_extension) (kube_pod_labels{namespace=\"$namespace\", label_kamiwaza_ai_extension=~\"$extension\"})) or vector(0)",
+                        "expr": "count((kube_pod_status_phase{namespace=\"$namespace\", phase=\"Running\"} == 1) * on (namespace, pod) group_left (extension) max by (namespace, pod, extension) (kamiwaza_extension_pod_labels{namespace=\"$namespace\", extension=~\"$extension\"})) or vector(0)",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -430,7 +430,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "count((kube_pod_status_phase{namespace=\"$namespace\", phase=~\"Pending|Failed|Unknown\"} == 1) * on (namespace, pod) group_left (label_kamiwaza_ai_extension) max by (namespace, pod, label_kamiwaza_ai_extension) (kube_pod_labels{namespace=\"$namespace\", label_kamiwaza_ai_extension=~\"$extension\"})) or vector(0)",
+                        "expr": "count((kube_pod_status_phase{namespace=\"$namespace\", phase=~\"Pending|Failed|Unknown\"} == 1) * on (namespace, pod) group_left (extension) max by (namespace, pod, extension) (kamiwaza_extension_pod_labels{namespace=\"$namespace\", extension=~\"$extension\"})) or vector(0)",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -816,8 +816,8 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "100 * max by (label_kamiwaza_ai_extension) ((sum by (namespace, pod, container) (rate(container_cpu_usage_seconds_total{namespace=\"$namespace\", container!=\"\"}[$__rate_interval])) / on (namespace, pod, container) max by (namespace, pod, container) (kube_pod_container_resource_limits{namespace=\"$namespace\", resource=\"cpu\"})) * on (namespace, pod) group_left (label_kamiwaza_ai_extension) max by (namespace, pod, label_kamiwaza_ai_extension) (kube_pod_labels{namespace=\"$namespace\", label_kamiwaza_ai_extension=~\"$extension\"}))",
-                        "legendFormat": "{{label_kamiwaza_ai_extension}}"
+                        "expr": "100 * max by (extension) ((sum by (namespace, pod, container) (rate(container_cpu_usage_seconds_total{namespace=\"$namespace\", container!=\"\"}[$__rate_interval])) / on (namespace, pod, container) max by (namespace, pod, container) (kube_pod_container_resource_limits{namespace=\"$namespace\", resource=\"cpu\"})) * on (namespace, pod) group_left (extension) max by (namespace, pod, extension) (kamiwaza_extension_pod_labels{namespace=\"$namespace\", extension=~\"$extension\"}))",
+                        "legendFormat": "{{extension}}"
                       }
                     },
                     "refId": "A",
@@ -916,8 +916,8 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "100 * max by (label_kamiwaza_ai_extension) ((sum by (namespace, pod, container) (container_memory_working_set_bytes{namespace=\"$namespace\", container!=\"\"}) / on (namespace, pod, container) max by (namespace, pod, container) (kube_pod_container_resource_limits{namespace=\"$namespace\", resource=\"memory\"})) * on (namespace, pod) group_left (label_kamiwaza_ai_extension) max by (namespace, pod, label_kamiwaza_ai_extension) (kube_pod_labels{namespace=\"$namespace\", label_kamiwaza_ai_extension=~\"$extension\"}))",
-                        "legendFormat": "{{label_kamiwaza_ai_extension}}"
+                        "expr": "100 * max by (extension) ((sum by (namespace, pod, container) (container_memory_working_set_bytes{namespace=\"$namespace\", container!=\"\"}) / on (namespace, pod, container) max by (namespace, pod, container) (kube_pod_container_resource_limits{namespace=\"$namespace\", resource=\"memory\"})) * on (namespace, pod) group_left (extension) max by (namespace, pod, extension) (kamiwaza_extension_pod_labels{namespace=\"$namespace\", extension=~\"$extension\"}))",
+                        "legendFormat": "{{extension}}"
                       }
                     },
                     "refId": "A",

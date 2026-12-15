@@ -3,6 +3,7 @@ import os
 import re
 from pathlib import Path
 import subprocess
+import shutil
 import tempfile
 import unittest
 
@@ -50,13 +51,14 @@ kubectl() {
     def test_deletion_requires_original_uid_and_revision(self):
         guide = (ROOT / 'operator/deletion/README.md').read_text()
         baseline, uninstall = re.findall(r'```bash\n(.*?)```', guide, re.S)[:2]
-        guard = baseline.split('kubectl --request-timeout=15s -n "${NS}" get pvc,secret')[0]
+        guard = baseline.split('kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "${NS}" get pvc,secret')[0]
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / 'delete.sh'
             script.write_text(guard + uninstall)
             for uid, revision in [('original', '2'), ('replacement', '2'), ('original', '3')]:
                 result = run(script, """
 helm() {
+  [[ $1 == --kube-context && $2 == fixture ]] || return 1
   case "$*" in
     *status*) echo '{"version":'"$REV"',"info":{"status":"deployed"}}';;
     *uninstall*) echo uninstalled;;
@@ -69,10 +71,27 @@ kubectl() {
       echo '{"metadata":{"uid":"'"$UID_NOW"'"},"spec":{"clusterID":"id","deletionPolicy":"RetainData"}}';;
   esac
 }
-""", TMPDIR=tmp, DB_DEADLINE='10', EXPECTED_CONTEXT='fixture', OLD_UID='original', EXPECTED_CLUSTER_ID='id', EXPECTED_REVISION='2', UID_NOW=uid, REV=revision)
+""", TMPDIR=tmp, DB_DEADLINE='10', HELM_KUBECONTEXT='other', EXPECTED_CONTEXT='fixture', OLD_UID='original', EXPECTED_CLUSTER_ID='id', EXPECTED_REVISION='2', UID_NOW=uid, REV=revision)
                 approved = uid == 'original' and revision == '2'
                 self.assertEqual(result.returncode == 0, approved, result.stderr)
                 self.assertEqual('uninstalled' in result.stdout, approved)
+
+    @unittest.skipUnless(shutil.which('pg_virtualenv'), 'requires an isolated PostgreSQL cluster')
+    def test_reporting_reader_cannot_reconnect_after_connection_limit_drift(self):
+        sql = (TOMO.parent / 'reporting.sql').read_text().split('-- Recheck effective access')[1]
+        check = sql[sql.index('DO $$'):]
+        setup = """
+CREATE ROLE grafana_reader LOGIN CONNECTION LIMIT 6;
+COMMENT ON ROLE grafana_reader IS 'tomo:lab:fixture';
+CREATE SCHEMA tomo_reporting;
+CREATE TABLE tomo_reporting.member_key_secret(secret text);
+"""
+        result = subprocess.run(['pg_virtualenv', '-t', 'psql', '-XAtq', '-v', 'ON_ERROR_STOP=1'],
+                                input=setup + check + "SELECT 'approved'; ALTER ROLE grafana_reader CONNECTION LIMIT -1;" + check,
+                                capture_output=True, text=True, timeout=30)
+        self.assertIn('approved', result.stdout.splitlines())
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Unexpected reporting reader access', result.stderr)
 
     def test_discovery_failure_never_prunes(self):
         result = run(TOMO, '''

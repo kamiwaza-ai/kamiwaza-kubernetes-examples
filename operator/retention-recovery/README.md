@@ -65,8 +65,8 @@ approved_platform() {
 }
 approved_platform "${OLD_UID:?}" | jq -e '.spec.deletionPolicy == "RetainData" and (.spec.destructiveConfirmation // "") == ""'
 manager_identity
-helm -n "$NS" get values kamiwaza --revision "$EXPECTED_REVISION" -o yaml >"$proof/platform.yaml"
-helm -n "$OPERATOR_NS" get values kamiwaza-platform-operator --revision "$OP_REV" -o yaml >"$proof/operator.yaml"
+helm --kube-context "$EXPECTED_CONTEXT" -n "$NS" get values kamiwaza --revision "$EXPECTED_REVISION" -o yaml >"$proof/platform.yaml"
+helm --kube-context "$EXPECTED_CONTEXT" -n "$OPERATOR_NS" get values kamiwaza-platform-operator --revision "$OP_REV" -o yaml >"$proof/operator.yaml"
 platform=(kamiwaza "${PLATFORM_CHART:?}" --kube-context "$EXPECTED_CONTEXT" -n "$NS" -f "$proof/platform.yaml")
 manager=(kamiwaza-platform-operator "${OPERATOR_CHART:?}" --kube-context "$EXPECTED_CONTEXT" -n "$OPERATOR_NS" -f "$proof/operator.yaml")
 ```
@@ -87,21 +87,26 @@ The operator adds the Kubernetes `orphan` finalizer. Wait for it before continui
 ### 2. Capture the baseline
 
 ```bash
-kubectl -n "${NS}" get deployments,statefulsets,services,pvc,secrets \
+kubectl --context "$EXPECTED_CONTEXT" -n "${NS}" get deployments,statefulsets,services,pvc,secrets \
   -l "platform.kamiwaza.ai/uid=${OLD_UID}" \
   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid \
   > "$proof/retainall-before.txt"
 test -s "$proof/retainall-before.txt"
-kubectl --request-timeout=15s -n "$NS" get pvc,secret -l "platform.kamiwaza.ai/uid=$OLD_UID"   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid --no-headers >"$proof/retained"
+kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NS" get pvc,secret -l "platform.kamiwaza.ai/uid=$OLD_UID"   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid --no-headers >"$proof/retained"
 test -s "$proof/retained"
+fixture="recovery-$(openssl rand -hex 16)"
+printf 'Create a disposable workroom with this exact name: %s\n' "$fixture"
+printf '%s\n' "$fixture" >"$proof/expected-workroom"
 ```
+
+Through the approved application UI, create the named workroom as a test member. Sign out and back in, open that workroom and record its stable ID privately. Verify the name matches the saved value. If the application is unavailable or the fixture cannot be verified, stop before uninstall.
 
 ### 3. Uninstall with orphan propagation
 
 ```bash
 approved_platform "$OLD_UID" | jq -e '.spec.deletionPolicy=="RetainAll" and (.metadata.finalizers | index("orphan") != null)'
-helm -n "${NS}" uninstall kamiwaza --cascade orphan
-kubectl -n "${NS}" wait --for=delete kamiwazaplatform/kamiwaza --timeout=10m
+helm --kube-context "$EXPECTED_CONTEXT" -n "${NS}" uninstall kamiwaza --cascade orphan
+kubectl --context "$EXPECTED_CONTEXT" -n "${NS}" wait --for=delete kamiwazaplatform/kamiwaza --timeout=10m
 ```
 
 Use `--cascade orphan`. The Helm default, `background`, sends an explicit background propagation policy. The API server then removes the `orphan` finalizer from the object, and the platform children are deleted as with `RetainData`.
@@ -109,15 +114,15 @@ Use `--cascade orphan`. The Helm default, `background`, sends an explicit backgr
 ### 4. Verify orphaning
 
 ```bash
-kubectl -n "${NS}" get deployments,statefulsets,services,pvc,secrets \
+kubectl --context "$EXPECTED_CONTEXT" -n "${NS}" get deployments,statefulsets,services,pvc,secrets \
   -l "platform.kamiwaza.ai/uid=${OLD_UID}" \
   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid \
   > "$proof/retainall-after.txt"
 diff "$proof/retainall-before.txt" "$proof/retainall-after.txt"
-kubectl -n "${NS}" get deployments,statefulsets \
+kubectl --context "$EXPECTED_CONTEXT" -n "${NS}" get deployments,statefulsets \
   -l "platform.kamiwaza.ai/uid=${OLD_UID}" \
   -o custom-columns=NAME:.metadata.name,OWNERS:.metadata.ownerReferences
-kubectl -n "${NS}" get pods
+kubectl --context "$EXPECTED_CONTEXT" -n "${NS}" get pods
 ```
 
 Check the retained local inventory and owner references. Inspect workload
@@ -134,10 +139,10 @@ Inventory candidates without deleting them. Keep the UID and resource version of
 set -euo pipefail
 umask 077
 orphan_dir=$(mktemp -d)
-kubectl api-resources --namespaced --verbs=list,delete -o name > "$orphan_dir/types"
+kubectl --context "$EXPECTED_CONTEXT" api-resources --namespaced --verbs=list,delete -o name > "$orphan_dir/types"
 while read -r resource; do
   case "$resource" in persistentvolumeclaims|secrets|events|events.events.k8s.io) continue;; esac
-  kubectl -n "$NS" get "$resource" -l "platform.kamiwaza.ai/uid=${OLD_UID:?}" \
+  kubectl --context "$EXPECTED_CONTEXT" -n "$NS" get "$resource" -l "platform.kamiwaza.ai/uid=${OLD_UID:?}" \
     -o custom-columns=NAME:.metadata.name,UID:.metadata.uid,VERSION:.metadata.resourceVersion --no-headers |
     awk -v r="$resource" '{print r, $0}'
 done < "$orphan_dir/types" > "$orphan_dir/candidates"
@@ -149,17 +154,17 @@ cat "$orphan_dir/candidates"
 ```bash
 jq -n --arg uid "${OBJECT_UID:?}" --arg rv "${OBJECT_VERSION:?}" \
   '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid,resourceVersion:$rv}}' |
-  kubectl delete --raw "${OBJECT_PATH:?Set the reviewed namespaced API path}" -f - >/dev/null
+  kubectl --context "$EXPECTED_CONTEXT" delete --raw "${OBJECT_PATH:?Set the reviewed namespaced API path}" -f - >/dev/null
 ```
 
 Verify the approved objects are gone and retained data identities match the baseline. Then reinstall:
 
 ```bash
 helm install "${platform[@]}"
-helm -n "${NS}" test kamiwaza --timeout 35m
-NEW_UID="$(kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')"
+helm --kube-context "$EXPECTED_CONTEXT" -n "${NS}" test kamiwaza --timeout 35m
+NEW_UID="$(kubectl --context "$EXPECTED_CONTEXT" -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')"
 test -n "$NEW_UID" && test "$NEW_UID" != "$OLD_UID" || exit 1
-kubectl -n "${NS}" get pvc,secret -l "platform.kamiwaza.ai/uid=${NEW_UID}" \
+kubectl --context "$EXPECTED_CONTEXT" -n "${NS}" get pvc,secret -l "platform.kamiwaza.ai/uid=${NEW_UID}" \
   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid
 ```
 
@@ -167,7 +172,7 @@ Require the Helm test to pass. Check **every** original retained identity by nam
 
 ```bash
 while read -r kind name uid; do
-  kubectl --request-timeout=15s -n "$NS" get "$kind" "$name" -o json |
+  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NS" get "$kind" "$name" -o json |
     jq -e --arg uid "$uid" --arg owner "$NEW_UID" '
       {kind,name:.metadata.name,uid:.metadata.uid,owner:.metadata.labels["platform.kamiwaza.ai/uid"]} |
       ., (.uid==$uid and .owner==$owner)'
@@ -176,6 +181,14 @@ done <"$proof/retained" >"$proof/recovered"
 
 Stop on any mismatch or missing object. In particular, `kamiwaza-svc-credentials` may retain the old UID label. Record it as an old-label credential excluded from `DeleteAll`. Preserve it and obtain administrator resolution before proceeding. Do not relabel it to pass this check. Require every recorded identity in the reviewed destruction inventory below.
 
+Before continuing, sign in through the recovered application in a fresh session as the same test member. Open the recorded workroom by ID. Enter the name **from that view**, not from the baseline. Missing or changed data stops the exercise. Preserve the claims for investigation.
+
+```bash
+read -r -p 'Recovered workroom name: ' recovered
+printf '%s\n' "${recovered:?}" >"$proof/recovered-workroom"
+cmp "$proof/expected-workroom" "$proof/recovered-workroom"
+```
+
 ## Part 2: guarded `DeleteAll`
 
 ### 6. Record the replacement and prove denial
@@ -183,10 +196,11 @@ Stop on any mismatch or missing object. In particular, `kamiwaza-svc-credentials
 After recovery record the new installation receipt. Compare `NEW_UID` with that receipt, verify the same cluster ID and set `EXPECTED_REVISION` from the completed install. Keep `NEW_UID` fixed. Obtain independent approval of this specific disposable replacement. Review the protected inventory **before** changing either policy. Set `PROTECTED_SECRETS` to the space-separated administrator Secret names from the installation record, including all pull Secrets and a license only if installed.
 
 ```bash
+cmp "$proof/expected-workroom" "$proof/recovered-workroom"
 approved_platform "${NEW_UID:?}" | jq -e '.spec.deletionPolicy=="RetainData"'
 read -ra protected <<<"${PROTECTED_SECRETS:?}"
 identities() {
-  kubectl --request-timeout=15s -n "$NS" get "$@" -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid --no-headers |
+  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NS" get "$@" -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid --no-headers |
     awk '{print $1 "\t" $2 "\t" $3}' | sort
 }
 owned() { identities pvc,secret -l "platform.kamiwaza.ai/uid=${NEW_UID:?}"; }
@@ -222,12 +236,21 @@ Use a reviewed copy of `operator-values.yaml` with a fresh policy revision. Requ
 approved_platform "$NEW_UID" | jq -e '.metadata.generation as $g | any(.status.conditions[];
   .type=="Blocked" and .status=="True" and .reason=="OperationNotAllowed" and .observedGeneration==$g)'
 manager_identity
-timeout -k 10s 6m helm upgrade "${manager[@]}" -f "${APPROVED_OVERLAY:?}"
+test ! -e "$proof/armed-revision"
+timeout -k 10s 6m helm upgrade "${manager[@]}" -f "${APPROVED_OVERLAY:?}" -o json |
+  jq -er 'select(.name=="kamiwaza-platform-operator" and .info.status=="deployed") | .version' >"$proof/arming.tmp"
+mv "$proof/arming.tmp" "$proof/armed-revision"
+OP_REV=$(<"$proof/armed-revision")
+```
+
+Both administrator sessions must share this private directory. **Before rollout or Role checks**, the standby operator must load `OP_REV=$(<"$proof/armed-revision")` and run `manager_identity` in the independently pinned session. Wait for acknowledgment. If the receipt is missing, ambiguous or cannot be verified, escalate immediately rather than guessing the revision.
+
+```bash
 kubectl --context "$EXPECTED_CONTEXT" -n "$OPERATOR_NS" rollout status deployment/kamiwaza-platform-operator --timeout=5m
 kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NS" get role kamiwaza-platform-operator-delete-data
 ```
 
-Record the manager revision and wait for current `DestructiveConfirmationRequired` on the same platform. Abort on timeout.
+On rollout or Role failure, disarm immediately using the saved revision. Otherwise wait for current `DestructiveConfirmationRequired` on the same platform. Abort on timeout.
 
 ### 8. Confirm in one isolated update
 
@@ -255,7 +278,7 @@ approved_platform "$NEW_UID" | jq -e --arg token "${CONFIRMATION:?}" --argjson g
   (.metadata.finalizers | index("platform.kamiwaza.ai/delete-retained-data") != null) and
   any(.status.conditions[]; .type=="Blocked" and .status=="False" and .observedGeneration==$gen)'
 helm --kube-context "$EXPECTED_CONTEXT" -n "$NS" uninstall kamiwaza
-kubectl -n "$NS" wait --for=delete kamiwazaplatform/kamiwaza --timeout=15m
+kubectl --context "$EXPECTED_CONTEXT" -n "$NS" wait --for=delete kamiwazaplatform/kamiwaza --timeout=15m
 ```
 
 Withdraw destructive manager authority immediately using Cleanup, before running the inventory checks.
@@ -264,7 +287,7 @@ Withdraw destructive manager authority immediately using Cleanup, before running
 
 ```bash
 while IFS=$'\t' read -r kind name uid; do
-  found=$(kubectl -n "$NS" get "$kind" "$name" --ignore-not-found -o jsonpath='{.metadata.uid}')
+  found=$(kubectl --context "$EXPECTED_CONTEXT" -n "$NS" get "$kind" "$name" --ignore-not-found -o jsonpath='{.metadata.uid}')
   if [[ -n $found ]]; then
     printf 'Unexpected %s/%s: recorded %s, current %s\n' "$kind" "$name" "$uid" "$found" >&2
     exit 1
