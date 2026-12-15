@@ -46,6 +46,13 @@ class JobTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "digest-pinned"):
             run_check(job, [response(platform)])
 
+    def test_continuity_reports_only_successful_samples(self):
+        job = "scheduling/multi-zone/service-continuity-check.yaml"
+        with self.assertRaisesRegex(SystemExit, "sample 2: 503"):
+            run_check(job, [response({}), response({}, 503)])
+        output, _ = run_check(job, [response({}) for _ in range(300)])
+        self.assertEqual(output.splitlines()[:-1], [f"healthy {n}" for n in range(1, 301)])
+
     def test_only_new_telemetry_counts(self):
         job = "monitoring/platform-observability/telemetry-check.yaml"
 

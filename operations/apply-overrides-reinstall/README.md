@@ -4,7 +4,7 @@
 
 Change the configuration of a running platform, reinstall it, or uninstall it.
 Helm is the complete install interface (ADR-0066). Every change goes through
-one of the three quickstart releases.
+one of the two quickstart releases.
 
 **Tags:** #operations #helm #day2 #install #uninstall
 

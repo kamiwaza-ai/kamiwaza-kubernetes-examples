@@ -128,9 +128,16 @@ operator owns the Deployment and resets the change.
 
 ## Missing metrics
 
-In a disposable cluster only, stop the metrics adapter. The HPA must report
-that metrics are unavailable. The target keeps its last count. The operator
-does not guess a count.
+Only on a dedicated cluster, confirm that no unrelated consumer uses the adapter. Record its original deployment, replicas, configuration and healthy Metrics API response. Prepare the approved restore procedure in a second session before stopping it. Skip the disruption if you cannot restore it independently.
+
+While CPU metrics are absent, check the HPA condition and last replica count. Restore the adapter to the recorded settings even if the check fails. Before removing the HPA, require the Metrics API to return fresh Pod samples, `ScalingActive=True` and a new CPU reading. Compare the sample timestamps with the outage interval. Check any other approved consumers as well.
+
+```bash
+kubectl -n kamiwaza-examples top pods
+kubectl -n kamiwaza-examples get hpa/application-api -o json |
+  jq -e 'any(.status.conditions[]; .type == "ScalingActive" and .status == "True") and
+    any(.status.currentMetrics[]; .resource.name == "cpu" and .resource.current.averageUtilization != null)'
+```
 
 ## Cleanup
 

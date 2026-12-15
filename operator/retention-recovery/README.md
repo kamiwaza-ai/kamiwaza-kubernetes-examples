@@ -190,14 +190,29 @@ If the generation is different, a second update happened. Compute a new token an
 
 ### 9. Capture inventory and delete
 
+Use a protected working directory. Capture identities only, not Secret data. Include every administrator-owned Secret in the protected list. Stop if either list is incomplete or overlaps the other.
+
 ```bash
-kubectl -n "${NS}" get pvc,secret -l "platform.kamiwaza.ai/uid=${UID_NOW}" \
-  -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid
-kubectl -n "${NS}" get kamiwazaextensions.extensions.kamiwaza.io,extensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io \
-  -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid \
-  > /tmp/deleteall-roots-before.txt
-helm -n "${NS}" uninstall kamiwaza
-kubectl -n "${NS}" wait --for=delete kamiwazaplatform/kamiwaza --timeout=15m
+set -euo pipefail
+umask 077
+proof=$(mktemp -d)
+identities() {
+  kubectl -n "$NS" get "$@" -o jsonpath='{range .items[*]}{.kind}{"\t"}{.metadata.name}{"\t"}{.metadata.uid}{"\n"}{end}' | sort
+}
+identities pvc,secret -l "platform.kamiwaza.ai/uid=${UID_NOW:?}" > "$proof/owned"
+identities secret kamiwaza-license kamiwaza-image-pull > "$proof/protected"
+test -s "$proof/owned"
+test -s "$proof/protected"
+cat "$proof/owned" "$proof/protected"
+kubectl -n "$NS" get kamiwazaextensions.extensions.kamiwaza.io,extensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io \
+  -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid > "$proof/roots"
+```
+
+**Destructive step.** Review both inventories and repeat the UID, generation and confirmation checks in step 8. Stop on drift. Proceed only with explicit approval to destroy the owned data.
+
+```bash
+helm -n "$NS" uninstall kamiwaza
+kubectl -n "$NS" wait --for=delete kamiwazaplatform/kamiwaza --timeout=15m
 ```
 
 Never remove a finalizer by hand. If deletion stops, read the `Blocked` condition and fix the named cause.
@@ -205,18 +220,19 @@ Never remove a finalizer by hand. If deletion stops, read the `Blocked` conditio
 ### 10. Verify
 
 ```bash
-kubectl -n "${NS}" get pvc,secret -l "platform.kamiwaza.ai/uid=${UID_NOW}" -o name
-kubectl -n "${NS}" get kamiwazaextensions.extensions.kamiwaza.io,extensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io \
-  -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid \
-  | diff /tmp/deleteall-roots-before.txt -
-kubectl -n "${NS}" get secret kamiwaza-license kamiwaza-image-pull -o name
+while IFS=$'\t' read -r kind name uid; do
+  found=$(kubectl -n "$NS" get "$kind" "$name" --ignore-not-found -o jsonpath='{.metadata.uid}')
+  if [[ -n $found ]]; then
+    printf 'Unexpected %s/%s: recorded %s, current %s\n' "$kind" "$name" "$uid" "$found" >&2
+    exit 1
+  fi
+done < "$proof/owned"
+identities secret kamiwaza-license kamiwaza-image-pull | diff "$proof/protected" -
+kubectl -n "$NS" get kamiwazaextensions.extensions.kamiwaza.io,extensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io \
+  -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid | diff "$proof/roots" -
 ```
 
-Pass criteria:
-
-- No PVC or Secret carries the deleted platform UID.
-- Independent roots are unchanged.
-- The administrator Secrets that the operator did not create, such as the license and pull Secrets, still exist.
+Require all originally owned names to be absent, even if the labels changed. A reused name needs separate investigation. Independent roots and each protected Secret must retain their original UIDs. These checks do not prove underlying storage erasure.
 
 ## Cleanup
 

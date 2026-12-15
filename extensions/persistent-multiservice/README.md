@@ -34,9 +34,16 @@ Run a two-component extension. The `api` component depends on the `worker` compo
 2. Create the namespace and the bound Secret. The operator release writes a Role into the namespace, so the namespace must exist first.
 
    ```bash
-   kubectl apply --server-side -f namespace.yaml
-   kubectl -n kw-persistent-extension create secret generic workflow-signing \
-     --from-literal=WORKFLOW_SIGNING_KEY="$(openssl rand -hex 32)"
+   set -euo pipefail
+   kubectl create -f namespace.yaml
+   (
+     umask 077
+     keyfile=$(mktemp)
+     trap 'rm -f "$keyfile"' EXIT
+     openssl rand -hex 32 | tr -d '\n' > "$keyfile"
+     kubectl -n kw-persistent-extension create secret generic workflow-signing \
+       --from-file=WORKFLOW_SIGNING_KEY="$keyfile"
+   )
    kubectl -n kw-persistent-extension annotate secret workflow-signing \
      extensions.kamiwaza.ai/bound-extension=persistent-workflow \
      extensions.kamiwaza.ai/bound-package-digest=sha256:2a990e5260c71569d75d4f318e88201117a89511cf669eaafbccefdc823b0913
@@ -53,13 +60,14 @@ Run a two-component extension. The `api` component depends on the `worker` compo
    | `adminPolicy.transport.trust.targetNamespaces` | `kw-persistent-extension` |
    | `adminPolicy.images.allowedRepositoryPrefixes` | `docker.io/library/`      |
 
-   Keep `kamiwaza-examples` and every other existing entry.
+   Keep `kamiwaza-examples` and every other existing entry. Use the installed administrator policy as your starting point. Merge only the required changes into a private site file outside the checkout. Preserve issuance, trust and unrelated policy. The sample `PlatformIssued` mode is for a new policy only. Review the rendered difference and record the deployed revision after upgrading.
 
    The fragment also sets `adminPolicy.images.runAsUserByImage` for the python digest to UID `65532`. The python image runs as root. The operator renders `runAsNonRoot: true`, so without this entry the Pods fail with `CreateContainerConfigError: container has runAsNonRoot and image will run as root`. Helm merges maps, so this entry keeps the other entries of the map.
 
    ```bash
-   helm upgrade kamiwaza-platform-operator <operator-chart> -n kamiwaza-examples-system \
-     --reuse-values -f operator-values.yaml
+   helm upgrade kamiwaza-platform-operator "${OPERATOR_CHART:?Set the installed chart path}" -n kamiwaza-examples-system \
+     --reuse-values -f "${SITE_VALUES:?Set the reviewed site file}" --timeout=10m
+   helm -n kamiwaza-examples-system history kamiwaza-platform-operator --max 1
    ```
 
 4. Apply the scenario.
@@ -70,11 +78,16 @@ Run a two-component extension. The `api` component depends on the `worker` compo
    kubectl -n kw-persistent-extension wait --for=condition=Ready extension/persistent-workflow --timeout=15m
    ```
 
-5. Run the check Job after the Extension is Ready.
+5. Create the check resources only after the Extension is Ready. Stop on any collision. For a repeat, verify ownership against the creation record and remove only the previous run’s resources in `workflow-check.yaml` first. Require a different Job UID.
 
    ```bash
-   kubectl apply --server-side --field-manager=extension-owner -f workflow-check.yaml
+   set -euo pipefail
+   receipt=$(kubectl create -f workflow-check.yaml -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}')
+   printf '%s\n' "$receipt"
+   job_uid=$(awk '$1=="Job" && $2=="workflow-check" {print $3}' <<<"$receipt")
+   test -n "$job_uid"
    kubectl -n kw-persistent-extension wait --for=condition=Complete job/workflow-check --timeout=5m
+   test "${job_uid:?}" = "$(kubectl -n kw-persistent-extension get job/workflow-check -o jsonpath='{.metadata.uid}')"
    ```
 
 ## Verification
@@ -104,11 +117,13 @@ Use a disposable cluster for these checks.
 
 ## Cleanup
 
+Check `helm history` against both recorded revisions. Roll back only with administrator approval while this run's revision is still the latest deployed revision with no later revision. Otherwise review the current policy and remove only unused test entries. Never overwrite a later change. Remove the test resources below before narrowing the watch scope.
+
 ```bash
-kubectl delete -f workflow-check.yaml
+kubectl delete -f workflow-check.yaml --ignore-not-found
 kubectl -n kw-persistent-extension delete extension/persistent-workflow --wait=true
 kubectl -n kw-persistent-extension delete configmap/extension-bundle-2a990e5260c7
-helm rollback kamiwaza-platform-operator <revision-from-step-1> -n kamiwaza-examples-system
+
 ```
 
 The state PVC has no Extension owner reference, so deleting the Extension keeps it. `kubectl delete -k .` also deletes the namespace, which removes the PVC and the Secret. To keep the data, delete only the Extension, the ConfigMap, and the check objects. Remove retained PVCs only through an approved application-data procedure.

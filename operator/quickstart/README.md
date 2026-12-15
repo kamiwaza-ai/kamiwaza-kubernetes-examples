@@ -172,11 +172,18 @@ to their namespaces.
 kubectl create namespace kamiwaza-examples-system --dry-run=client -o yaml | kubectl apply -f -
 kubectl create namespace kamiwaza-examples --dry-run=client -o yaml | kubectl apply -f -
 
+```
+
+Use site-managed `kamiwaza-image-pull` Secrets where available. Otherwise run the following only in namespaces missing that Secret. Use a dedicated pull-only Docker configuration containing only approved registry entries for these images. Never copy your workstation configuration or a credential-helper reference.
+
+```bash
+set -euo pipefail
 for namespace in kamiwaza-examples-system kamiwaza-examples; do
-  kubectl -n "${namespace}" create secret generic kamiwaza-image-pull \
-    --from-file=.dockerconfigjson="${HOME}/.docker/config.json" \
-    --type=kubernetes.io/dockerconfigjson \
-    --dry-run=client -o yaml | kubectl apply --server-side -f -
+  existing=$(kubectl -n "$namespace" get secret kamiwaza-image-pull --ignore-not-found -o name)
+  if [[ -n $existing ]]; then continue; fi
+  kubectl -n "$namespace" create secret generic kamiwaza-image-pull \
+    --from-file=.dockerconfigjson="${PULL_CONFIG:?Set the dedicated pull configuration path}" \
+    --type=kubernetes.io/dockerconfigjson
 done
 
 kubectl -n kamiwaza-examples create secret generic kamiwaza-license \

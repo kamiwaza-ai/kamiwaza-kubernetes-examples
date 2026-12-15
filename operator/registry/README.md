@@ -29,6 +29,8 @@ sed -i "s/example-rwo/${KAMIWAZA_STORAGE_CLASS:?Set KAMIWAZA_STORAGE_CLASS}/g" \
 For production, project credentials from the approved secret authority. For an isolated lab, create temporary mode-`0600` files and let `kubectl` encode them:
 
 ```bash
+set -euo pipefail
+umask 077
 export REGISTRY_USERNAME=kamiwaza
 CREDENTIAL_DIR="$(mktemp -d)"
 chmod 0700 "${CREDENTIAL_DIR}"
@@ -80,11 +82,36 @@ kubectl -n kamiwaza-examples port-forward service/registry 5000:5000
 From another terminal, the unauthenticated probe should return HTTP `401`:
 
 ```bash
-curl --silent --output /dev/null --write-out '%{http_code}\n' \
+curl --connect-timeout 5 --max-time 15 --silent --output /dev/null --write-out '%{http_code}\n' \
   http://127.0.0.1:5000/v2/
 ```
 
-That response proves transport reachability but not credentials. Perform an authenticated push/pull with the approved client before using the registry for model artifacts.
+A 401 proves reachability and refusal, not a successful login. Use an approved OCI client with a dedicated credential store and the loopback forward only. Do not put the password on the command line.
+
+### Persistence on a disposable registry
+
+1. Confirm this is the dedicated test Deployment and there is exactly one ready registry Pod. Record the Deployment, Pod and `registry-data` claim UIDs. Confirm the Pod's ReplicaSet belongs to the recorded Deployment and the Pod mounts that claim.
+2. Push a small disposable artifact to a unique repository and tag. Save the raw manifest and blob locally. Record their SHA-256 digests and compare them with the client's published manifest digest and layer descriptor. Pull by digest and compare the bytes before disrupting anything.
+3. Stop the forward. Recheck the Pod UID and owner. Submit only a UID-guarded eviction for the named test Pod. Stop on denial. Do not delete the Deployment or claim.
+
+```bash
+set -euo pipefail
+ns=kamiwaza-examples
+kubectl -n "$ns" get deployment/registry pvc/registry-data -o custom-columns=NAME:.metadata.name,UID:.metadata.uid
+kubectl -n "$ns" get pods -l app.kubernetes.io/name=registry -o custom-columns=NAME:.metadata.name,UID:.metadata.uid
+```
+
+After comparing with the recorded identities:
+
+```bash
+jq -n --arg name "${REGISTRY_POD:?Set the test Pod name}" --arg uid "${REGISTRY_POD_UID:?Set the recorded Pod UID}" \
+  '{apiVersion:"policy/v1",kind:"Eviction",metadata:{name:$name,namespace:"kamiwaza-examples"},deleteOptions:{preconditions:{uid:$uid}}}' |
+  kubectl create --raw "/api/v1/namespaces/kamiwaza-examples/pods/$REGISTRY_POD/eviction" -f -
+kubectl -n "$ns" wait --for=delete "pod/$REGISTRY_POD" --timeout=2m
+kubectl -n "$ns" rollout status deployment/registry --timeout=5m
+```
+
+Repeat the inventory. Require a different Ready Pod UID and unchanged Deployment and bound claim UIDs. Restart the forward and repeat the authenticated fetch by digest into an empty client cache. Compare the raw manifest and blob to the originals with `sha256sum` and `cmp`. Fail on any mismatch. This verifies persistence, not a trusted node pull or model integration.
 
 ## Connect the admin policy
 

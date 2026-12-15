@@ -80,18 +80,37 @@ kubectl -n kamiwaza-examples get serviceaccount "${MODEL_DEPLOYMENT}" \
 
 ## Verify desired-state recovery
 
-Run this check only on a disposable, locally served model that you own.
-Record its `ModelDeployment` UID and deployment ID. Compare the child
-Deployment's UID before and after removal:
+Use only the disposable [first chat fixture](../first-chat/) that you created. Keep its recorded `MODEL_UID` and `MODEL_ID`. Stop any earlier forward. Verify the parent and the controlling owner of the exact child before deletion:
 
 ```bash
+set -euo pipefail
 NS=kamiwaza-examples
-OLD_UID=$(kubectl -n "$NS" get deployment "${MODEL_DEPLOYMENT:?Set the lab model name}" -o jsonpath='{.metadata.uid}')
-kubectl -n "$NS" delete deployment "$MODEL_DEPLOYMENT" --wait=true --timeout=5m
-kubectl -n "$NS" wait --for=create "deployment/$MODEL_DEPLOYMENT" --timeout=5m
+MODEL_DEPLOYMENT=smollm2
+check_model() {
+  kubectl -n "$NS" get modeldeployment "$MODEL_DEPLOYMENT" -o json |
+    jq -e --arg uid "${MODEL_UID:?}" --arg id "${MODEL_ID:?}" '
+      .metadata.uid == $uid and .spec.deploymentId == $id and
+      .spec.modelId == "smollm2-135m-instruct" and (.spec.servicePort // 8080) == 8080'
+}
+child_uid() {
+  kubectl -n "$NS" get deployment "$MODEL_DEPLOYMENT" -o json |
+    jq -er --arg uid "$MODEL_UID" 'select(any(.metadata.ownerReferences[]; .controller and .uid == $uid)) | .metadata.uid'
+}
+check_model
+OLD_UID=$(child_uid)
+jq -n --arg uid "${OLD_UID:?}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
+  kubectl delete --raw "/apis/apps/v1/namespaces/$NS/deployments/$MODEL_DEPLOYMENT" -f - >/dev/null
+# Wait for the old UID to disappear, not for a gap before recreation.
+for attempt in {1..60}; do
+  live=$(kubectl -n "$NS" get deployment "$MODEL_DEPLOYMENT" --ignore-not-found -o jsonpath='{.metadata.uid}')
+  if [[ -n $live && $live != "$OLD_UID" ]]; then break; fi
+  sleep 2
+done
+test -n "$live" && test "$live" != "$OLD_UID" || exit 1
 kubectl -n "$NS" rollout status "deployment/$MODEL_DEPLOYMENT" --timeout=10m
-NEW_UID=$(kubectl -n "$NS" get deployment "$MODEL_DEPLOYMENT" -o jsonpath='{.metadata.uid}')
-test -n "$NEW_UID" && test "$NEW_UID" != "$OLD_UID"
+NEW_UID=$(child_uid)
+test "$NEW_UID" != "$OLD_UID"
+check_model
 kubectl -n "$NS" wait --for=condition=Ready "modeldeployment/$MODEL_DEPLOYMENT" --timeout=10m
 ```
 

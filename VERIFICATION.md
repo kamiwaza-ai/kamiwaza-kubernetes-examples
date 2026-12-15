@@ -184,7 +184,7 @@ Of 63 previous entries, 12 were retired, not passed:
 
 ### [Multi-zone](scheduling/multi-zone/)
 
-**Dry run (native):** Placement inputs passed dry-run.
+**Dry run (native):** The API accepted the placement inputs and revised continuity Job. **Offline:** The probe reported each successful sample and failed on an interrupted sequence.
 
 **Still requires:** Three real zones, volume placement, disruption and recovery. Three unlabelled nodes are not three zones.
 

@@ -78,17 +78,25 @@ helm upgrade --install postgres-exporter \
   -f monitoring/grafana-prometheus/exporters/postgres-exporter-values.yaml
 ```
 
-Then turn on the operator's metrics. Apply the serving certificate, wait for it, and add `operator-metrics/values.yaml` to the operator's existing Helm values:
+Resolve the existing operator release from your installation record. Its namespace can differ from the platform namespace. Verify the chart and release in that namespace. Stop on any mismatch. The quickstart uses `kamiwaza-platform-operator` in `kamiwaza-examples-system`.
 
 ```bash
-kubectl apply -f monitoring/grafana-prometheus/operator-metrics/certificate.yaml
-kubectl -n kamiwaza wait --for=condition=Ready \
-  certificate/kamiwaza-platform-operator-metrics --timeout=2m
+set -euo pipefail
+manager=${MANAGER_RELEASE:?Set the installed operator release name}
+manager_ns=${MANAGER_NAMESPACE:?Set its namespace}
+helm -n "$manager_ns" history "$manager" --max 1
+```
 
-helm upgrade --install kamiwaza-platform-operator <operator chart> \
-  --namespace kamiwaza \
-  --values <your operator values> \
-  --values monitoring/grafana-prometheus/operator-metrics/values.yaml
+In a private copy of `operator-metrics/certificate.yaml`, put both objects in that namespace. Set the certificate common name and DNS SAN to the chart's actual metrics Service DNS name, normally `<release>-metrics.<namespace>.svc`. Use the same certificate name and Secret reference as the supplied example. Check for conflicting names before creation. Review the metrics RBAC and scraper identity first. Use the installed chart version, not a second installation.
+
+```bash
+kubectl -n "$manager_ns" create -f "${METRICS_CERTIFICATE:?Set the reviewed certificate file}"
+kubectl -n "$manager_ns" wait --for=condition=Ready \
+  certificate/kamiwaza-platform-operator-metrics --timeout=2m
+helm upgrade "$manager" "${OPERATOR_CHART:?Set the installed chart path}" \
+  --namespace "$manager_ns" --reuse-values \
+  --values monitoring/grafana-prometheus/operator-metrics/values.yaml \
+  --rollback-on-failure --timeout=10m
 ```
 
 The operator chart creates its own ServiceMonitor and PrometheusRule in the operator namespace. It requires the Prometheus Operator CRDs, so install kube-prometheus-stack first.
@@ -135,7 +143,7 @@ kubectl -n kamiwaza delete networkpolicy keycloak-allow-prometheus-scrape --igno
 ```bash
 # Scrape configuration registered
 kubectl get servicemonitors,podmonitors -n monitoring
-kubectl get servicemonitor -n kamiwaza kamiwaza-platform-operator
+kubectl -n "$manager_ns" get servicemonitor "$manager"
 
 # Every Kamiwaza target is up, and operator conditions are exported
 kubectl port-forward svc/kube-prometheus-stack-prometheus 9090:9090 -n monitoring &

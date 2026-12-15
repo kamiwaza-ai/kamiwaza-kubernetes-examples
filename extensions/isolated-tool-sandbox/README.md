@@ -39,7 +39,7 @@ The controller deletes the worker 15 seconds after the call.
 
 ## Prerequisites
 
-- The [shared operator quickstart](../../operator/quickstart/) is installed.
+- A [quickstart](../../operator/quickstart/) installation is dedicated to this test. Never change the sandbox provider on a shared manager.
 - No other extension in the install uses the `ExtensionManaged` provider. `sandboxNamespace` is one namespace for the whole install.
 - Nodes can pull `docker.io/library/python` by digest.
 
@@ -54,10 +54,10 @@ The controller deletes the worker 15 seconds after the call.
 2. Create the namespace. The chart writes the sandbox Role and ServiceAccount into it.
 
    ```bash
-   kubectl apply --server-side -f namespace.yaml
+   kubectl create -f namespace.yaml
    ```
 
-3. Merge the fragment into the operator release. This step changes the shared install. It changes the sandbox provider for every extension.
+3. Merge the fragment into the operator release. Use the dedicated test installation only. It changes the sandbox provider for every extension.
 
    Helm replaces lists. In the fragment, make each list the union of the entries the release already has and the scenario entries:
 
@@ -69,11 +69,12 @@ The controller deletes the worker 15 seconds after the call.
    | `adminPolicy.images.allowedRepositoryPrefixes`        | `docker.io/library/` |
    | `adminPolicy.extensions.managedSandboxPackageDigests` | the package digest   |
 
-   Keep `kamiwaza-examples` and every other existing entry.
+   Keep `kamiwaza-examples` and every other existing entry. Use the installed administrator policy as your starting point. Merge only the required changes into a private site file outside the checkout. Preserve issuance, trust and unrelated policy. The sample `PlatformIssued` mode is for a new policy only. Review the rendered difference and record the deployed revision after upgrading.
 
    ```bash
-   helm upgrade kamiwaza-platform-operator <operator-chart> -n kamiwaza-examples-system \
-     --reuse-values -f operator-values.yaml
+   helm upgrade kamiwaza-platform-operator "${OPERATOR_CHART:?Set the installed chart path}" -n kamiwaza-examples-system \
+     --reuse-values -f "${SITE_VALUES:?Set the reviewed site file}" --timeout=10m
+   helm -n kamiwaza-examples-system history kamiwaza-platform-operator --max 1
    ```
 
 4. Apply the scenario.
@@ -124,11 +125,13 @@ Use a disposable cluster.
 
 ## Cleanup
 
+Check `helm history` against both recorded revisions. Roll back only with administrator approval while this run's revision is still the latest deployed revision with no later revision. Otherwise review the current policy and remove only unused test entries. Never overwrite a later change. Remove the test resources below before narrowing the watch scope.
+
 ```bash
 kubectl delete -f tool-check.yaml
 kubectl -n kw-tool-sandbox delete extension isolated-tool
 kubectl -n kw-tool-sandbox delete sandboxpool/kamiwaza-sandbox configmap/extension-bundle-249445067415 --wait=true --timeout=5m
-helm rollback kamiwaza-platform-operator "${PREVIOUS_REVISION:?Set the revision from step 1}" -n kamiwaza-examples-system
+
 ```
 
 The rollback removes the chart-owned sandbox Role and ServiceAccount. Keep the namespace. Delete only a pool created for this isolated test, never a shared pool.

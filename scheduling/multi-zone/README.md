@@ -66,7 +66,7 @@ kubectl get storageclass "${KAMIWAZA_STORAGE_CLASS}" -o jsonpath='{.volumeBindin
 | File                                                           | Purpose                                                  |
 | -------------------------------------------------------------- | -------------------------------------------------------- |
 | [platform-values.yaml](platform-values.yaml)                   | Release 2 overlay: failure domain, placement, disruption |
-| [service-continuity-check.yaml](service-continuity-check.yaml) | Job that polls `core-api:7777/healthz` for 300 seconds   |
+| [service-continuity-check.yaml](service-continuity-check.yaml) | Job that polls `core-api:7777/healthz` for 300 samples   |
 
 ## 1. Claim the failure domain
 
@@ -111,38 +111,59 @@ Expected result:
 
 ## 3. Evict one member
 
-Start the health loop. Then submit one Kubernetes Eviction for one `core-api`
-Pod. Do not delete a controller, finalizer, PVC, or node.
+Start a fresh probe on a disposable installation. Stop on a name collision. Open a second terminal for the logs and wait for `healthy 1` before continuing. If the probe finishes before recovery, no continuity result is valid.
 
 ```bash
-kubectl -n kamiwaza-examples delete job/service-continuity-check --ignore-not-found
-kubectl apply --server-side --field-manager=platform-operator-user \
-  -f service-continuity-check.yaml
-SELECTOR=$(kubectl -n kamiwaza-examples get platformscaletarget \
-  kamiwaza-application-api -o jsonpath='{.status.selector}')
-POD=$(kubectl -n kamiwaza-examples get pod -l "${SELECTOR}" \
-  -o jsonpath='{.items[0].metadata.name}')
-kubectl create --raw \
-  "/api/v1/namespaces/kamiwaza-examples/pods/${POD}/eviction" -f - <<EOF
-{"apiVersion": "policy/v1", "kind": "Eviction",
- "metadata": {"name": "${POD}", "namespace": "kamiwaza-examples"}}
-EOF
-kubectl -n kamiwaza-examples rollout status deployment/core-api --timeout=10m
-kubectl -n kamiwaza-examples wait --for=condition=complete \
-  job/service-continuity-check --timeout=10m
-kubectl -n kamiwaza-examples logs job/service-continuity-check
+set -euo pipefail
+NS=kamiwaza-examples
+job_uid=$(kubectl create -f service-continuity-check.yaml -o jsonpath='{.metadata.uid}')
+# Second terminal:
+kubectl -n kamiwaza-examples logs -f job/service-continuity-check --pod-running-timeout=2m
 ```
 
-A denied eviction shows that the budget protected the minimum. An accepted
-eviction must keep the health loop green. The replacement Pod must start in a
-zone.
+In the first terminal, record all original UIDs. Verify that the selected Pod is a Ready Core API replica owned by this installation. Confirm the disruption budget permits one eviction.
+
+```bash
+selector=$(kubectl -n "$NS" get platformscaletarget kamiwaza-application-api -o jsonpath='{.status.selector}')
+api_pods() {
+  kubectl -n "$NS" get pods -l "${selector:?}" -o json |
+    jq -e '[.items[] | select(.metadata.deletionTimestamp == null and
+      any(.status.conditions[]?; .type=="Ready" and .status=="True")) |
+      {name:.metadata.name,uid:.metadata.uid,node:.spec.nodeName}]'
+}
+original=$(api_pods)
+jq -e 'select(length >= 2)' <<<"$original"
+```
+
+After the first successful sample, evict the first listed replica only:
+
+```bash
+pod=$(jq -er '.[0].name' <<<"$original")
+uid=$(jq -er '.[0].uid' <<<"$original")
+sample() {
+  kubectl -n "$NS" logs job/service-continuity-check | tail -1 | awk '/^healthy [0-9]+$/ {print $2}'
+}
+start=$(sample)
+test "${start:?Wait for the first success}" -lt 300
+jq -n --arg name "$pod" --arg ns "$NS" --arg uid "$uid" \
+  '{apiVersion:"policy/v1",kind:"Eviction",metadata:{name:$name,namespace:$ns},deleteOptions:{preconditions:{uid:$uid}}}' |
+  kubectl create --raw "/api/v1/namespaces/$NS/pods/$pod/eviction" -f -
+kubectl -n "$NS" wait --for=delete "pod/$pod" --timeout=2m
+kubectl -n "$NS" rollout status deployment/core-api --timeout=3m
+api_pods | jq -e --argjson old "$original" '
+  select(length >= ($old | length)) | map(select(.uid as $id | all($old[]; .uid != $id))) | select(length == 1)'
+recovered=$(sample)
+test "${recovered:?Probe already finished}" -lt 300
+kubectl -n "$NS" wait --for=condition=complete job/service-continuity-check --timeout=10m
+test "${job_uid:?}" = "$(kubectl -n "$NS" get job/service-continuity-check -o jsonpath='{.metadata.uid}')"
+kubectl -n "$NS" logs job/service-continuity-check | tail -2
+```
+
+Require `healthy 300` and the completion message from that same Job. Confirm the new UID and the node's zone against the placement inventory. A denied eviction or a probe that finishes too soon does not prove continuity. Sampling cannot rule out shorter interruptions.
 
 ## Insufficient zones
 
-On a disposable two-zone cluster, apply the same overlay. The `core-etcd` and
-`spicedb` members that cannot keep the hard spread stay `Pending`. Their
-scheduling events name the topology constraint. `KamiwazaPlatform` must not
-report `Ready=True` for the current generation.
+With two eligible zones, three replicas can split 2/1 and still meet `maxSkew: 1`. The supplied constraints do not set `minDomains`. They do not guarantee a Pending Pod or a readiness refusal. Record the observed placement, events and availability conditions. Two zones cannot establish the three-zone claim.
 
 ## Cleanup
 

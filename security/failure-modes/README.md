@@ -42,7 +42,7 @@ There is no unauthenticated fallback anywhere in that table. Every one of these 
 
 ## Steps
 
-1. Render each refused file and see the refusal without touching the cluster. The chart accepts the shape; the manager refuses the policy when it loads it. `helm template` proves the values render, and the manager log of a dry run proves the refusal:
+1. Render the two examples. This checks chart input and output only. It does not invoke the manager policy loader or prove refusal. The [recorded refusals](../../VERIFICATION.md#transport-failure-modes) come from separate offline policy checks.
 
    ```bash
    export CHART_REPOSITORY=oci://registry.example.com/kamiwaza   # as in the quickstart
@@ -56,29 +56,15 @@ There is no unauthenticated fallback anywhere in that table. Every one of these 
    done
    ```
 
-2. Optional, on a disposable installation only: apply a refused file. The new manager Pod exits at start with the reason in its log, and the old manager Pod keeps running. Read the log, then roll back:
+2. To check refusal independently, use the policy loader for your exact build offline. Require the expected reason from the table. Do not install a refused policy on a shared manager.
 
-   ```bash
-   helm upgrade kamiwaza-platform-operator \
-     "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-     --namespace kamiwaza-examples-system \
-     --values operator-values.local.yaml \
-     --values security/failure-modes/plaintext-without-exemption-refused.yaml \
-     --set adminPolicy.revision=examples-failure-refused-r1 \
-     --wait --timeout=3m || true
-   kubectl -n kamiwaza-examples-system get pods \
-     -l app.kubernetes.io/name=kamiwaza-platform-operator --sort-by=.metadata.creationTimestamp
-   kubectl -n kamiwaza-examples-system logs <newest-manager-pod> --previous | grep PlaintextDenied
-   helm rollback kamiwaza-platform-operator --namespace kamiwaza-examples-system --wait
-   ```
-
-3. With the external PKI in place, apply the loadable fragment the same way, with `administrator-supplied-fragment.yaml` and a new revision. The fragment sets `adminPolicy.transport.issuance.platformIssued: null`. This clears the `platformIssued` settings of your base values. If you remove that line and your base values set `platformIssued`, the loader refuses the policy with `IssuanceModeUnsatisfied`. Pass `--set adminPolicy.transport.issuance.platformIssued=null` to get the same result.
+3. Only on a disposable installation with the external PKI in place, follow the [chart upgrade procedure](../../operator/chart-upgrades/) with `administrator-supplied-fragment.yaml` and a new revision. The fragment sets `adminPolicy.transport.issuance.platformIssued: null`. This clears the `platformIssued` settings of your base values. If you remove that line and your base values set `platformIssued`, the loader refuses the policy with `IssuanceModeUnsatisfied`. Pass `--set adminPolicy.transport.issuance.platformIssued=null` to get the same result.
 
 ## What cannot be shown from a repository
 
 A dependency outage is a runtime condition. Nothing in this directory can make a signer time out or a proxy disappear, and a file claiming to demonstrate one would be a claim rather than a demonstration. What is published here is the half that _is_ checkable without a cluster: the documents the platform refuses at policy load, before anything is written.
 
-The runtime half is proven in the operator's own conformance suite, which exercises unavailable, timeout, and malformed-response paths against fakes and interceptors rather than a live provider. Read the reason table above, and expect the reason rather than a stack trace.
+The operator tests simulate unavailable, timeout and malformed responses with fakes and interceptors. They do not establish live outage behavior. Verify the dependency transition, reason and recovery on an isolated installation.
 
 ## Files
 

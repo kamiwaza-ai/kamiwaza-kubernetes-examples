@@ -30,16 +30,7 @@ helm -n kamiwaza-examples-system history kamiwaza-platform-operator --max 1
 cd "$(git rev-parse --show-toplevel)/operator/first-chat"
 ```
 
-Copy the shared overlay:
-
-```bash
-cp ../../models/local-serving/operator-values.yaml model-egress.local.yaml
-```
-
-Set the proxy URL, trust authority, and evidence to match your site.
-Use a new `adminPolicy.revision` if that revision already exists.
-Helm replaces lists. Keep any existing trust authorities, destinations, and
-proxies you still need in the respective lists.
+Use the installed administrator policy as your starting point. Merge only the required changes into a private site file outside the checkout. Preserve issuance, trust and unrelated policy. The sample `PlatformIssued` mode is for a new policy only. Review the rendered difference and record the deployed revision after upgrading. Use [the sample](../../models/local-serving/operator-values.yaml) to add the approved proxy, trust authority and enforcement evidence. Merge lists instead of replacing them. Set a new policy revision.
 
 Apply the overlay to the existing release. This keeps the quickstart's chart
 selection and installed image pins.
@@ -49,7 +40,7 @@ helm upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-o
   "${chart_version_args[@]}" \
   --namespace kamiwaza-examples-system \
   --reuse-values \
-  --values model-egress.local.yaml \
+  --values "${MODEL_EGRESS_VALUES:?Set the reviewed site file}" \
   --rollback-on-failure \
   --timeout=10m
 ```
@@ -63,8 +54,14 @@ Proceed after the cluster administrator completes step 1 successfully.
 Run the commands from `operator/first-chat`.
 
 ```bash
-kubectl create --field-manager=model-owner -k . &&
-  kubectl -n kamiwaza-examples wait --for=condition=Ready modeldeployment/smollm2 --timeout=20m
+lane=.
+set -euo pipefail
+NS=kamiwaza-examples
+created=$(kubectl -n "$NS" create --field-manager=model-owner -k "$lane" -o json)
+MODEL_UID=$(jq -er '.metadata.uid | select(length > 0)' <<<"$created")
+MODEL_ID=$(jq -er '.spec.deploymentId' <<<"$created")
+printf 'Created UID %s, deployment ID %s\n' "$MODEL_UID" "$MODEL_ID"
+kubectl -n "$NS" wait --for=condition=Ready modeldeployment/smollm2 --timeout=20m
 ```
 
 If the object already exists, stop. Do not update or delete it for this run.
@@ -97,7 +94,9 @@ authentication.
 Stop the port-forward. Delete the model only if you created it for this run.
 
 ```bash
-kubectl -n kamiwaza-examples delete modeldeployment/smollm2
+jq -n --arg uid "${MODEL_UID:?Use only the recorded creation UID}" \
+  '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
+  kubectl delete --raw '/apis/serving.kamiwaza.io/v1alpha1/namespaces/kamiwaza-examples/modeldeployments/smollm2' -f - >/dev/null
 ```
 
 If the cluster administrator changed the egress policy for this run, ask that

@@ -66,11 +66,25 @@ kubectl -n kamiwaza-examples-system rollout status deployment/kamiwaza-platform-
 ## 2. Preview and apply the posture
 
 ```bash
-helm template kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
+set -euo pipefail
+preview=$(helm template kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
   "${chart_version_args[@]}" --namespace "${NS}" \
   --values "${QUICKSTART}/platform-values.local.yaml" \
-  --values "${PROFILE}/platform-values.yaml" \
-  | kubectl diff --server-side -f - || true
+  --values "${PROFILE}/platform-values.yaml")
+test -n "$preview"
+rc=0
+kubectl diff --server-side -f - <<<"$preview" || rc=$?
+unset preview
+case $rc in
+  0) echo 'No differences' ;;
+  1) echo 'Review the proposed differences' ;;
+  *) echo 'Preview failed; do not upgrade' >&2; exit "$rc" ;;
+esac
+```
+
+Stop on any render or preview failure. Proceed only after reviewing the successful preview and confirming the intended target.
+
+```bash
 helm upgrade --install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
   "${chart_version_args[@]}" --namespace "${NS}" \
   --values "${QUICKSTART}/platform-values.local.yaml" \
