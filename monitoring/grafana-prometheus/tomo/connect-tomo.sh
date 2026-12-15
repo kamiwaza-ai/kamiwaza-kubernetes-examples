@@ -22,7 +22,7 @@
 # Reconnection preserves the existing database credential. Only explicit
 # removal withdraws a connection. Database objects stay with the DBA.
 #
-# Usage:
+# Usage: export EXPECTED_CONTEXT and TOMO_STATE (private directory) first.
 #   connect-tomo.sh [--database --extension NAME] [--namespace NS] [--monitoring-namespace NS]
 #   connect-tomo.sh --remove --extension NAME ...
 set -euo pipefail
@@ -73,11 +73,11 @@ done
 
 installed() {
   local resources kind
-  resources=$(kubectl --request-timeout=15s api-resources --api-group=extensions.kamiwaza.io -o name) || return 1
+  resources=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s api-resources --api-group=extensions.kamiwaza.io -o name) || return 1
   grep -Eq '^(kamiwaza)?extensions\.extensions\.kamiwaza\.io$' <<<"$resources" || return 1
   for kind in extensions kamiwazaextensions; do
     grep -Fxq "$kind.extensions.kamiwaza.io" <<<"$resources" || continue
-    kubectl --request-timeout=15s -n "$NAMESPACE" get "$kind.extensions.kamiwaza.io" -l extensions.kamiwaza.io/name=kaizen \
+    kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NAMESPACE" get "$kind.extensions.kamiwaza.io" -l extensions.kamiwaza.io/name=kaizen \
       -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' |
       awk -v kind="$kind" 'NF {print $1,kind}' || return 1
   done
@@ -88,7 +88,7 @@ connection_key() {
 }
 
 running_db_pod() {
-  kubectl --request-timeout=15s -n "$NAMESPACE" get pods -l "$install_label=$1,$component_label=postgres" \
+  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NAMESPACE" get pods -l "$install_label=$1,$component_label=postgres" \
     -o json | jq -er --arg owner "${DB_CONTROLLER_UID:?}" '
       .items | select(length==1) | .[0] |
       select(.metadata.deletionTimestamp==null and .status.phase=="Running" and
@@ -101,7 +101,7 @@ check_reporting_target() {
   local target
   target=$(running_db_pod "$ext") || return 1
   [[ $target == "$db_record" ]] || return 1
-  kubectl --request-timeout=15s -n "$NAMESPACE" get endpointslices.discovery.k8s.io \
+  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NAMESPACE" get endpointslices.discovery.k8s.io \
     -l "kubernetes.io/service-name=$ext-reporting-db" -o json |
     jq -e --arg uid "$db_uid" '[.items[].endpoints[]] |
       length>0 and all(.targetRef.kind=="Pod" and .targetRef.uid==$uid and
@@ -110,27 +110,76 @@ check_reporting_target() {
 
 psql_superuser() {
   # SQL arrives on stdin so a password never appears in a process argument.
-  timeout -k 5s 45s kubectl --request-timeout=15s -n "$NAMESPACE" exec -i "$1" -- sh -c \
+  timeout -k 5s 45s kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NAMESPACE" exec -i "$1" -- sh -c \
     'exec psql -X -q -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 }
 
+select_receipt() {
+  local identity source_uid monitoring_uid
+  receipt_dir=$TOMO_STATE/$1
+  source_uid=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace "$NAMESPACE" -o jsonpath='{.metadata.uid}') || return 1
+  monitoring_uid=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace "$MONITORING_NAMESPACE" -o jsonpath='{.metadata.uid}') || return 1
+  identity=$(printf '%s\n' "$EXPECTED_CONTEXT" "$NAMESPACE" "${source_uid:?}" "$MONITORING_NAMESPACE" "${monitoring_uid:?}" "$2")
+  if [[ $REMOVE == false && ! -e $receipt_dir ]]; then
+    mkdir "$receipt_dir" || return 1
+    printf '%s\n' "$identity" >"$receipt_dir/identity" || return 1
+  fi
+  [[ -s $receipt_dir/identity && $(<"$receipt_dir/identity") == "$identity" ]] || {
+    echo 'Missing receipt or changed connection target' >&2
+    return 1
+  }
+}
+
+save_pair() {
+  local file=$receipt_dir/$1 method=create current kind ns name uid
+  if [[ -e $file ]]; then
+    [[ $(wc -l <"$file") == 2 ]] || return 1
+    while read -r kind ns name uid; do
+      current=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$ns" get "$kind" "$name" -o jsonpath='{.metadata.uid}') || return 1
+      [[ $current == "${uid:?}" ]] || return 1
+    done <"$file"
+    method=apply
+  fi
+  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s "$method" -f - -o jsonpath='{.kind}{" "}{.metadata.namespace}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' >"$file.new" || return 1
+  [[ $(wc -l <"$file.new") == 2 ]] || return 1
+  if [[ $method == apply ]]; then cmp -s "$file" "$file.new" || return 1; fi
+  mv "$file.new" "$file"
+}
+
 disconnect() {
-  local ext="$1" key="$2" selector secret
-  selector="app.kubernetes.io/name=tomo-connection,$SOURCE_LABEL=$NAMESPACE,$INSTALL_LABEL=$ext"
-  secret=$(kubectl --request-timeout=15s -n "$MONITORING_NAMESPACE" get secret -l "$selector" -o name)
-  if [[ -n $secret ]]; then
-    [[ $secret == "secret/tomo-datasource-$key" ]] || {
-      echo 'Unexpected datasource selection' >&2
-      exit 1
-    }
-    # Keep the deletion instruction until an administrator verifies Grafana.
-    local version
-    version=$(kubectl --request-timeout=15s -n "$MONITORING_NAMESPACE" get secret -l "$selector" -o jsonpath='{.items[0].metadata.resourceVersion}')
-    kubectl --request-timeout=15s -n "$MONITORING_NAMESPACE" replace -f - >/dev/null <<YAML
+  local ext="$1" key="$2" file kind ns name uid current path secret version
+  local live i paths=() guards=()
+  select_receipt "$key" "$ext"
+  [[ -s $receipt_dir/scrape ]] || return 1
+  [[ ! -e $receipt_dir/scrape.new && ! -e $receipt_dir/database.new ]] || return 1
+  for file in "$receipt_dir/database" "$receipt_dir/scrape"; do
+    [[ -e $file ]] || continue
+    [[ $(wc -l <"$file") == 2 ]] || return 1
+    while read -r kind ns name uid; do
+      case "$kind" in
+      Service) path="/api/v1/namespaces/$ns/services" ;;
+      NetworkPolicy) path="/apis/networking.k8s.io/v1/namespaces/$ns/networkpolicies" ;;
+      PodMonitor) path="/apis/monitoring.coreos.com/v1/namespaces/$ns/podmonitors" ;;
+      *) return 1 ;;
+      esac
+      current=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$ns" get "$kind" "$name" --ignore-not-found -o jsonpath='{.metadata.uid}{" "}{.metadata.resourceVersion}')
+      [[ -n $current ]] || continue
+      read -r live version <<<"$current"
+      [[ $live == "${uid:?}" && -n $version ]] || return 1
+      paths+=("$path/$name")
+      guards+=("$(jq -cn --arg uid "$uid" --arg rv "$version" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid,resourceVersion:$rv}}')")
+    done <"$file"
+  done
+  if [[ -e $receipt_dir/secret ]]; then
+    uid=$(<"$receipt_dir/secret")
+    secret=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$MONITORING_NAMESPACE" get secret "tomo-datasource-$key" -o json)
+    version=$(jq -er --arg uid "${uid:?}" 'select(.metadata.uid==$uid) | .metadata.resourceVersion' <<<"$secret")
+    kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$MONITORING_NAMESPACE" replace -f - >/dev/null <<YAML
 apiVersion: v1
 kind: Secret
 metadata:
   name: tomo-datasource-$key
+  uid: "$uid"
   resourceVersion: "${version:?}"
   labels:
     grafana_datasource: "1"
@@ -145,9 +194,10 @@ stringData:
         orgId: 1
 YAML
   fi
-  kubectl --request-timeout=15s -n "$MONITORING_NAMESPACE" delete podmonitors -l "$selector" --ignore-not-found
-  kubectl --request-timeout=15s -n "$NAMESPACE" delete networkpolicies,services -l "$selector" --ignore-not-found
-  echo "$NAMESPACE/$ext: monitoring withdrawn. DBA must review reader access and schema retention."
+  for i in "${!paths[@]}"; do
+    kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s delete --raw "${paths[i]}" -f - <<<"${guards[i]}" >/dev/null
+  done
+  echo "$NAMESPACE/$ext: monitoring withdrawal requested. Verify Grafana and review reader access with the DBA."
 }
 
 labels() {
@@ -160,7 +210,7 @@ labels() {
 
 connect_scrape() {
   local ext="$1" key="$2"
-  kubectl --request-timeout=15s apply -f - >/dev/null <<YAML
+  save_pair scrape <<YAML
 # Admit the Prometheus pods, and nothing else, to Tomo's metrics ports. Port
 # 8000 also serves Tomo's member API, which still authenticates every request.
 apiVersion: networking.k8s.io/v1
@@ -302,9 +352,9 @@ SQL
     echo "$ext: scraped; tables not created yet, run again once its API is ready"
     return 1
   fi
-  database=$(timeout -k 5s 45s kubectl --request-timeout=15s -n "$NAMESPACE" exec "$db" -- printenv POSTGRES_DB) || return 1
+  database=$(timeout -k 5s 45s kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NAMESPACE" exec "$db" -- printenv POSTGRES_DB) || return 1
   [[ $database =~ ^[A-Za-z0-9_-]+$ ]] || return 1
-  kubectl --request-timeout=15s apply -f - >/dev/null <<YAML || return 1
+  save_pair database <<YAML || return 1
 # Admit the Grafana pods, and nothing else, to this install's database.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -382,13 +432,14 @@ YAML
 }
 
 provision_reader() {
-  local ext="$1" key="$2" db="$3" database="$4" receipt uid password version
+  local ext="$1" key="$2" db="$3" database="$4" receipt uid password= version
   local secret="tomo-datasource-$key" file="tomo-datasource-$key.yaml"
-  receipt=$(kubectl --request-timeout=15s -n "$MONITORING_NAMESPACE" get secret "$secret" --ignore-not-found -o json) || return 1
+  receipt=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$MONITORING_NAMESPACE" get secret "$secret" --ignore-not-found -o json) || return 1
   if [[ -z $receipt ]]; then
+    [[ ! -e $receipt_dir/secret ]] || return 1
     password=$(openssl rand -hex 32) || return 1
     receipt=$(
-      kubectl --request-timeout=15s -n "$MONITORING_NAMESPACE" create -f - -o json <<YAML
+      kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$MONITORING_NAMESPACE" create -f - -o json <<YAML
 apiVersion: v1
 kind: Secret
 metadata:
@@ -408,6 +459,12 @@ YAML
            .metadata.labels["monitoring.kamiwaza.ai/source"] == $ns and
            .metadata.labels["monitoring.kamiwaza.ai/extension"] == $ext) | .metadata.uid' <<<"$receipt") || return 1
   [[ $uid =~ ^[a-zA-Z0-9-]+$ ]] || return 1
+  if [[ -e $receipt_dir/secret ]]; then
+    [[ $(<"$receipt_dir/secret") == "$uid" ]] || return 1
+  else
+    [[ -n ${password:-} ]] || return 1
+    printf '%s\n' "$uid" >"$receipt_dir/secret" || return 1
+  fi
   version=$(jq -er '.metadata.resourceVersion' <<<"$receipt") || return 1
   password=$(jq -er --arg file "$file" '
     .data | select(keys==[$file]) | .[$file] | @base64d |
@@ -421,12 +478,15 @@ YAML
   check_reporting_target || return 1
   grant_reader "$db" "$password" "tomo:$key:$uid" || return 1
   check_reporting_target || return 1
-  kubectl --request-timeout=15s -n "$MONITORING_NAMESPACE" label secret "$secret" grafana_datasource=1 --overwrite --resource-version="$version" >/dev/null || return 1
+  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$MONITORING_NAMESPACE" label secret "$secret" grafana_datasource=1 --overwrite --resource-version="$version" >/dev/null || return 1
 }
 
 for namespace in "$NAMESPACE" "$MONITORING_NAMESPACE"; do
   [[ $namespace =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || exit 2
 done
+umask 077
+[[ -d ${TOMO_STATE:?Set a private connection receipt directory} ]]
+[[ $(kubectl config current-context) == "${EXPECTED_CONTEXT:?}" ]] || exit 1
 if [[ $REMOVE == true ]]; then
   [[ -n $ONLY ]] || {
     echo '--remove requires --extension' >&2
@@ -483,7 +543,7 @@ for install in "${installs[@]}"; do
     install_label=extensions.kamiwaza.io/deployment-id
     component_label=extensions.kamiwaza.io/service
   else
-    native=$(kubectl --request-timeout=15s -n "$NAMESPACE" get pods -l 'kamiwaza.ai/extension' -o json |
+    native=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NAMESPACE" get pods -l 'kamiwaza.ai/extension' -o json |
       jq -er --arg ext "$ext" '[.items[].metadata.labels | select(.["kamiwaza.ai/extension"]==$ext)] | length')
     if ((native > 0)); then
       install_label=kamiwaza.ai/extension
@@ -493,7 +553,7 @@ for install in "${installs[@]}"; do
       component_label=kamiwaza.io/component
     fi
   fi
-  if ! kubectl --request-timeout=15s -n "$NAMESPACE" get pods -l "$install_label=$ext,$component_label=api-backend" -o json |
+  if ! kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NAMESPACE" get pods -l "$install_label=$ext,$component_label=api-backend" -o json |
     jq -e --arg ext "$ext" --arg label "$install_label" --arg component "$component_label" '
       any(.items[]; .metadata.deletionTimestamp==null and .metadata.labels[$label]==$ext and .metadata.labels[$component]=="api-backend")' >/dev/null; then
     echo "$ext: no matching Tomo API Pod; verify labels and rerun" >&2
@@ -504,6 +564,7 @@ for install in "${installs[@]}"; do
   component_meta=${component_label//[.\/-]/_}
   # A verified API scrape does not depend on database provisioning.
   key=$(connection_key "$ext")
+  select_receipt "$key" "$ext" || exit 1
   connect_scrape "$ext" "$key" || {
     echo "$ext: applying the scrape failed"
     pending=$((pending + 1))

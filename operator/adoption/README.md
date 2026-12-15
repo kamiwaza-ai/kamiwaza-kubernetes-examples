@@ -16,6 +16,28 @@ The commands use `kamiwaza-examples` so a rehearsal cannot target a default
 `kamiwaza` installation accidentally. Replace it only after selecting and
 recording the reviewed source namespace.
 
+## Target release gate
+
+Use only the signed operator and platform chart archives and matching image inventory for the approved `1.1.0` to `1.3.0` edge. The quickstart’s `1.5.0` release is **not compatible**. Reuse its setup procedure only. Stop before installing a manager or granting adoption if the signed edge, matching pins or recovery plan is unavailable. Never override the version of another chart to pass this check.
+
+Use absolute paths so changing directories cannot select different inputs. Set `PLATFORM_CHART` and `OPERATOR_CHART` to those verified local archives. Verify the operator digest and transport pins against the same signed artifact. Set `APPROVED_IMAGES` to the JSON from the [reviewed inventory](../reviewed-image-inventory/) for the selected capabilities. Set `PLATFORM_VALUES` and `PREVIEW_OVERLAY` to the exact private values and Preview overlay used below. Use Mike Farah yq v4 and jq. Run this before granting authority and repeat it after any input change.
+
+```bash
+set -euo pipefail
+umask 077
+edge=$(mktemp -d)
+helm template kamiwaza "${PLATFORM_CHART:?}" -n kamiwaza-examples \
+  -f "${PLATFORM_VALUES:?}" -f "${PREVIEW_OVERLAY:?}" \
+  --set-string spec.upgradeConfirmation=1.3.0 >"$edge/proposed.yaml"
+yq -o=json 'select(.kind=="KamiwazaPlatform" and .metadata.name=="kamiwaza")' "$edge/proposed.yaml" |
+  jq -es --slurpfile approved "${APPROVED_IMAGES:?}" '
+    length==1 and ($approved|length)==1 and $approved[0].spec.version=="1.3.0" and
+    .[0].spec.version=="1.3.0" and .[0].spec.upgradeConfirmation==.[0].spec.version and
+    (.[0].spec.images.pinned|length)>0 and
+    (.[0].spec.images.pinned|sort_by(.capability,.role))==($approved[0].spec.images.pinned|sort_by(.capability,.role))'
+sha256sum "$PLATFORM_CHART" "${OPERATOR_CHART:?}" "$PLATFORM_VALUES" "$PREVIEW_OVERLAY" "$APPROVED_IMAGES" >"$edge/inputs"
+```
+
 ## Prerequisites
 
 - Install only the operator release from the [quickstart](../quickstart/).
@@ -68,6 +90,10 @@ provenance blocks preview.
 
 ## 2. Enable adoption authority
 
+```bash
+sha256sum -c "${edge:?}/inputs" --status
+```
+
 The overlay [operator-values.yaml](operator-values.yaml) sets a new policy
 revision and grants adoption. Use the [installed manager preview](../../operations/apply-overrides-reinstall/) with `TARGET=operator` and this overlay. Preserve the installed controller ownership, pull configuration and image pins. Stop if the complete diff changes anything outside the approved policy and withheld-kind handoff. Set `manager.adoptWithheldKinds=false` in the reviewed overlay for the preview phase. Check the approved context and pin both clients before starting that procedure.
 
@@ -88,10 +114,11 @@ printf 'Private adoption receipt: %s\n' "$receipt"
 test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
 existing=$(kubectl --context "$EXPECTED_CONTEXT" -n kamiwaza-examples get kamiwazaplatform kamiwaza --ignore-not-found -o name)
 test -z "$existing"
+sha256sum -c "$edge/inputs" --status
 cp "${PLATFORM_CHART:?Set the signed local chart archive}" "$receipt/platform.tgz"
 release=(kamiwaza "$receipt/platform.tgz" --namespace kamiwaza-examples)
 helm --kube-context "$EXPECTED_CONTEXT" install "${release[@]}" \
-  --values ../quickstart/platform-values.local.yaml --values adoption-values.yaml --timeout=5m -o json |
+  --values "$PLATFORM_VALUES" --values "$PREVIEW_OVERLAY" --timeout=5m -o json |
   jq -er '.version' >"$receipt/revision"
 kubectl --context "$EXPECTED_CONTEXT" -n kamiwaza-examples get kamiwazaplatform kamiwaza -o json |
   jq -er 'select(.metadata.annotations["meta.helm.sh/release-name"]=="kamiwaza" and .spec.adoption.mode=="Preview") | .metadata.uid' >"$receipt/created-uid"

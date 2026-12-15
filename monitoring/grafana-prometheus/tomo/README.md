@@ -42,6 +42,8 @@ The script discovers served `Extension` and [catalog `KamiwazaExtension`](../../
 
 **Before making any change**, reserve an exclusive deployment window. For every selected installation review the effective ingress policies on the API, both workers and, for database access, PostgreSQL. Confirm that each Pod is already ingress-isolated and that separate policies admit every required application caller, including the application's database client. A first ingress policy can interrupt existing callers. Stop if any allowance or isolation is unknown. Have a member run an authenticated request and confirm a successful application database read before and after each stage. If either fails, withdraw only this connection and investigate.
 
+Before connecting or removing, set `EXPECTED_CONTEXT` from the approved installation record and `TOMO_STATE` to a dedicated private directory outside the checkout (mode `0700`). Export both. Keep an exclusive change window. Reuse the same protected directory for retries and withdrawal, even after the Extension disappears. It records both namespace UIDs and the created objects. Stop for administrator reconciliation on a missing receipt, partial creation, changed namespace or replaced object. Never adopt an unrecorded existing connection.
+
 Set `TOMO_INGRESS_REVIEWED` to the reviewed source namespace only after those checks. Do not leave it exported.
 
 ```bash

@@ -11,6 +11,14 @@ kubectl -n "${manager_namespace}" rollout status \
   deployment/kamiwaza-platform-operator \
   --timeout=5m
 
+kubectl --request-timeout=15s -n "$manager_namespace" get deployment kamiwaza-platform-operator -o json |
+  jq -e '.spec.replicas > 0 and .metadata.generation != null and
+    .status.observedGeneration == .metadata.generation and
+    .status.availableReplicas == .spec.replicas' >/dev/null || {
+  echo "Manager capacity is missing, stale or unavailable" >&2
+  exit 1
+}
+
 echo "Waiting for platform reconciliation"
 kubectl -n "${namespace}" wait \
   --for=condition=Ready \

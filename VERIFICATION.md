@@ -298,7 +298,7 @@ Of 63 previous entries, 12 were retired, not passed:
 
 ### [Grafana and Prometheus](monitoring/grafana-prometheus/)
 
-**Runtime (native):** Standalone Grafana accepted earlier resources (receipt recorded at `647ddb7`). The current `kam-05`, `kam-09` and `kam-10` bodies have not been imported. **Offline:** Monitoring manifests and chart values.
+**Runtime (native):** Standalone Grafana accepted earlier resources (receipt recorded at `647ddb7`). The current `kam-01`, `kam-04`, `kam-05`, `kam-09` and `kam-10` bodies have not been imported. **Offline:** Monitoring manifests and chart values.
 
 **Still requires:** Monitoring CRDs, stack rollout, target health, TLS, RBAC and real series.
 
@@ -324,7 +324,7 @@ Of 63 previous entries, 12 were retired, not passed:
 
 ### [Grafana dashboards](monitoring/grafana-prometheus/dashboards/)
 
-**Runtime (native):** The receipt at `647ddb7` records that Grafana 13.2.2 created and returned all ten then-tested v2 resources (201 and 200). Titles and 191 element identifiers matched. No visual, datasource or disabled-component checks. **Offline:** Current JSON parses, including revised `kam-05`, `kam-09` and `kam-10`. **Still requires:** Reimport the revised resources, compare returned content and run the queries.
+**Runtime (native):** The receipt at `647ddb7` records that Grafana 13.2.2 created and returned all ten then-tested v2 resources (201 and 200). Titles and 191 element identifiers matched. No visual, datasource or disabled-component checks. **Offline:** Current JSON parses, including revised `kam-01`, `kam-04`, `kam-05`, `kam-09` and `kam-10`. **Still requires:** Reimport the revised resources, compare returned content and run the queries.
 
 ### [Tomo monitoring](monitoring/grafana-prometheus/tomo/)
 

@@ -81,8 +81,12 @@ These cases create and delete only their own `ModelDeployment` and `Secret` obje
 ### admission-rejection
 
 ```bash
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" apply --server-side --field-manager=failure-diagnosis --dry-run=server \
-  -f cases/admission-rejection/failure.yaml   # expect the Unsupported value error
+if refusal=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "${NS}" apply --server-side --field-manager=failure-diagnosis --dry-run=server \
+  -f cases/admission-rejection/failure.yaml 2>&1); then
+  echo 'Unexpected admission of invalid model state' >&2
+  exit 1
+fi
+[[ $refusal == *'spec.state: Unsupported value: "Running"'* ]] || { echo 'Unexpected admission error' >&2; exit 1; }
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" apply --server-side --field-manager=failure-diagnosis --dry-run=server \
   -f cases/admission-rejection/repair.yaml    # expect "serverside-applied (server dry run)"
 ```

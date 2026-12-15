@@ -77,7 +77,23 @@ Before each upgrade, preview the exact arguments with `helm template --is-upgrad
 
 ### 1. Select the policy
 
+Use the complete, independently approved `RETAINED_INVENTORY` (`retained.tsv` from the installation record). Stop for administrator reconciliation on any unlisted object, missing credential or old ownership label. Never reconstruct approval from the current label selector.
+
 ```bash
+cp "${RETAINED_INVENTORY:?}" "$proof/retained"
+grep -q '^PersistentVolumeClaim[[:space:]]' "$proof/retained"
+grep -q '^Secret[[:space:]]' "$proof/retained"
+check_retained() {
+  local owner=${1:?} kind name uid
+  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NS" get pvc,secret -l "platform.kamiwaza.ai/uid=$owner" -o json |
+    jq -er '.items[] | [.kind,.metadata.name,.metadata.uid] | @tsv' | LC_ALL=C sort | cmp "$proof/retained" -
+  while read -r kind name uid; do
+    [[ $kind == PersistentVolumeClaim || $kind == Secret ]]
+    kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NS" get "$kind" "$name" -o json |
+      jq -e --arg uid "${uid:?}" --arg owner "$owner" '.metadata.uid==$uid and .metadata.deletionTimestamp==null and .metadata.labels["platform.kamiwaza.ai/uid"]==$owner' >/dev/null
+  done <"$proof/retained"
+}
+check_retained "$OLD_UID"
 approved_platform "$OLD_UID" >/dev/null
 helm upgrade "${platform[@]}" --set spec.deletionPolicy=RetainAll
 ```
@@ -92,8 +108,7 @@ kubectl --context "$EXPECTED_CONTEXT" -n "${NS}" get deployments,statefulsets,se
   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid \
   > "$proof/retainall-before.txt"
 test -s "$proof/retainall-before.txt"
-kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NS" get pvc,secret -l "platform.kamiwaza.ai/uid=$OLD_UID"   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid --no-headers >"$proof/retained"
-test -s "$proof/retained"
+check_retained "$OLD_UID"
 fixture="recovery-$(openssl rand -hex 16)"
 printf 'Create a disposable workroom with this exact name: %s\n' "$fixture"
 printf '%s\n' "$fixture" >"$proof/expected-workroom"
@@ -105,6 +120,7 @@ Through the approved application UI, create the named workroom as a test member.
 
 ```bash
 approved_platform "$OLD_UID" | jq -e '.spec.deletionPolicy=="RetainAll" and (.metadata.finalizers | index("orphan") != null)'
+check_retained "$OLD_UID"
 helm --kube-context "$EXPECTED_CONTEXT" -n "${NS}" uninstall kamiwaza --cascade orphan
 kubectl --context "$EXPECTED_CONTEXT" -n "${NS}" wait --for=delete kamiwazaplatform/kamiwaza --timeout=10m
 ```
@@ -171,12 +187,7 @@ kubectl --context "$EXPECTED_CONTEXT" -n "${NS}" get pvc,secret -l "platform.kam
 Require the Helm test to pass. Check **every** original retained identity by name, even when it no longer matches a label query:
 
 ```bash
-while read -r kind name uid; do
-  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NS" get "$kind" "$name" -o json |
-    jq -e --arg uid "$uid" --arg owner "$NEW_UID" '
-      {kind,name:.metadata.name,uid:.metadata.uid,owner:.metadata.labels["platform.kamiwaza.ai/uid"]} |
-      ., (.uid==$uid and .owner==$owner)'
-done <"$proof/retained" >"$proof/recovered"
+check_retained "$NEW_UID"
 ```
 
 Stop on any mismatch or missing object. In particular, `kamiwaza-svc-credentials` may retain the old UID label. Record it as an old-label credential excluded from `DeleteAll`. Preserve it and obtain administrator resolution before proceeding. Do not relabel it to pass this check. Require every recorded identity in the reviewed destruction inventory below.
@@ -201,13 +212,15 @@ approved_platform "${NEW_UID:?}" | jq -e '.spec.deletionPolicy=="RetainData"'
 read -ra protected <<<"${PROTECTED_SECRETS:?}"
 identities() {
   kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NS" get "$@" -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid --no-headers |
-    awk '{print $1 "\t" $2 "\t" $3}' | sort
+    awk '{print $1 "\t" $2 "\t" $3}' | LC_ALL=C sort
 }
 owned() { identities pvc,secret -l "platform.kamiwaza.ai/uid=${NEW_UID:?}"; }
 protected_ids() {
   for name in "${protected[@]}"; do identities secret "$name" || return 1; done | sort
 }
-owned >"$proof/owned"
+check_retained "$NEW_UID"
+cp "$proof/retained" "$proof/owned"
+owned | cmp "$proof/owned" -
 protected_ids >"$proof/protected"
 test -s "$proof/owned"
 test -s "$proof/protected"

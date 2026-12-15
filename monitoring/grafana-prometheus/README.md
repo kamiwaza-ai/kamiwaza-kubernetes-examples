@@ -1,6 +1,6 @@
 # Grafana + Prometheus monitoring for Kamiwaza
 
-> [The 647ddb7 receipt covers earlier dashboards. Reimport kam-05, kam-09 and kam-10. The full stack remains untested.](../../VERIFICATION.md#grafana-and-prometheus)
+> [The 647ddb7 receipt covers earlier dashboards. Reimport kam-01, kam-04, kam-05, kam-09 and kam-10. The full stack remains untested.](../../VERIFICATION.md#grafana-and-prometheus)
 
 **Scenario:** deploy a Prometheus + Grafana + Loki + Alloy monitoring stack for a platform reconciled by the Kamiwaza platform operator, with scrape configuration, exporters, and 10 pre-built dashboards. Each component is independently usable.
 
@@ -37,17 +37,24 @@ The scrape configuration and dashboards target the resource names and labels the
 
 ## Quick start (metrics)
 
-Use a dedicated cluster with approved scrape targets. The example discovers monitors across namespaces. Review target access and restrict Grafana readers first. Logs are a separate opt-in below. Skip log panels and Warning event annotations on the dashboards until Loki is approved and provisioned.
+Use a dedicated cluster with approved scrape targets. For an existing release, monitoring namespace, monitoring CRDs or matching scrape policy, stop here and use [existing stack integration](#already-have-prometheus--grafana). Never apply these defaults over an existing stack. The example discovers monitors across namespaces. Review target access and restrict Grafana readers first. Logs are a separate opt-in below. Skip log panels and Warning event annotations on the dashboards until Loki is approved and provisioned.
 
 ```bash
 set -euo pipefail
 test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
+existing=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace monitoring --ignore-not-found -o name)
+test -z "$existing"
+existing=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get crd servicemonitors.monitoring.coreos.com podmonitors.monitoring.coreos.com --ignore-not-found -o name)
+test -z "$existing"
+existing=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get -f monitoring/grafana-prometheus/servicemonitors/scrape-networkpolicies.yaml --ignore-not-found -o name)
+test -z "$existing"
+helm --kube-context "$EXPECTED_CONTEXT" list -n monitoring --filter '^kube-prometheus-stack$' -o json | jq -e 'length==0'
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
 helm repo add grafana https://grafana.github.io/helm-charts
 helm repo update
 
 # Prometheus + Grafana + Alertmanager, and the Prometheus Operator CRDs
-helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade --install kube-prometheus-stack \
+helm --kube-context "${EXPECTED_CONTEXT:?}" install kube-prometheus-stack \
   prometheus-community/kube-prometheus-stack \
   -n monitoring --create-namespace \
   --version 91.5.2 \
@@ -55,10 +62,10 @@ helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade --install kube-prometheus-st
   --wait
 
 # Platform scrape configuration and its NetworkPolicies
-kubectl --context "${EXPECTED_CONTEXT:?}" apply -k monitoring/grafana-prometheus/servicemonitors/
+kubectl --context "${EXPECTED_CONTEXT:?}" create -k monitoring/grafana-prometheus/servicemonitors/
 
 # Kamiwaza dashboards (auto-loaded by Grafana sidecar)
-kubectl --context "${EXPECTED_CONTEXT:?}" apply -k monitoring/grafana-prometheus/dashboards/
+kubectl --context "${EXPECTED_CONTEXT:?}" create -k monitoring/grafana-prometheus/dashboards/
 
 ```
 
@@ -75,6 +82,7 @@ helm --kube-context "$APPROVED_LOG_CONTEXT" install loki grafana/loki -n monitor
   --version 7.3.0 -f monitoring/grafana-prometheus/loki-values.yaml
 helm --kube-context "$APPROVED_LOG_CONTEXT" install alloy grafana/alloy -n monitoring \
   --version 1.12.1 -f monitoring/grafana-prometheus/alloy-values.yaml
+kubectl --context "$APPROVED_LOG_CONTEXT" get pods -n monitoring -l app.kubernetes.io/name=alloy -o wide
 ```
 
 Only after checking log ingestion and access controls, have the Grafana administrator add a server-side Loki datasource named `Loki` in the restricted organization. Use `http://loki.monitoring.svc.cluster.local:3100`, a 5000-line limit and **Save & test**. Do not make it the default. Remove the datasource when withdrawing logging.
@@ -148,6 +156,7 @@ helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade "$manager" "${OPERATOR_CHART
   --namespace "$manager_ns" --reuse-values \
   --values monitoring/grafana-prometheus/operator-metrics/values.yaml \
   --rollback-on-failure --timeout=10m
+kubectl --context "$EXPECTED_CONTEXT" -n "$manager_ns" get servicemonitor "$manager"
 ```
 
 The operator chart creates its own ServiceMonitor and PrometheusRule in the operator namespace. It requires the Prometheus Operator CRDs, so install kube-prometheus-stack first.
@@ -194,7 +203,6 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza delete networkpolicy keycl
 ```bash
 # Scrape configuration registered
 kubectl --context "${EXPECTED_CONTEXT:?}" get servicemonitors,podmonitors -n monitoring
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "$manager_ns" get servicemonitor "$manager"
 
 # Every Kamiwaza target is up, and operator conditions are exported
 kubectl --context "${EXPECTED_CONTEXT:?}" port-forward svc/kube-prometheus-stack-prometheus 9090:9090 -n monitoring &
@@ -203,9 +211,6 @@ curl -s 'http://127.0.0.1:9090/api/v1/query?query=kamiwaza_platform_condition'
 
 # Dashboards loaded
 kubectl --context "${EXPECTED_CONTEXT:?}" get configmap -n monitoring -l grafana_dashboard=1
-
-# Only for the approved logging option: Alloy running on every node
-kubectl --context "${EXPECTED_CONTEXT:?}" get pods -n monitoring -l app.kubernetes.io/name=alloy -o wide
 
 # Access Grafana
 kubectl --context "${EXPECTED_CONTEXT:?}" port-forward svc/kube-prometheus-stack-grafana 3000:80 -n monitoring

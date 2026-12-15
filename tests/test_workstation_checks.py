@@ -25,6 +25,59 @@ def run(script, commands, *args, **env):
 
 
 class WorkstationChecks(unittest.TestCase):
+    def setUp(self):
+        self.state = self.enterContext(tempfile.TemporaryDirectory())
+
+    def test_monitoring_withdrawal_requires_original_objects(self):
+        for context, namespace, live in [('other', 'source', 'original'), ('approved', 'other', 'original'),
+                                         ('approved', 'source', 'replacement'), ('approved', 'source', 'late'),
+                                         ('approved', 'source', 'original')]:
+            with tempfile.TemporaryDirectory() as tmp:
+                commands = r"""
+kubectl() {
+  if [[ $1 == config ]]; then echo "$ACTIVE"; return; fi
+  [[ $2 == approved ]] || return 1
+  case "$*" in
+    *'get namespace fixture'*) echo "$SOURCE";;
+    *'get namespace monitoring'*) echo monitor;;
+    *api-resources*) echo extensions.extensions.kamiwaza.io;;
+    *'get extensions.'*) echo sample;;
+    *'get pods'*) echo '{"items":[{"metadata":{"labels":{"kamiwaza.io/extension":"sample","kamiwaza.io/component":"api-backend"}}}]}';;
+    *'create -f -'*) cat >/dev/null; echo 'NetworkPolicy fixture sample-allow-prometheus original'; echo 'PodMonitor monitoring monitor-name second';;
+    *'get NetworkPolicy'*) if [[ $LIVE == late ]]; then echo original 3; else echo "$LIVE" 3; fi;;
+    *'get PodMonitor'*) if [[ $LIVE == late ]]; then echo other 4; else echo second 4; fi;;
+    *'delete --raw'*) jq -er '.preconditions | [.uid,.resourceVersion] | join(":")' >>"$TOMO_STATE/removed";;
+    *) return 1;;
+  esac
+}
+"""
+                args = ['--namespace', 'fixture', '--extension', 'sample']
+                environment = dict(TOMO_STATE=tmp, EXPECTED_CONTEXT='approved', TOMO_INGRESS_REVIEWED='fixture')
+                connected = run(TOMO, commands, *args, ACTIVE='approved', SOURCE='source', **environment)
+                self.assertEqual(connected.returncode, 0, connected.stderr)
+                result = run(TOMO, commands, *args, '--remove', ACTIVE=context, SOURCE=namespace, LIVE=live, **environment)
+                permitted = (context, namespace, live) == ('approved', 'source', 'original')
+                self.assertEqual(result.returncode == 0, permitted, result.stderr)
+                deleted = Path(tmp) / 'removed'
+                if permitted:
+                    self.assertEqual(deleted.read_text().splitlines(), ['original:3', 'second:4'])
+                else:
+                    self.assertFalse(deleted.exists())
+
+    def test_quickstart_rejects_completed_rollout_without_current_capacity(self):
+        for desired, available, generation in [(0, 0, 2), (2, 1, 2), (2, 2, 1), (2, 2, 2)]:
+            deployment = dict(metadata=dict(generation=2), spec=dict(replicas=desired),
+                              status=dict(observedGeneration=generation, availableReplicas=available))
+            result = run(ROOT / 'operator/quickstart/verify.sh', """
+kubectl() {
+  case "$*" in
+    *'get deployment '*) echo "$DEPLOYMENT";;
+    *'.status.currentVersion'*) echo '1.3.0|1.3.0|2|True|2';;
+  esac
+}
+""", DEPLOYMENT=json.dumps(deployment))
+            self.assertEqual(result.returncode == 0, desired == available == generation == 2)
+
     def test_replacement_cannot_receive_destructive_confirmation(self):
         text = (ROOT / 'operator/retention-recovery/README.md').read_text()
         helpers = 'revision()' + text.split('revision()', 1)[1].split('approved_platform "${OLD_UID')[0]
@@ -163,6 +216,7 @@ CREATE TABLE tomo_reporting.member_key_secret(secret text);
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / 'provision.sh'
             script.write_text('set -euo pipefail\n' + helpers + '\nprovision_reader lab key db sample\n')
+            (Path(tmp) / 'secret').write_text('one')
             for drift in ('none', 'url', 'user', 'uid', 'extra'):
                 result = run(script, r"""
 NAMESPACE=lab; MONITORING_NAMESPACE=monitoring; READER=grafana_reader
@@ -183,7 +237,7 @@ kubectl() {
     "app.kubernetes.io/name":"tomo-connection","monitoring.kamiwaza.ai/source":"lab",
     "monitoring.kamiwaza.ai/extension":"lab"}}, data:{"tomo-datasource-key.yaml":(.|@base64)}}'
 }
-""", DRIFT=drift)
+""", DRIFT=drift, receipt_dir=tmp, EXPECTED_CONTEXT="approved")
                 self.assertEqual(result.returncode == 0, drift == 'none', drift)
                 self.assertEqual('granting' in result.stdout, drift == 'none')
                 self.assertEqual('published' in result.stderr, drift == 'none')
@@ -192,12 +246,13 @@ kubectl() {
         result = run(TOMO, '''
 kubectl() {
   case "$*" in
+    'config current-context') echo approved;;
     *'api-resources'*) echo extensions.extensions.kamiwaza.io;;
     *'get extensions.'*) return 1;;
     *' get '*) echo installed;;
     *) echo "unexpected mutation: $*" >&2; return 1;;
   esac
-}''')
+}''', EXPECTED_CONTEXT='approved', TOMO_STATE=self.state)
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn('unexpected mutation', result.stderr)
 
@@ -214,14 +269,16 @@ kubectl() {
                 result = run(TOMO, '''
 kubectl() {
   case "$*" in
+    'config current-context') echo approved;;
+    *'get namespace '*) echo namespace;;
     *'api-resources'*) echo "$KIND.extensions.kamiwaza.io";;
     *"get $KIND."*) echo shared;;
     *'get pods'*postgres*) echo 'unexpected database discovery' >&2; return 1;;
     *'get pods'*) echo "$API_PODS";;
-    *'apply -f -') cat > "$CAPTURE";;
+    *'create -f -'*) cat > "$CAPTURE"; echo 'NetworkPolicy lab policy first'; echo 'PodMonitor monitoring monitor second';;
     *) return 1;;
   esac
-}''', '--namespace', namespace, CAPTURE=str(capture), KIND=kind, TOMO_INGRESS_REVIEWED=namespace,
+}''', '--namespace', namespace, CAPTURE=str(capture), KIND=kind, EXPECTED_CONTEXT='approved', TOMO_STATE=tmp, TOMO_INGRESS_REVIEWED=namespace,
                              API_PODS=json.dumps({'items': [{'metadata': {'labels': labels}}]}))
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertNotIn('unexpected database discovery', result.stderr)
@@ -242,11 +299,12 @@ kubectl() {
         result = run(TOMO, """
 kubectl() {
   case "$*" in
+    'config current-context') echo approved;;
     *api-resources*) echo extensions.extensions.kamiwaza.io; echo kamiwazaextensions.extensions.kamiwaza.io;;
     *' get '*) echo same;;
     *) echo unexpected >&2; return 1;;
   esac
-}""", '--extension', 'same')
+}""", '--extension', 'same', EXPECTED_CONTEXT='approved', TOMO_STATE=self.state)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('Ambiguous Tomo', result.stderr)
         self.assertNotIn('unexpected', result.stderr)
@@ -261,16 +319,21 @@ kubectl() {
 kubectl() {
   case "$*" in
     *api-resources*) echo extensions.extensions.kamiwaza.io;;
+    'config current-context') echo approved;;
+    *'get namespace '*) echo namespace;;
+    *'get NetworkPolicy'*) echo first;;
+    *'get PodMonitor'*) echo second;;
+    *'apply -f -'*) cat >/dev/null; echo scraped >&2; echo 'NetworkPolicy lab policy first'; echo 'PodMonitor monitoring monitor second';;
     *'get extensions.'*) echo lab;;
     *'get pods'*postgres*) echo "$PODS";;
     *'get pods'*) echo '{"items":[{"metadata":{"labels":{"kamiwaza.ai/extension":"lab","kamiwaza.ai/component":"api-backend"}}}]}';;
-    *'apply -f -') cat >/dev/null; echo scraped >&2;;
+    *'create -f -'*) cat >/dev/null; echo scraped >&2; echo 'NetworkPolicy lab policy first'; echo 'PodMonitor monitoring monitor second';;
     *) return 1;;
   esac
 }
 timeout() { echo attempted >&2; return 124; }
 """, '--database', '--extension', 'lab', TOMO_INGRESS_REVIEWED='kamiwaza', DB_CONTROLLER_UID='db-owner',
-                         DB_SYSTEM_ID='42', PODS=json.dumps(dict(items=pods)))
+                         DB_SYSTEM_ID='42', EXPECTED_CONTEXT='approved', TOMO_STATE=self.state, PODS=json.dumps(dict(items=pods)))
             self.assertEqual(result.returncode, 3, result.stderr)
             self.assertIn('scraped', result.stderr)
             self.assertEqual('attempted' in result.stderr, pods == [pod])
@@ -357,7 +420,8 @@ kubectl() {
             (record / 'install.json').write_text(json.dumps(dict(context='fixture', namespace='lab', uid='old', cluster='a', revision='1')))
             script = record / 'cleanup.sh'
             script.write_text(inventory + 'certificate_inventory old >"$cert_record/expected.json"\n' + cleanup)
-            for uid in ('old', 'replacement'):
+            for uid, stage in [('old', 'gone'), ('old', 'terminating'), ('old', 'timeout'),
+                               ('old', 'changed'), ('old', 'recreated'), ('replacement', 'gone')]:
                 result = run(script, """
 helm() {
   [[ $1 == --kube-context && $2 == fixture ]] || return 1
@@ -370,12 +434,17 @@ kubectl() {
   if [[ $1 == config ]]; then echo fixture; return; fi
   [[ $1 == --context && $2 == fixture ]] || return 1
   case "$*" in
+    *'--ignore-not-found -o jsonpath'*)
+      case $STAGE in changed) echo replacement;; gone) return 0;; *) echo old;; esac;;
+    *'wait --for=delete'*) [[ $STAGE != timeout && $* == *--timeout=15m* ]] || return 1; echo waited;;
+    *'--ignore-not-found -o name'*) if [[ $STAGE == recreated ]]; then echo replacement; fi;;
     *'get pvc,secret'*) echo '{"items":[{"kind":"PersistentVolumeClaim","metadata":{"name":"disk","uid":"one"}},{"kind":"Secret","metadata":{"name":"login","uid":"two"}}]}';;
     *) echo '{"metadata":{"uid":"'"$LIVE"'"},"spec":{"clusterID":"a","deletionPolicy":"RetainData"}}';;
   esac
 }
-""", NS='lab', cert_record=tmp, EXPECTED_CONTEXT='fixture', HELM_KUBECONTEXT='other', LIVE=uid)
-                self.assertEqual(result.returncode == 0, uid == 'old', result.stderr)
+""", NS='lab', cert_record=tmp, EXPECTED_CONTEXT='fixture', HELM_KUBECONTEXT='other', LIVE=uid, STAGE=stage)
+                self.assertEqual(result.returncode == 0, uid == 'old' and stage in ('gone', 'terminating'), result.stderr)
+                self.assertEqual('waited' in result.stdout, stage in ('terminating', 'recreated'))
                 self.assertEqual('removed' in result.stdout, uid == 'old')
 
     def test_read_failures_reach_the_summary(self):
@@ -506,13 +575,46 @@ trap check EXIT
             self.assertEqual(result.returncode, 11, result.stderr)
             self.assertIn('Require empty group', result.stderr)
 
+    def test_federation_teardown_requires_status_and_readback(self):
+        commands = r"""
+curl() {
+  case "$*" in
+    *'/protocol/openid-connect/token'*) echo '{"access_token":"offline"}';;
+    *'-X DELETE'*'role-mappings/realm'*)
+      cat >/dev/null
+      if [[ $FAULT == grant ]]; then echo 302; else touch "$FEDERATION_STATE/revoked"; echo 204; fi;;
+    *'role-mappings/realm'*)
+      if [[ -e $FEDERATION_STATE/revoked && $FAULT != stale ]]; then echo '[]'; else echo '[{"id":"r"}]'; fi
+      echo 200;;
+    *'-X DELETE'*'/components/m'*) if [[ $FAULT == mapper ]]; then echo 302; else echo 204; fi;;
+    *'/components/m'*) echo 404;;
+    *'remove-imported-users'*) if [[ $FAULT == users ]]; then echo 302; else echo 204; fi;;
+    *'-X DELETE'*'/components/p'*) if [[ $FAULT == provider ]]; then echo 302; else echo 204; fi;;
+    *'/components/p'*) if [[ $FAULT == present ]]; then echo 200; else echo 404; fi;;
+    *'parent=p'*) echo '[{"name":"ldap-groups","id":"m"}]'; echo 200;;
+    *'/components'*) echo '[{"name":"Enterprise LDAP","id":"p"}]'; echo 200;;
+    *) echo '{"id":"realm"}';;
+  esac
+}
+"""
+        for fault in ('grant', 'stale', 'mapper', 'users', 'provider', 'present', 'none'):
+            with tempfile.TemporaryDirectory() as tmp:
+                state = Path(tmp)
+                (state / 'provider').write_text('{"url":"https://localhost:8443","realm":"realm","provider":"p"}')
+                (state / 'grants').write_text('{"group":"g","role":"r"}\n')
+                result = run(LDAP / 'revert-keycloak-ldap.sh', commands, FEDERATION_STATE=tmp, FAULT=fault,
+                             KEYCLOAK_URL='https://localhost:8443', KEYCLOAK_ADMIN_PASSWORD='offline')
+                self.assertEqual(result.returncode == 0, fault == 'none', (fault, result.stderr))
+                self.assertEqual('Done.' in result.stdout, fault == 'none')
+                self.assertTrue((state / 'provider').is_file() and (state / 'grants').is_file())
+
     def test_provider_collision_and_changed_receipt_stop_before_writes(self):
         commands = '''
 curl() {
   case "$*" in
     *'/protocol/openid-connect/token'*) echo '{"access_token":"offline"}';;
     *'-X '*) echo 'unexpected write' >&2; return 1;;
-    *'/components'*) echo '[{"name":"Enterprise LDAP","id":"other"}]';;
+    *'/components'*) echo '[{"name":"Enterprise LDAP","id":"other"}]'; echo 200;;
     *) echo '{"id":"realm"}';;
   esac
 }'''

@@ -102,6 +102,7 @@ class ScenarioInventoryTest(unittest.TestCase):
                     self.assertEqual(anchors.count(fragment), 1, link)
         self.assertIn(f"verification results for {len(SCENARIOS)} scenarios", index)
         self.assertIn(f"**{len(SCENARIOS)} scenarios and {len(SUPPORTING)} supporting guides.**", report)
+        active_index = re.sub(r"(`+).*?\1", "code", index)
         index = index.split("## Scenario index\n")[1].split("## Scenario practices used here")[0]
         scenarios, supporting = report.split("## Platform and lifecycle\n")[1].split("## Supporting guides")
         guides = [
@@ -117,11 +118,12 @@ class ScenarioInventoryTest(unittest.TestCase):
         index_paths = re.findall(r"^\|[^|]+\|\s*\[[^]]+\]\(([^)]+)\)", index, re.M)
         self.assertCountEqual(entries, [path.rstrip("/") for path in index_paths])
         self.assertCountEqual(entries, [str(p) for p in directories if len(p.parts) == 2])
+        root_links = set(LINK.findall(active_index))
         for category in ROOT.glob("*/README.md"):
             name = category.parent.name
             if name.startswith("."):
                 continue
-            self.assertIn(f"]({name}/README.md)", index)
+            self.assertIn(f"{name}/README.md", root_links)
             # Code inside a link can be its label, but code containing a link is not clickable.
             links = re.sub(r"(`+).*?\1", "code", visible(category))
             destinations = {p.rstrip("/") for p in LINK.findall(links)}

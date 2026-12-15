@@ -74,13 +74,24 @@ prerequisites before it changes any platform child.
 ## 4. Observe without bypassing blockers
 
 ```bash
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza -w
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
-  -o jsonpath='{.status.activeTransition}{"\n"}'
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get jobs \
-  -l app.kubernetes.io/managed-by=kamiwaza-platform-operator
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
-  -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
+migration_snapshot() {
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+    -o jsonpath='{.status.activeTransition}{"\n"}'
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get jobs \
+    -l app.kubernetes.io/managed-by=kamiwaza-platform-operator
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+    -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
+}
+migration_snapshot
+```
+
+Optional five-minute observation window. A timeout ends only the watch, not the migration. Capture the final transition, Jobs and conditions on either exit. A disconnected watch is not proof of readiness.
+
+```bash
+status=0
+timeout -k 5s 300s kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza -w || status=$?
+migration_snapshot
+if [[ $status != 0 ]]; then printf 'Watch ended with status %s. Review the snapshot before proceeding.\n' "$status" >&2; exit "$status"; fi
 ```
 
 A preflight failure sets the platform to Blocked with a reason such as

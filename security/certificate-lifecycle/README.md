@@ -201,6 +201,13 @@ certificate_inventory "$(jq -er .uid <<<"$original")" | cmp "$cert_record/expect
 helm --kube-context "${EXPECTED_CONTEXT:?}" -n "$NS" status kamiwaza -o json |
   jq -e --argjson original "$original" '.info.status=="deployed" and .name=="kamiwaza" and .namespace==$original.namespace and (.version|tostring)==$original.revision'
 helm --kube-context "${EXPECTED_CONTEXT:?}" uninstall kamiwaza --namespace "$NS"
+remaining=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NS" get kamiwazaplatform kamiwaza --ignore-not-found -o jsonpath='{.metadata.uid}')
+if [[ -n $remaining ]]; then
+  test "$remaining" = "$(jq -er .uid <<<"$original")"
+  kubectl --context "$EXPECTED_CONTEXT" -n "$NS" wait --for=delete kamiwazaplatform/kamiwaza --timeout=15m
+fi
+absent=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NS" get kamiwazaplatform kamiwaza --ignore-not-found -o name)
+test -z "$absent"
 certificate_inventory "$(jq -er .uid <<<"$original")" | cmp "$cert_record/expected.json" -
 ```
 

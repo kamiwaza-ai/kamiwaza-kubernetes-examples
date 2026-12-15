@@ -25,7 +25,7 @@ The operator release needs adoption authority. The [adoption overlay](../adoptio
 ## Prerequisites
 
 - A disposable cluster with only the operator release from the [quickstart](../quickstart/). The namespace `kamiwaza-examples` must not hold a `KamiwazaPlatform`.
-- The chart inputs and local values files from the quickstart.
+- Only the verified `1.3.0` operator, platform chart and image inventory matching this edge. Do not use the `1.5.0` quickstart release. Set `PLATFORM_VALUES` and `PREVIEW_OVERLAY` to the absolute paths of `../quickstart/platform-values.local.yaml` and `adoption/adoption-values.yaml`, respectively. Run the [target release gate](../adoption/#target-release-gate) before installing the manager or creating the fixture. Keep that shell and its protected inputs.
 - The StorageClass `example-rwo`, or edit the fixture PVC to use your class.
 
 ```bash
@@ -64,8 +64,9 @@ The last command lists the field managers of each allowlisted resource. Every ma
 ## 2. Grant adoption authority
 
 ```bash
-helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  "${chart_version_args[@]}" --namespace kamiwaza-examples-system \
+sha256sum -c "${edge:?}/inputs" --status
+helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza-platform-operator "${OPERATOR_CHART:?}" \
+  --namespace kamiwaza-examples-system \
   --values "${QUICKSTART}/operator-values.local.yaml" \
   --values ../adoption/operator-values.yaml \
   --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
@@ -76,10 +77,11 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system rollout st
 ## 3. Create platform intent in Preview mode
 
 ```bash
-helm --kube-context "${EXPECTED_CONTEXT:?}" install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  "${chart_version_args[@]}" --namespace "${NS}" \
-  --values "${QUICKSTART}/platform-values.local.yaml" \
-  --values adoption/adoption-values.yaml
+sha256sum -c "$edge/inputs" --status
+helm --kube-context "${EXPECTED_CONTEXT:?}" install kamiwaza "${PLATFORM_CHART:?}" \
+  --namespace "${NS}" \
+  --values "$PLATFORM_VALUES" \
+  --values "$PREVIEW_OVERLAY"
 ```
 
 Do not run `helm test`. The platform stays blocked during Preview.
@@ -114,10 +116,11 @@ kubectl --context "$EXPECTED_CONTEXT" -n "$NS" get service core-api --show-manag
   jq -e 'any(.metadata.managedFields[]; .manager=="legacy-helmfile" and
     (.fieldsV1["f:metadata"]["f:annotations"] | has("f:example.invalid/drift"))) and
     all(.metadata.managedFields[]; .manager=="legacy-helmfile" or .manager=="kube-controller-manager")'
-helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  "${chart_version_args[@]}" --namespace "${NS}" \
-  --values "${QUICKSTART}/platform-values.local.yaml" \
-  --values adoption/adoption-values.yaml \
+sha256sum -c "${edge:?}/inputs" --status
+helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza "${PLATFORM_CHART:?}" \
+  --namespace "${NS}" \
+  --values "$PLATFORM_VALUES" \
+  --values "$PREVIEW_OVERLAY" \
   --set spec.adoption.mode=Explicit \
   --set-string spec.upgradeConfirmation=1.3.0 \
   --set-string spec.adoption.inventoryRevision="${REVISION}"
@@ -131,10 +134,11 @@ Require `Blocked=True` with reason `AdoptionInventoryChanged`, and no owner refe
 Return to Preview, remove the drift with the source manager, and read the new revision:
 
 ```bash
-helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  "${chart_version_args[@]}" --namespace "${NS}" \
-  --reset-values --values "${QUICKSTART}/platform-values.local.yaml" \
-  --values adoption/adoption-values.yaml
+sha256sum -c "${edge:?}/inputs" --status
+helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza "${PLATFORM_CHART:?}" \
+  --namespace "${NS}" \
+  --reset-values --values "$PLATFORM_VALUES" \
+  --values "$PREVIEW_OVERLAY"
 preview_revision() {
   kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$NS" get kamiwazaplatform kamiwaza -o json |
     jq -er '.metadata.generation as $g | select(.spec.adoption.mode=="Preview" and
@@ -171,10 +175,11 @@ Require `AdoptionPreviewReady` before you continue. The revision represents norm
 test "${APPROVED_REVISION:?}" = "${REVISION:?}"
 test "$REVISION" != "${DRIFT_REVISION:?}"
 test "$(preview_revision)" = "$REVISION"
-helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  "${chart_version_args[@]}" --namespace "${NS}" \
-  --values "${QUICKSTART}/platform-values.local.yaml" \
-  --values adoption/adoption-values.yaml \
+sha256sum -c "${edge:?}/inputs" --status
+helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza "${PLATFORM_CHART:?}" \
+  --namespace "${NS}" \
+  --values "$PLATFORM_VALUES" \
+  --values "$PREVIEW_OVERLAY" \
   --set spec.adoption.mode=Explicit \
   --set-string spec.upgradeConfirmation=1.3.0 \
   --set-string spec.adoption.inventoryRevision="${REVISION}"
@@ -222,11 +227,13 @@ Remove the fixture objects that the platform does not use. Then return the platf
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" delete deployment legacy-core-head
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" delete configmap not-in-adoption-allowlist
 # The generated check expires automatically.
-helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  "${chart_version_args[@]}" --namespace "${NS}" \
-  --values "${QUICKSTART}/platform-values.local.yaml"
-helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  "${chart_version_args[@]}" --namespace kamiwaza-examples-system \
+sha256sum -c "${edge:?}/inputs" --status
+helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza "${PLATFORM_CHART:?}" \
+  --namespace "${NS}" \
+  --values "$PLATFORM_VALUES"
+sha256sum -c "${edge:?}/inputs" --status
+helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza-platform-operator "${OPERATOR_CHART:?}" \
+  --namespace kamiwaza-examples-system \
   --values "${QUICKSTART}/operator-values.local.yaml" \
   --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
   --set-json 'image.pullSecrets=["kamiwaza-image-pull"]'

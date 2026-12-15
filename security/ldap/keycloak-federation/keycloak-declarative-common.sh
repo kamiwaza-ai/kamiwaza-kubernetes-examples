@@ -155,11 +155,18 @@ ldap_provider_type() {
   mnf '.ldap_provider.provider_type'
 }
 
+kc_read_array() {
+  local response
+  response=$(kc_curl -sS -w '\n%{http_code}' "$@") || return 1
+  [[ ${response##*$'\n'} == 200 ]] || return 1
+  jq -ec 'arrays | select(all(.[]; (.id|type)=="string"))' <<<"${response%$'\n'*}"
+}
+
 find_ldap_component_id() {
   local token="$1" realm_id="$2"
   local name
   name="$(ldap_provider_name)"
-  kc_curl -sS -f -G "$(kc_admin_api)/realms/$(realm_name)/components" \
+  kc_read_array -G "$(kc_admin_api)/realms/$(realm_name)/components" \
     -H @<(printf 'Authorization: Bearer %s\n' "$token") \
     --data-urlencode "parent=${realm_id}" \
     --data-urlencode "type=$(ldap_provider_type)" |
@@ -168,7 +175,7 @@ find_ldap_component_id() {
 
 find_mapper_component_id() {
   local token="$1" ldap_cid="$2" mname="$3"
-  kc_curl -sS -f -G "$(kc_admin_api)/realms/$(realm_name)/components" \
+  kc_read_array -G "$(kc_admin_api)/realms/$(realm_name)/components" \
     -H @<(printf 'Authorization: Bearer %s\n' "$token") \
     --data-urlencode "parent=${ldap_cid}" \
     --data-urlencode "type=org.keycloak.storage.ldap.mappers.LDAPStorageMapper" |
@@ -412,16 +419,33 @@ verify_declared_group_role_mappings() {
   return "$missing"
 }
 
+kc_expect_status() {
+  local expected="$1" status
+  shift
+  status=$(kc_curl -sS -o /dev/null -w '%{http_code}' "$@") || return 1
+  [[ $status == "$expected" ]] || {
+    echo "Unexpected Keycloak response: HTTP $status (expected $expected). Keep the receipt." >&2
+    return 1
+  }
+}
+
+recorded_mapping() {
+  kc_read_array "$1" -H @<(printf 'Authorization: Bearer %s\n' "$2") |
+    jq -ec --arg id "$3" '[.[] | select(.id==$id)]'
+}
+
 remove_recorded_grants() {
-  local token="$1" row gid role body
+  local token="$1" row gid role body endpoint
   while IFS= read -r row; do
     gid=$(jq -er '.group' <<<"$row")
     role=$(jq -er '.role' <<<"$row")
-    body=$(kc_curl -fsS "$(kc_admin_api)/realms/$(realm_name)/groups/${gid}/role-mappings/realm" \
-      -H @<(printf 'Authorization: Bearer %s\n' "$token") | jq -c --arg id "$role" '[.[] | select(.id == $id)]')
+    endpoint="$(kc_admin_api)/realms/$(realm_name)/groups/${gid}/role-mappings/realm"
+    body=$(recorded_mapping "$endpoint" "$token" "$role")
     [[ $body != '[]' ]] || continue
-    kc_curl -fsS -X DELETE "$(kc_admin_api)/realms/$(realm_name)/groups/${gid}/role-mappings/realm" \
+    kc_expect_status 204 -X DELETE "$endpoint" \
       -H @<(printf 'Authorization: Bearer %s\n' "$token") -H 'Content-Type: application/json' \
-      --data-binary @- <<<"$body" >/dev/null
+      --data-binary @- <<<"$body"
+    body=$(recorded_mapping "$endpoint" "$token" "$role")
+    [[ $body == '[]' ]] || return 1
   done <"$FEDERATION_STATE/grants"
 }

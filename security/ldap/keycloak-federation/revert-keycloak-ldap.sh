@@ -54,8 +54,10 @@ for ((idx = _mapper_len - 1; idx >= 0; idx--)); do
   mname="$(echo "$row" | jq -r .name)"
   mid="$(find_mapper_component_id "$TOKEN" "$LDAP_CID" "$mname")"
   if [[ -n $mid ]]; then
-    kc_curl -sS -f -X DELETE "$(kc_admin_api)/realms/$(realm_name)/components/${mid}" \
+    kc_expect_status 204 -X DELETE "$(kc_admin_api)/realms/$(realm_name)/components/${mid}" \
       -H @<(printf 'Authorization: Bearer %s\n' "$TOKEN") >/dev/null
+    kc_expect_status 404 "$(kc_admin_api)/realms/$(realm_name)/components/${mid}" \
+      -H @<(printf 'Authorization: Bearer %s\n' "$TOKEN")
     echo "  deleted mapper: ${mname} (${mid})"
   else
     echo "  mapper not present: ${mname}"
@@ -66,7 +68,7 @@ if [[ ${REVERT_SKIP_REMOVE_IMPORTED_USERS:-} == "1" ]]; then
   echo "  skipping remove-imported-users (REVERT_SKIP_REMOVE_IMPORTED_USERS=1)"
 elif [[ $removal_enabled == true ]]; then
   echo "  removing users imported from this provider..."
-  if ! kc_curl -sS -f -X POST \
+  if ! kc_expect_status 204 -X POST \
     "$(kc_admin_api)/realms/$(realm_name)/user-storage/${LDAP_CID}/remove-imported-users" \
     -H @<(printf 'Authorization: Bearer %s\n' "$TOKEN") \
     -H "Content-Type: application/json" \
@@ -76,7 +78,9 @@ elif [[ $removal_enabled == true ]]; then
   fi
 fi
 
-kc_curl -sS -f -X DELETE "$(kc_admin_api)/realms/$(realm_name)/components/${LDAP_CID}" \
+kc_expect_status 204 -X DELETE "$(kc_admin_api)/realms/$(realm_name)/components/${LDAP_CID}" \
   -H @<(printf 'Authorization: Bearer %s\n' "$TOKEN") >/dev/null
+kc_expect_status 404 "$(kc_admin_api)/realms/$(realm_name)/components/${LDAP_CID}" \
+  -H @<(printf 'Authorization: Bearer %s\n' "$TOKEN")
 echo "  deleted LDAP provider: $(ldap_provider_name) (${LDAP_CID})"
 echo "Done."

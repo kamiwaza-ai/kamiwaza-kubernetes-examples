@@ -45,8 +45,8 @@ set -euo pipefail
 umask 077
 collector_receipts=$(mktemp)
 printf 'Collector receipts: %s\n' "$collector_receipts"
-kubectl create -f collector.yaml -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' >"$collector_receipts"
-kubectl -n kamiwaza-examples rollout status deployment/otel-collector --timeout=5m
+kubectl --context "${EXPECTED_CONTEXT:?}" create -f collector.yaml -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' >"$collector_receipts"
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples rollout status deployment/otel-collector --timeout=5m
 ```
 
 ## 2. Approve the sink
@@ -54,7 +54,7 @@ kubectl -n kamiwaza-examples rollout status deployment/otel-collector --timeout=
 Record both installed release revisions. Use `operator-values.yaml` as a reference. Merge the collector into the complete installed `approvedSinks` list and preserve existing modes. Choose a new `adminPolicy.revision`. Review the effective diff. Stop if any other policy, watch, image or sink changes, or if another revision intervenes.
 
 ```bash
-helm upgrade kamiwaza-platform-operator "${OPERATOR_CHART:?Set the installed operator chart path}" \
+helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza-platform-operator "${OPERATOR_CHART:?Set the installed operator chart path}" \
   --namespace kamiwaza-examples-system --reuse-values \
   --values "${SINK_VALUES:?Set the reviewed site overlay}" \
   --rollback-on-failure --timeout=10m
@@ -65,10 +65,10 @@ helm upgrade kamiwaza-platform-operator "${OPERATOR_CHART:?Set the installed ope
 Only change a dedicated test platform with export disabled. Preserve all other release values.
 
 ```bash
-helm upgrade kamiwaza "${PLATFORM_CHART:?Set the installed platform chart path}" \
+helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza "${PLATFORM_CHART:?Set the installed platform chart path}" \
   --namespace kamiwaza-examples --reuse-values --values platform-values.yaml \
   --rollback-on-failure --timeout=10m
-kubectl -n kamiwaza-examples wait --for=condition=Ready \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples wait --for=condition=Ready \
   kamiwazaplatform/kamiwaza --timeout=30m
 ```
 
@@ -77,29 +77,31 @@ kubectl -n kamiwaza-examples wait --for=condition=Ready \
 ```bash
 set -euo pipefail
 collector_id() {
-  kubectl -n kamiwaza-examples get pods -l app.kubernetes.io/name=otel-collector -o json |
+  kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get pods -l app.kubernetes.io/name=otel-collector -o json |
     jq -er 'select(.items | length == 1) | .items[0] | select(.status.containerStatuses[0].ready) |
       [.metadata.uid, .status.containerStatuses[0].restartCount] | @tsv'
 }
 before=$(collector_id)
-kubectl create -f telemetry-check.yaml
-kubectl -n kamiwaza-examples logs -f job/telemetry-check --pod-running-timeout=2m
+probe_uid=$(kubectl --context "${EXPECTED_CONTEXT:?}" create -f telemetry-check.yaml -o jsonpath='{.metadata.uid}')
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples logs -f job/telemetry-check --pod-running-timeout=2m
 ```
 
 When `baseline captured` appears, list deployments through the signed-in platform in another window. Use a dedicated sink with no other senders. The increase proves fresh traffic, not attribution to a specific request.
 
 ```bash
-kubectl -n kamiwaza-examples wait --for=condition=complete job/telemetry-check --timeout=10m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples wait --for=condition=complete job/telemetry-check --timeout=10m
+test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kamiwaza-examples get job telemetry-check -o jsonpath='{.metadata.uid}')" = "${probe_uid:?}"
 after=$(collector_id)
 test "$before" = "$after"
-kubectl -n kamiwaza-examples logs deployment/otel-collector --tail=50
-kubectl -n kamiwaza-examples delete job/telemetry-check
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples logs deployment/otel-collector --tail=50
+jq -n --arg uid "${probe_uid:?}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
+  kubectl --context "${EXPECTED_CONTEXT:?}" delete --raw /apis/batch/v1/namespaces/kamiwaza-examples/jobs/telemetry-check -f - >/dev/null
 ```
 
 ## Verification
 
 ```bash
-kubectl -n kamiwaza-examples get kamiwazaplatform kamiwaza \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatform kamiwaza \
   -o jsonpath='{.status.components[?(@.name=="observability")].reason}{"\n"}'
 ```
 
@@ -123,34 +125,64 @@ namespace that your Grafana sidecar watches. For opt-in only, save the actual na
 ```bash
 dashboard_receipt=$(mktemp)
 printf 'Dashboard receipt: %s\n' "$dashboard_receipt"
-kubectl create --dry-run=client -f dashboard.yaml -o json |
+kubectl --context "${EXPECTED_CONTEXT:?}" create --dry-run=client -f dashboard.yaml -o json |
   jq --arg ns "${DASHBOARD_NS:?Set the watched namespace}" '.metadata.namespace=$ns' |
-  kubectl create -f - -o jsonpath='{.metadata.namespace}{" "}{.metadata.uid}{"\n"}' >"$dashboard_receipt"
+  kubectl --context "${EXPECTED_CONTEXT:?}" create -f - -o jsonpath='{.metadata.namespace}{" "}{.metadata.uid}{"\n"}' >"$dashboard_receipt"
 ```
 
 ## Sink outage
 
-Record the original identity. Keep the recovery commands available in a separate terminal even if an outage check fails.
+Before disruption, copy the approved context, Deployment UID from the creation receipt, original replica count and original Pod UID to the standby operator through the protected record. The fixture requires one available replica. Do not infer identity from a name after the interruption.
 
 ```bash
+COLLECTOR_UID=$(awk '$1=="Deployment" && $2=="otel-collector" {print $3}' "$collector_receipts")
+COLLECTOR_REPLICAS=$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get deployment otel-collector -o json |
+  jq -er --arg uid "${COLLECTOR_UID:?}" 'select(.metadata.uid==$uid and .spec.replicas==1 and .status.availableReplicas==1) | .spec.replicas')
 original=$(collector_id)
-kubectl -n kamiwaza-examples scale deployment/otel-collector --replicas=0
-kubectl -n kamiwaza-examples rollout status deployment/otel-collector --timeout=2m
-kubectl -n kamiwaza-examples get endpointslices -l kubernetes.io/service-name=otel-collector -o json |
+ORIGINAL_POD_UID=${original%%$'\t'*}
+printf '%s\n' "$EXPECTED_CONTEXT" "$COLLECTOR_UID" "$COLLECTOR_REPLICAS" "$ORIGINAL_POD_UID" >"$collector_receipts.recovery"
+```
+
+Load this block in **both** shells before scaling. Set `RECOVERY` to that private `.recovery` file. The standby operator needs no functions from the first shell. Run `collector_scale "$COLLECTOR_REPLICAS"` on any interruption.
+
+```bash
+set -euo pipefail
+mapfile -t saved <"${RECOVERY:?}"
+EXPECTED_CONTEXT=${saved[0]:?}
+COLLECTOR_UID=${saved[1]:?}
+COLLECTOR_REPLICAS=${saved[2]:?}
+ORIGINAL_POD_UID=${saved[3]:?}
+test "$COLLECTOR_REPLICAS" = 1
+collector_scale() {
+  local patch
+  test "$(kubectl config current-context)" = "$EXPECTED_CONTEXT"
+  patch=$(jq -cn --arg uid "$COLLECTOR_UID" --argjson replicas "$1" '
+    [{op:"test",path:"/metadata/uid",value:$uid},{op:"replace",path:"/spec/replicas",value:$replicas}]')
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples patch deployment otel-collector --type=json -p "$patch"
+  kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples rollout status deployment/otel-collector --timeout=5m
+  test "$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get deployment otel-collector -o jsonpath='{.metadata.uid}')" = "$COLLECTOR_UID"
+}
+```
+
+In the primary shell only:
+
+```bash
+collector_scale 0
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get endpointslices -l kubernetes.io/service-name=otel-collector -o json |
   jq -e '[.items[].endpoints[]?] | length == 0'
-kubectl -n kamiwaza-examples wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=30s
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=30s
 ```
 
 While there are no endpoints, require an authenticated deployment list to succeed. Readiness alone does not measure export. Restore the collector even on failure:
 
 ```bash
-kubectl -n kamiwaza-examples scale deployment/otel-collector --replicas=1
-kubectl -n kamiwaza-examples rollout status deployment/otel-collector --timeout=5m
-replacement=$(collector_id)
-test "${original%%$'\t'*}" != "${replacement%%$'\t'*}"
+collector_scale "$COLLECTOR_REPLICAS"
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get pods -l app.kubernetes.io/name=otel-collector -o json |
+  jq -e --arg old "$ORIGINAL_POD_UID" 'select(.items|length==1) | .items[0] |
+    .metadata.uid!=$old and .metadata.deletionTimestamp==null and .status.containerStatuses[0].ready==true'
 ```
 
-Repeat step 4 on the replacement. Require a new counter increase, not a previous Job's status.
+Repeat both blocks in step 4 on the replacement, including the `collector_id` definition and a fresh Job creation. Require a new counter increase, not a previous Job's status.
 
 ## Disable export
 
@@ -171,7 +203,7 @@ while read -r kind name uid; do
     *) exit 1 ;;
   esac
   jq -n --arg uid "${uid:?}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
-    kubectl delete --raw "/$resource/$name" -f - >/dev/null
+    kubectl --context "${EXPECTED_CONTEXT:?}" delete --raw "/$resource/$name" -f - >/dev/null
 done <"${collector_receipts:?}"
 ```
 
@@ -180,7 +212,7 @@ Only if you created the optional dashboard, use its original receipt separately:
 ```bash
 read -r DASHBOARD_NS DASHBOARD_UID <"${dashboard_receipt:?}"
 jq -n --arg uid "${DASHBOARD_UID:?Set the original dashboard UID}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
-  kubectl delete --raw "/api/v1/namespaces/${DASHBOARD_NS:?}/configmaps/kamiwaza-platform-dashboard" -f - >/dev/null
+  kubectl --context "${EXPECTED_CONTEXT:?}" delete --raw "/api/v1/namespaces/${DASHBOARD_NS:?}/configmaps/kamiwaza-platform-dashboard" -f - >/dev/null
 ```
 
 Remove the temporary sink approval from the latest administrator policy only if no other consumer uses it.

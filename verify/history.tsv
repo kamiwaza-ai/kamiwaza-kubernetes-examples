@@ -154,3 +154,9 @@ ts	id	event	commit	hash	note	result
 2026-12-15T20:09:47Z	workstation	run	4f8332b	ddb0a29c99ee27c4	exit 0, 6.7 s	holds
 2026-12-15T20:09:54Z	workstation	sync	4f8332b	ddb0a29c99ee27c4	The upgrade handoff passed against the Helm upgrade render using yq v4	holds
 2026-12-15T20:11:34Z	workstation	mutate	4f8332b	ddb0a29c99ee27c4	killed 14, survived 0, invalid 0. 14 planted. Report in verify/mutation/workstation.txt	killed 14 of 14
+2026-12-15T20:27:38Z	inventory	run	032bc8e	c2e6a68e63366fe1	exit 0, 0.1 s	holds
+2026-12-15T20:27:38Z	inventory	sync	032bc8e	c2e6a68e63366fe1	Root category links must be active, not code spans	holds
+2026-12-15T20:27:40Z	inventory	mutate	032bc8e	c2e6a68e63366fe1	killed 24, survived 0, invalid 0. 24 planted. Report in verify/mutation/inventory.txt	killed 24 of 24
+2026-12-15T20:27:40Z	workstation	run	032bc8e	e989563fbc3d8a69	exit 0, 8 s	holds
+2026-12-15T20:27:48Z	workstation	sync	032bc8e	e989563fbc3d8a69	Verify original connection and manager capacity, authenticated teardown responses and completed platform deletion	holds
+2026-12-15T20:30:37Z	workstation	mutate	032bc8e	e989563fbc3d8a69	killed 20, survived 0, invalid 0. 20 planted. Report in verify/mutation/workstation.txt	killed 20 of 20
