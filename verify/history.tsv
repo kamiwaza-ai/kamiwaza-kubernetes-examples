@@ -296,3 +296,15 @@ ts	id	event	commit	hash	note	result
 2026-12-16T03:57:30Z	workstation	run	8dd7274	4597fa4ada5f62c7	exit 0, 12.5 s	holds
 2026-12-16T03:57:43Z	workstation	sync	8dd7274	4597fa4ada5f62c7	Verify live routes, database, model and metrics targets, OIDC revision and interrupted recovery	holds
 2026-12-16T04:07:50Z	workstation	mutate	8dd7274	4597fa4ada5f62c7	killed 45, survived 0, invalid 0. 45 planted. Report in verify/mutation/workstation.txt	killed 45 of 45
+2026-12-16T04:14:37Z	inventory	run	92fb5b1	4793286b100bb7d8	exit 0, 0.1 s	holds
+2026-12-16T04:14:37Z	inventory	sync	92fb5b1	4793286b100bb7d8	Distinguish earlier admission and verify corrected archive navigation	holds
+2026-12-16T04:14:40Z	inventory	mutate	92fb5b1	4793286b100bb7d8	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-16T04:14:40Z	job-contracts	run	92fb5b1	fa57144041edd875	exit 0, 0.5 s	holds
+2026-12-16T04:14:41Z	job-contracts	sync	92fb5b1	fa57144041edd875	Refuse redirects and inherited proxies independently on each direct measurement client	holds
+2026-12-16T04:14:52Z	job-contracts	mutate	92fb5b1	fa57144041edd875	killed 23, survived 0, invalid 0. 23 planted. Report in verify/mutation/job-contracts.txt	killed 23 of 23
+2026-12-16T04:14:52Z	workstation	run	92fb5b1	f6be8181cd1639a1	exit 0, 12.8 s	holds
+2026-12-16T04:15:05Z	workstation	sync	92fb5b1	f6be8181cd1639a1	Reject withdrawn status, unapproved Service type and First chat image changes	holds
+2026-12-16T04:25:44Z	workstation	mutate	92fb5b1	f6be8181cd1639a1	killed 47, survived 1, invalid 0. 48 planted. Report in verify/mutation/workstation.txt	killed 47 of 48
+2026-12-16T04:26:38Z	workstation	run	f42b003	44b11aee9a8e717e	exit 0, 12.7 s	holds
+2026-12-16T04:26:51Z	workstation	sync	f42b003	44b11aee9a8e717e	Isolate Service type drift from externalName and verify final route status	holds
+2026-12-16T04:37:26Z	workstation	mutate	f42b003	44b11aee9a8e717e	killed 48, survived 0, invalid 0. 48 planted. Report in verify/mutation/workstation.txt	killed 48 of 48
