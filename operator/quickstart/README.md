@@ -45,7 +45,9 @@ release 1 before release 2.
 Set the site inputs before you select a chart source:
 
 ```bash
-cd "$(git rev-parse --show-toplevel)/operator/quickstart"
+# In a fresh shell set private_examples to the absolute path printed during preparation.
+[[ ${private_examples:?Set the private extraction root} == /* ]]
+cd "$private_examples/operator/quickstart" || exit 1
 export KAMIWAZA_STORAGE_CLASS=gp3-csi
 export KAMIWAZA_DOMAIN=kamiwaza-examples.example.com
 export KAMIWAZA_CLUSTER_ISSUER=example-ca

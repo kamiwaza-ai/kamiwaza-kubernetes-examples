@@ -106,7 +106,10 @@ check_reporting_target() {
   [[ $(<"$receipt_dir/database-service") == "Service $NAMESPACE $ext-reporting-db ${service:?}" ]] || return 1
   local client=(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NAMESPACE")
   "${client[@]}" get service "$ext-reporting-db" -o json |
-    jq -e --arg uid "$service" '.metadata.uid==$uid and .metadata.deletionTimestamp==null and
+    jq -e --arg uid "$service" --arg install "$install_label" --arg component "$component_label" --arg ext "$ext" '
+      .metadata.uid==$uid and .metadata.deletionTimestamp==null and .spec.type=="ClusterIP" and
+      .spec.externalName==null and (.spec.clusterIP | strings | length>0) and .spec.clusterIP!="None" and
+      .spec.selector=={($install):$ext,($component):"postgres"} and
       any(.spec.ports[]; .name=="postgres" and .port==5432 and .targetPort==5432 and .protocol=="TCP")' >/dev/null || return 1
   pod=$("${client[@]}" get pod "$db" -o json | jq -ec --arg uid "$db_uid" 'select(.metadata.uid==$uid)') || return 1
   "${client[@]}" get endpointslices.discovery.k8s.io -l "kubernetes.io/service-name=$ext-reporting-db" -o json |

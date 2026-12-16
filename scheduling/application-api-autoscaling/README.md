@@ -47,9 +47,9 @@ increases from `1` to `2`, and the relationship store minimum increases from
 Check the prerequisites:
 
 ```bash
-kubectl --context "${EXPECTED_CONTEXT:?}" get --raw /apis/metrics.k8s.io/v1beta1 >/dev/null && echo "metrics served"
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get platformscaletarget kamiwaza-application-api
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples top pod -l app.kubernetes.io/name=core-api
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s get --raw /apis/metrics.k8s.io/v1beta1 >/dev/null && echo "metrics served"
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get platformscaletarget kamiwaza-application-api
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples top pod -l app.kubernetes.io/name=core-api
 ```
 
 ## Files
@@ -79,7 +79,7 @@ no_scaler() {
     jq -e 'all(.items[]; .metadata.name!="application-api" and .spec.scaleTargetRef.name!="kamiwaza-application-api")'
 }
 no_scaler
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get platformscaletarget kamiwaza-application-api -o json |
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get platformscaletarget kamiwaza-application-api -o json |
   jq -e '.spec.authority=="Fixed"'
 ```
 
@@ -91,7 +91,7 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples wait --for=condit
 kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples wait \
   --for=jsonpath='{.spec.authority}'=External \
   platformscaletarget/kamiwaza-application-api --timeout=5m
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get platformscaletarget kamiwaza-application-api \
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get platformscaletarget kamiwaza-application-api \
   -o jsonpath='{.spec.minReplicas}{" min, "}{.spec.maxReplicas}{" max, "}{.spec.replicas}{" desired, "}{.status.replicas}{" observed\n"}{.status.selector}{"\n"}'
 ```
 
@@ -106,7 +106,8 @@ raise CPU utilization above the HPA target. Do not count that as scale-up proof.
 
 ```bash
 no_scaler
-floor=$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get platformscaletarget kamiwaza-application-api -o jsonpath='{.spec.minReplicas}')
+printf 'Checking scale floor. Preserve receipts: %s\n' "${scale_record:?}"
+floor=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get platformscaletarget kamiwaza-application-api -o jsonpath='{.spec.minReplicas}')
 [[ $floor == 1 || $floor == 2 ]]
 export floor
 run_id=$(openssl rand -hex 16)
@@ -131,12 +132,13 @@ Repeat `scale_snapshot` in the original shell during load and for up to 18 minut
 set -euo pipefail
 for object in job/bounded-request-load hpa/application-api; do
   uid=$(<"${scale_record:?}/${object%/*}")
-  test "${uid:?}" = "$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get "$object" -o jsonpath='{.metadata.uid}')"
+  test "${uid:?}" = "$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get "$object" -o jsonpath='{.metadata.uid}')"
 done
 kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples wait --for=condition=complete \
   job/bounded-request-load --timeout=5m
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples logs job/bounded-request-load
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples describe hpa/application-api
+printf 'Reading load results. Preserve receipts: %s\n' "$scale_record"
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples logs job/bounded-request-load
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples describe hpa/application-api
 ```
 
 ## Verification
@@ -166,8 +168,8 @@ Only on a dedicated cluster, confirm that no unrelated consumer uses the adapter
 While CPU metrics are absent, check the HPA condition and last replica count. Restore the adapter to the recorded settings even if the check fails. Before removing the HPA, require the Metrics API to return fresh Pod samples, `ScalingActive=True` and a new CPU reading. Compare the sample timestamps with the outage interval. Check any other approved consumers as well.
 
 ```bash
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples top pods
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get hpa/application-api -o json |
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples top pods
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get hpa/application-api -o json |
   jq -e 'any(.status.conditions[]; .type == "ScalingActive" and .status == "True") and
     any(.status.currentMetrics[]; .resource.name == "cpu" and .resource.current.averageUtilization != null)'
 ```

@@ -29,13 +29,14 @@ umask 077
 [[ ${RELEASE_MIRROR:?} =~ ^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)*$ ]]
 private_examples=$(mktemp -d)
 tar -xf "${EXAMPLES_ARCHIVE:?}" -C "$private_examples"
+printf 'Private extraction root: %s\n' "$private_examples"
 cd "$private_examples"
 find . -type f -name '*.yaml' -exec sed -i "s|registry\.example\.invalid/|$RELEASE_MIRROR/|g" {} +
 ```
 
 The inventory check validates links and evidence text. It does not execute archive extraction or mirror substitution. Inspect the private YAML diff and verify the pins separately.
 
-For [independent extensions](operator/extensions/#change-the-bundle), recompute and verify both package pins after substitution. Run the selected scenario from this private directory. When a guide uses `git rev-parse --show-toplevel`, substitute `$private_examples`. Never commit or publish the rendered files. The digest-pinned images and allowlists are examples, not a statement of public registry availability.
+For [independent extensions](operator/extensions/#change-the-bundle), recompute and verify both package pins after substitution. Run the selected scenario from this private directory. In a fresh Bash shell, set `private_examples` to the printed absolute path. For example, run `read -r -p "Private extraction root: " private_examples` and paste that path. Never commit or publish the rendered files. The digest-pinned images and allowlists are examples, not a statement of public registry availability.
 
 Assumed for most scenarios unless stated otherwise:
 

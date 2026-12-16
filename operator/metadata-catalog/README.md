@@ -72,7 +72,7 @@ printf '%s\n' "$run_id" >"$catalog_receipt.run"
 printf 'Catalog receipt: %s\n' "$catalog_receipt"
 run_job() {
   local check=$1 input=$2 job name uid rc=0
-  job=$(kubectl --context "${EXPECTED_CONTEXT:?}" create --dry-run=client -f base/catalog-checks.yaml -o json |
+  job=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s create --dry-run=client -f base/catalog-checks.yaml -o json |
     jq -es --arg check "$check" --arg input "$input" '
       .[] | (if .kind == "List" then .items[] else . end) |
       select(.metadata.generateName == ("catalog-"+$check+"-")) |
@@ -125,7 +125,10 @@ catalog_ids() {
   grep -q '^secret/' "$CATALOG_RETAINED" || return 1
   while IFS= read -r resource || [[ -n $resource ]]; do
     [[ $resource =~ ^(pvc|secret)/[a-z0-9.-]+$ ]] || return 1
-    kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-metadata-catalog get "$resource" -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' || return 1
+    kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kw-metadata-catalog get "$resource" -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' || {
+      printf 'Retention read failed for %s. Keep %s and %s\n' "$resource" "$records" "$catalog_receipt" >&2
+      return 1
+    }
   done <"$CATALOG_RETAINED"
 }
 catalog_ids >"$records/enabled"
@@ -133,7 +136,7 @@ catalog_enabled false
 kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-metadata-catalog wait --timeout=15m \
   --for=jsonpath='{.status.components[?(@.name=="metadataCatalog")].reason}'=MetadataCatalogWithdrawn \
   kamiwazaplatform/kamiwaza
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-metadata-catalog get kamiwazaplatform kamiwaza \
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kw-metadata-catalog get kamiwazaplatform kamiwaza \
   -o jsonpath='{.status.components[?(@.name=="metadataCatalog")].reason}{"\n"}'
 catalog_ids >"$records/withdrawn"
 diff -u "$records/enabled" "$records/withdrawn"

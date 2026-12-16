@@ -8,6 +8,7 @@ import tempfile
 import textwrap
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from unittest.mock import mock_open, patch
@@ -206,9 +207,12 @@ helm() {
             job = next(doc for doc in docs if doc["kind"] == "Job")
             script = job["spec"]["template"]["spec"]["containers"][0]["args"][0]
             scope = {}
-            with self.subTest(path=path), patch.object(urllib.request.OpenerDirector, "open", side_effect=RuntimeError("stop")):
+            with self.subTest(path=path), patch.dict(os.environ, {"http_proxy": "http://proxy.invalid:3128"}, clear=True), \
+                    patch.object(urllib.request.OpenerDirector, "open", side_effect=RuntimeError("stop")) as opened:
                 with self.assertRaisesRegex(RuntimeError, "stop"):
                     exec(script, scope)
+                self.assertIn(urllib.parse.urlparse(opened.call_args.args[0]).netloc, ("core-api:7777", "otel-collector:8888"))
+                self.assertFalse(any(isinstance(h, urllib.request.ProxyHandler) and h.proxies for h in scope["opener"].handlers))
                 redirect = next(h for h in scope["opener"].handlers if isinstance(h, urllib.request.HTTPRedirectHandler))
                 request = urllib.request.Request("http://core-api:7777/healthz")
                 self.assertIsNone(redirect.redirect_request(request, None, 302, "", {}, "http://core-api:7777/signin"))

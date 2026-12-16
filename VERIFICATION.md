@@ -23,7 +23,7 @@ Of 63 previous entries, 12 were retired, not passed:
 
 ## Independent review record
 
-On 2026-12-15 the independent reviewer declined `71f5daf`. The following corrections were included in the local `9fa7193` snapshot. A fresh review of `9fa7193` also declined it. The most recent independent decision before these edits was **not ready to ship** on `3005964` (2026-12-16). Later corrections do not inherit approval. No new live qualification occurred.
+On 2026-12-15 the independent reviewer declined `71f5daf`. The following corrections were included in the local `9fa7193` snapshot. A fresh review of `9fa7193` also declined it. The most recent independent decision before these edits was **not ready to ship** on `d56b152` (2026-12-16). Later corrections do not inherit approval. No new live qualification occurred.
 
 | Prior finding | Correction checked offline at `9fa7193`                                           | Still needs live evidence  |
 | ------------- | --------------------------------------------------------------------------------- | -------------------------- |
@@ -43,7 +43,7 @@ On 2026-12-15 the independent reviewer declined `71f5daf`. The following correct
 
 ### Subsequent decisions
 
-Each row names the snapshot judged, not a verdict on the following changes. All findings were accepted. The corrected snapshots through `3005964` received another independent review. The last row describes this revision, pending independent review. The checks below used local fixtures, not new cluster operations. Earlier route, collector and Pod shell checks were one-off runs. The workstation suite now exercises those published checks.
+Each row names the snapshot judged, not a verdict on the following changes. All findings were accepted. The corrected snapshots through `d56b152` received another independent review. The last row describes this revision, pending independent review. The checks below used local fixtures, not new cluster operations. Earlier route, collector and Pod shell checks were one-off runs. The workstation suite now exercises those published checks.
 
 | Reviewed snapshot | Independent decision | Corrections and offline check                                                                                                                                                       | Remaining live prerequisite                                                             |
 | ----------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
@@ -55,7 +55,8 @@ Each row names the snapshot judged, not a verdict on the following changes. All 
 | `ee06016`         | No, 11 findings      | `08d06ac`: checked service and collector identities before exposure, manager readiness, grant withdrawal, private previews and scoped telemetry.                                    | Live routing, sink activation, Loki and fresh dashboard imports                         |
 | `08d06ac`         | No, 14 findings      | `de1fdad`: pseudonymize agent labels, check route endpoints and active sinks, bind model streams to owned Pods, save partial catalog results and reject redirected health checks.   | Real routing, export, model traffic, catalog recovery and reporting database deployment |
 | `de1fdad`         | No, 11 findings      | `3005964`: verify serving addresses, device requests, route status and OIDC targets; recover mixed Job logs and bound writes.                                                       | Admission of the new Job, real endpoint transitions and accelerator use                 |
-| `3005964`         | No, 9 findings       | Current changes: compare live route intent, verify database, model and telemetry destinations, check policy before setup, preserve interrupted logs and label submissions.          | Live routing, reporting access, model traffic, telemetry and ambiguous writes           |
+| `3005964`         | No, 9 findings       | `d56b152`: compare live route intent, verify database, model and telemetry destinations, check policy before setup, preserve interrupted logs and label submissions.                | Live routing, reporting access, model traffic, telemetry and ambiguous writes           |
+| `d56b152`         | No, 8 findings       | Current changes: recheck route acceptance and listener programming, reject proxy routing, check database DNS and model image, and use the private extraction root.                  | DNS changes, admission of the three direct clients and live recovery                    |
 
 ### Checks for findings against `de1fdad`
 
@@ -235,7 +236,7 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 
 ### [API autoscaling](scheduling/application-api-autoscaling/)
 
-**Runtime (native):** 31,613 successful requests with the earlier client. Ready replicas tracked 2, 4, 3, 2, 1 without losing platform readiness in the isolated run. Fixed scale returned to two. **Offline:** The current load and multi-zone Jobs reject redirects and require HTTP 200 or 204 from the original health endpoint. Neither revised Job has run live.
+**Runtime (native):** 31,613 successful requests with the earlier client. Ready replicas tracked 2, 4, 3, 2, 1 without losing platform readiness in the isolated run. Fixed scale returned to two. **Offline:** The current load and multi-zone Jobs ignore environment proxies, reject redirects and require HTTP 200 or 204 from the original health endpoint. Neither revised Job has run live.
 
 **Still requires:** Metrics outage and recovery. Allow time for downscale stabilization; a ten-minute run timed out.
 
@@ -349,9 +350,9 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 
 **Runtime (native):** Restricted collector accepted 126 log records. With zero endpoints, platform stayed Ready and inventory returned 200. A replacement collector received 2 spans, 86 metric points and 7 log records. Export returned to disabled.
 
-**Dry run (native):** The API accepted the revised counter Job.
+**Dry run (native):** The API accepted the earlier `urlopen` counter Job. **Offline:** The current client ignores proxy settings, refuses redirects and requires HTTP 200. The counter tests distinguish increases, resets and no change.
 
-**Still requires:** Run the revised counter Job. The test measured resumption, not lossless delivery or a remote backend.
+**Still requires:** Admit and run the current counter Job. The test measured resumption, not lossless delivery or a remote backend.
 
 ### [Grafana and Prometheus](monitoring/grafana-prometheus/)
 

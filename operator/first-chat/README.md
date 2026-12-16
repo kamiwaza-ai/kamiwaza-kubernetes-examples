@@ -41,7 +41,9 @@ manager_check() {
 }
 manager_check "$MANAGER_REVISION"
 OPERATOR_REVISION=$MANAGER_REVISION
-cd "$(git rev-parse --show-toplevel)/operator/first-chat"
+# In a fresh shell set private_examples to the absolute path printed during preparation.
+[[ ${private_examples:?Set the private extraction root} == /* ]]
+cd "$private_examples/operator/first-chat" || exit 1
 ```
 
 Use the installed administrator policy as your starting point. Merge only the required changes into a private site file outside the checkout. Preserve issuance, trust and unrelated policy. The sample `PlatformIssued` mode is for a new policy only. Review the rendered difference and record the deployed revision after upgrading. Use [the sample](../../models/local-serving/operator-values.yaml) to add the approved proxy, trust authority and enforcement evidence. Merge lists instead of replacing them. Set a new policy revision.
@@ -127,11 +129,20 @@ Stay in the model creation shell. Do not reuse another terminal's forward. This 
             any(.ports[]; .containerPort==8080 and (.protocol // "TCP")=="TCP"))) |
         ready_targets($svc.uid; $ns; $svc.port; 8080) | select((map(.uid)|unique|length)==1)')
     read -r name uid port < <(jq -er '.[0] | [.name,.uid,.port] | @tsv' <<<"$target")
-    rs=$("${client[@]}" get pod "${name:?}" -o json | jq -L ../../networking -ec --argjson targets "$target" --arg uid "${uid:?}" '
+    rs=$("${client[@]}" get pod "${name:?}" -o json | jq -L ../../networking -ec --argjson targets "$target" --arg uid "${uid:?}" --argjson receipt "$created" '
       include "endpoints";
+      def server: [.containers[] | select(.name=="server")] | select(length==1) | .[0];
+      def devices: (. // {}) | with_entries(select(.key=="amd.com/gpu" or .key=="nvidia.com/gpu")) | map_values(tostring);
+      ($receipt.spec.carriedPodTemplate.spec | server) as $expected |
+      ($receipt.spec.gpuCount // 0) as $count |
+      (if $count==0 then {} elif ($receipt.spec.requiredVendor | IN("amd","nvidia")) then
+        {($receipt.spec.requiredVendor+".com/gpu"):($count|tostring)} else error("unknown GPU lane") end) as $devices |
+      (.spec | server) as $server |
       . as $pod | select(all($targets[]; matches_pod($pod)) and
         any(.spec.containers[]; .name=="server" and any(.ports[]; .containerPort==8080 and (.protocol // "TCP")=="TCP"))) |
-      select(.metadata.uid==$uid and .metadata.deletionTimestamp==null) | .metadata.ownerReferences[] | select(.controller and .kind=="ReplicaSet")')
+      select(.metadata.uid==$uid and .metadata.deletionTimestamp==null and $server.image==$expected.image and
+        ($server.resources.limits|devices)==$devices and ($server.resources.requests|devices)==$devices) |
+      .metadata.ownerReferences[] | select(.controller and .kind=="ReplicaSet")')
     "${client[@]}" get replicaset "$(jq -er .name <<<"$rs")" -o json |
       jq -e --argjson rs "$rs" --arg owner "$deployment" '.metadata.uid==$rs.uid and any(.metadata.ownerReferences[]; .controller and .uid==$owner)' >/dev/null
     printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$uid" "${port:?}" "$deployment" "$service"

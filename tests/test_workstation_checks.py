@@ -130,7 +130,7 @@ kubectl() {
                 with self.subTest(vendor=vendor, fault=fault):
                     result = self.guide(directory, clients + code + '\nmodel_backend', NS='tenant', FAULT=fault, created=json.dumps(dict(spec=spec)), POD=json.dumps(pod))
                     self.assertEqual(result.returncode == 0, fault=='none', result.stderr)
-                    if vendor=='cpu' and fault in ('none','port','address'):
+                    if vendor=='cpu':
                         first = (ROOT/'operator/first-chat/README.md').read_text()
                         backend = first[first.index('  model_backend() {'):first.index('  backend=$(model_backend)')]
                         result = self.guide('operator/first-chat', clients + backend + '\nmodel_backend', NS='tenant', FAULT=fault,
@@ -154,8 +154,12 @@ kubectl() {
         pod = dict(metadata=dict(name='db',uid='pod',ownerReferences=[dict(controller=True,uid='dep')]),
                    status=dict(phase='Running',conditions=[dict(type='Ready',status='True')],podIPs=[dict(ip='192.0.2.42')]))
         port = dict(name='postgres',port=5432,targetPort=5432,protocol='TCP')
-        for fault in ('none','service','owner','address','port'):
-            service = dict(metadata=dict(uid='other' if fault=='service' else 'svc'), spec=dict(ports=[port]))
+        for fault in ('none','service','owner','address','port','alias','external','headless','selector'):
+            service = dict(metadata=dict(uid='other' if fault=='service' else 'svc'),
+                           spec=dict(ports=[port], type='ExternalName' if fault=='alias' else 'ClusterIP',
+                                     externalName='other.invalid' if fault in ('alias','external') else None,
+                                     clusterIP='None' if fault=='headless' else '192.0.2.10',
+                                     selector=dict(app='other' if fault=='selector' else 'test',component='postgres')))
             target = dict(addresses=['192.0.2.41' if fault=='address' else '192.0.2.42'], conditions=dict(ready=True),
                           targetRef=dict(kind='Pod',uid='pod',namespace='tenant',name='db'))
             slices = dict(items=[dict(metadata=dict(ownerReferences=[] if fault=='owner' else [dict(kind='Service',uid='svc')]),
@@ -262,18 +266,28 @@ helm() {
         directory = 'networking/gateway-api-external-access'
         text = (ROOT / directory / 'README.md').read_text()
         start = text.index('read -r route route_uid')
-        code = text[text.index('approved_route() {'):text.index('check_listener() {')] + text[start:text.index('\ncheck_listener',start)]
+        code = text[text.index('approved_route() {'):text.index('for kind in',text.index('check_listener() {'))] + text[start:text.index('```',start)]
         clients = r"""
 route_client=(kubectl); route_receipt=$TMPDIR; GATEWAY_NAME=edge; NS=tenant; GATEWAY_CONTROLLER=fixture
+GATEWAY_UID=gateway; PLATFORM_DOMAIN=tenant.example; touch "$TMPDIR/backends"
+envoy_backends(){ :; }
 printf 'test\tuid\n' >"$TMPDIR/TLSRoute.uid"
 echo '{"spec":{"hostnames":["tenant.example"],"parentRefs":[{"name":"edge","sectionName":"platform-tls"}],"rules":[{"backendRefs":[{"name":"kamiwaza-envoy","port":9443}]}]}}' >"$TMPDIR/TLSRoute.json"
 sleep(){ SECONDS=$((SECONDS+100)); }
 kubectl(){
+  if [[ $* == *'get gateway '* ]]; then
+    jq -n --arg mode "$MODE" 'def condition($lost): [{type:"Programmed",status:(if $lost then "False" else "True" end),observedGeneration:1}];
+      {metadata:{uid:"gateway",generation:1},spec:{listeners:[{name:"platform-tls",protocol:"TLS",port:443,tls:{mode:"Passthrough"},hostname:"tenant.example"}]},
+       status:{conditions:condition($mode=="gateway"),listeners:[{name:"platform-tls",conditions:condition($mode=="listener")} ]}}'
+    return
+  fi
   if [[ ! -e $TMPDIR/pending ]]; then touch "$TMPDIR/pending"; jq '.metadata={uid:"uid",generation:2}' "$TMPDIR/TLSRoute.json"; return; fi
-  jq -n --slurpfile approved "$TMPDIR/TLSRoute.json" --arg mode "$MODE" '{spec:($approved[0].spec | if $mode=="backend" then .rules[0].backendRefs[0].name="other" else . end),metadata:{uid:(if $mode=="replacement" then "other" else "uid" end),generation:2},status:{parents:[{controllerName:"fixture",parentRef:{name:"edge",sectionName:"platform-tls"},conditions:(["Accepted","ResolvedRefs"] | map({type:.,status:"True",observedGeneration:(if $mode=="stale" then 1 else 2 end)}))}]}}'
+  local phase=$MODE
+  if [[ $MODE == withdrawn && ! -e $TMPDIR/accepted ]]; then touch "$TMPDIR/accepted"; phase=ready; fi
+  jq -n --slurpfile approved "$TMPDIR/TLSRoute.json" --arg mode "$phase" '{spec:($approved[0].spec | if $mode=="backend" then .rules[0].backendRefs[0].name="other" else . end),metadata:{uid:(if $mode=="replacement" then "other" else "uid" end),generation:2},status:{parents:[{controllerName:"fixture",parentRef:{name:"edge",sectionName:"platform-tls"},conditions:(["Accepted","ResolvedRefs"] | map({type:.,status:(if $mode=="withdrawn" then "False" else "True" end),observedGeneration:(if $mode=="stale" then 1 else 2 end)}))}]}}'
 }
 """
-        for mode in ('ready','stale','replacement','backend'):
+        for mode in ('ready','stale','replacement','backend','withdrawn','gateway','listener'):
             result = self.guide(directory, clients + code, MODE=mode)
             self.assertEqual(result.returncode==0, mode=='ready', result.stderr)
             if mode=='stale':

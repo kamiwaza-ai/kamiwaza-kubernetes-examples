@@ -1,6 +1,6 @@
 # Platform observability
 
-> [Export resumed after collector replacement. The revised counter Job passed admission only.](../../VERIFICATION.md#platform-observability)
+> [Export resumed after collector replacement. Only the earlier counter Job passed admission. The current Job has offline checks only.](../../VERIFICATION.md#platform-observability)
 
 Send platform OTLP telemetry to one administrator-approved sink. Chart the
 operator's own Prometheus metrics. The included collector is bounded test

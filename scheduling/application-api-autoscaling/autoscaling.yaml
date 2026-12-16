@@ -75,7 +75,7 @@ spec:
                       return None
 
 
-              opener = urllib.request.build_opener(NoRedirect)
+              opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
 
               end = time.monotonic() + 180
 

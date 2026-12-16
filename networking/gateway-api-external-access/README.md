@@ -9,7 +9,7 @@ Publish the platform through an administrator-owned Gateway. The Gateway forward
 - A Ready [quickstart platform](../../operator/quickstart/) and the matching chart inputs in the current Bash shell.
 - A Gateway API 1.5 or later installation that serves `gateway.networking.k8s.io/v1` `TLSRoute` and supports TLS passthrough.
 - An approved namespace for the Gateway **data plane** Pods and a CNI that enforces NetworkPolicy.
-- DNS for `KamiwazaPlatform.spec.domain` pointing to the Gateway address. The Envoy listener certificate must cover that hostname. Obtain its CA from the issuer.
+- Control of the DNS record for `KamiwazaPlatform.spec.domain`. Leave it unpublished until the final checks pass. The Envoy listener certificate must cover that hostname. Obtain its CA from the issuer.
 
 ## 1. Admit the Gateway data plane
 
@@ -118,9 +118,22 @@ approved_route() {
       .rules |= map(.backendRefs |= map(.group |= (. // "") | .kind |= (. // "Service") | .namespace |= (. // $ns) | .weight |= (. // 1)));
     .metadata.deletionTimestamp==null and effective==($approved[0]|effective)' >/dev/null
 }
+route_accepted() {
+  jq -e --arg name "$GATEWAY_NAME" --arg ns "$NS" --arg controller "${GATEWAY_CONTROLLER:?}" '
+    .metadata.generation as $g | any(.status.parents[]?;
+      .controllerName==$controller and .parentRef.name==$name and (.parentRef.namespace // $ns)==$ns and
+      .parentRef.sectionName=="platform-tls" and (.parentRef.kind // "Gateway")=="Gateway" and
+      (.parentRef.group // "gateway.networking.k8s.io")=="gateway.networking.k8s.io" and
+      (.parentRef.port // 443)==443 and
+      ([.conditions[] | select(.status=="True" and .observedGeneration==$g) | .type] | contains(["Accepted","ResolvedRefs"])))' <<<"$current" >/dev/null
+}
 check_listener() {
   "${route_client[@]}" --request-timeout=15s get gateway "$GATEWAY_NAME" -o json |
-    jq -e --arg uid "${GATEWAY_UID:?}" --arg host "${PLATFORM_DOMAIN:?}" '
+    jq -e --arg uid "${GATEWAY_UID:?}" --arg host "${PLATFORM_DOMAIN:?}" --arg phase "$1" '
+      .metadata.generation as $g |
+      def programmed: any(.conditions[]?; .type=="Programmed" and .status=="True" and .observedGeneration==$g);
+      ($phase=="preview" or (($g|type)=="number" and (.status|programmed) and
+        any(.status.listeners[]?; .name=="platform-tls" and programmed))) and
       .metadata.uid==$uid and .metadata.deletionTimestamp==null and any(.spec.listeners[];
         .name=="platform-tls" and .protocol=="TLS" and .port==443 and .tls.mode=="Passthrough" and .hostname==$host)'
 }
@@ -128,7 +141,7 @@ for kind in "${resources[@]}"; do
   exposure_target
   if [[ $kind == TLSRoute ]]; then
     if [[ $GATEWAY_MODE == fresh ]]; then read -r GATEWAY_NAME GATEWAY_UID <"$route_receipt/Gateway.uid"; fi
-    check_listener
+    check_listener preview
     jq -e --arg name "$GATEWAY_NAME" --arg ns "$NS" --arg host "$PLATFORM_DOMAIN" '
       .spec.hostnames==[$host] and (.spec.parentRefs | length==1 and .[0].name==$name and
         (.[0].namespace // $ns)==$ns and (.[0].kind // "Gateway")=="Gateway" and
@@ -144,7 +157,7 @@ for kind in "${resources[@]}"; do
   if [[ $kind == TLSRoute ]]; then approved_route <"$route_receipt/$kind.created"; fi
 done
 "${route_client[@]}" wait --for=condition=Programmed "gateway/$GATEWAY_NAME" --timeout=10m
-check_listener
+check_listener programmed
 read -r route route_uid <"$route_receipt/TLSRoute.uid"
 printf 'Route receipts: %s\n' "$route_receipt"
 deadline=$((SECONDS + 180))
@@ -152,13 +165,7 @@ while :; do
   current=$("${route_client[@]}" --request-timeout=15s get tlsroute "$route" -o json)
   approved_route <<<"$current"
   jq -e --arg uid "$route_uid" '.metadata.uid==$uid and .metadata.deletionTimestamp==null' <<<"$current" >/dev/null
-  if jq -e --arg name "$GATEWAY_NAME" --arg ns "$NS" --arg controller "${GATEWAY_CONTROLLER:?}" '
-    .metadata.generation as $g | any(.status.parents[]?;
-      .controllerName==$controller and .parentRef.name==$name and (.parentRef.namespace // $ns)==$ns and
-      .parentRef.sectionName=="platform-tls" and (.parentRef.kind // "Gateway")=="Gateway" and
-      (.parentRef.group // "gateway.networking.k8s.io")=="gateway.networking.k8s.io" and
-      (.parentRef.port // 443)==443 and
-      ([.conditions[] | select(.status=="True" and .observedGeneration==$g) | .type] | contains(["Accepted","ResolvedRefs"])))' <<<"$current" >/dev/null; then break; fi
+  if route_accepted; then break; fi
   if ((SECONDS >= deadline)); then
     jq '.status.parents' <<<"$current" >&2
     echo "Route not accepted. Inspect or withdraw using $route_receipt; do not recreate." >&2
@@ -166,11 +173,13 @@ while :; do
   fi
   sleep 3
 done
-check_listener
+check_listener programmed
 envoy_backends | cmp - "$route_receipt/backends"
-"${route_client[@]}" --request-timeout=15s get tlsroute "$route" -o json |
-  jq -e --argjson accepted "$current" 'select(.metadata.uid==$accepted.metadata.uid and .metadata.generation==$accepted.metadata.generation)' |
-  approved_route
+accepted_generation=$(jq -er .metadata.generation <<<"$current")
+current=$("${route_client[@]}" --request-timeout=15s get tlsroute "$route" -o json)
+jq -e --arg uid "$route_uid" --argjson g "$accepted_generation" '.metadata.uid==$uid and .metadata.generation==$g' <<<"$current" >/dev/null
+approved_route <<<"$current"
+route_accepted
 ```
 
 Require `Accepted=True` and `ResolvedRefs=True` for the route at its current generation. Point DNS to the programmed address. The backend is the `ingress` port (`9443`) on `kamiwaza-envoy`. Do not route to Core or Keycloak directly. This path does not use `HTTPRoute`, `BackendTLSPolicy`, or a Gateway TLS Secret.
