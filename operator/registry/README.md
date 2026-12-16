@@ -195,7 +195,7 @@ current=$(registry_pod)
 test "$current" = "$backend"
 jq -n --arg name "${REGISTRY_POD:?Set the test Pod name}" --arg uid "${REGISTRY_POD_UID:?Set the recorded Pod UID}" \
   '{apiVersion:"policy/v1",kind:"Eviction",metadata:{name:$name,namespace:"kamiwaza-examples"},deleteOptions:{preconditions:{uid:$uid}}}' |
-  kubectl --context "${EXPECTED_CONTEXT:?}" create --raw "/api/v1/namespaces/kamiwaza-examples/pods/$REGISTRY_POD/eviction" -f -
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s create --raw "/api/v1/namespaces/kamiwaza-examples/pods/$REGISTRY_POD/eviction" -f -
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "$ns" wait --for=delete "pod/$REGISTRY_POD" --timeout=2m
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "$ns" rollout status deployment/registry --timeout=5m
 ```
@@ -255,6 +255,8 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatf
 kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get configmap core-config \
   -o jsonpath='{.data.KAMIWAZA_MODEL_REGISTRY}{"\n"}'
 ```
+
+On a write timeout keep the original UID receipt. Inspect the result before retrying; the API may already have accepted the change.
 
 ## Cleanup
 

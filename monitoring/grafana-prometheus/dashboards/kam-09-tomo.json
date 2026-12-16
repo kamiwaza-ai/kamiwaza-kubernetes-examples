@@ -775,7 +775,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "(100 * sum(increase(kaizen_llm_request_total{namespace=\"$namespace\", extension=\"$extension\", outcome!=\"ok\"}[1h])) / sum(increase(kaizen_llm_request_total{namespace=\"$namespace\", extension=\"$extension\"}[1h]))) or on () (vector(-1) and on () ((max(up{job=\"tomo\", namespace=\"$namespace\", extension=\"$extension\", component=\"api-backend\"}) == 1) and on () (max(up{job=\"tomo\", namespace=\"$namespace\", extension=\"$extension\", component=\"background-worker\"}) == 1))) or on () vector(-2)",
+                        "expr": "(((100 * (sum(increase(kaizen_llm_request_total{namespace=\"$namespace\", extension=\"$extension\", outcome!=\"ok\"}[1h])) or (0 * sum(increase(kaizen_llm_request_total{namespace=\"$namespace\", extension=\"$extension\"}[1h])))) / (sum(increase(kaizen_llm_request_total{namespace=\"$namespace\", extension=\"$extension\"}[1h])) > 0)) or (-1 + (sum(increase(kaizen_llm_request_total{namespace=\"$namespace\", extension=\"$extension\"}[1h])) == 0))) and on () ((max(up{job=\"tomo\", namespace=\"$namespace\", extension=\"$extension\", component=\"api-backend\"}) == 1) and on () (max(up{job=\"tomo\", namespace=\"$namespace\", extension=\"$extension\", component=\"background-worker\"}) == 1))) or on () vector(-2)",
                         "legendFormat": "",
                         "instant": true,
                         "range": false

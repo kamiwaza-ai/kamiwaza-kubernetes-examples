@@ -295,6 +295,10 @@ Use Bash, jq and curl. Set `PLATFORM_NS` and `PLATFORM_NAME` from the approved i
       "http://127.0.0.1:$port/api/v1/query" |
       jq -ec 'select(.status=="success" and .data.resultType=="vector" and (.data.result|length)>0) | .data.result'
   }
+  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$PLATFORM_NS" get kamiwazaplatform "$PLATFORM_NAME" -o json |
+    jq -e --arg uid "${PLATFORM_UID:?Original platform UID required}" '.metadata.generation as $g |
+      .metadata.uid==$uid and .metadata.deletionTimestamp==null and ($g|type)=="number" and
+      .status.observedGeneration==$g and any(.status.conditions[]; .type=="Ready" and .status=="True" and .observedGeneration==$g)' >/dev/null
   ready="kamiwaza_platform_condition{namespace=\"$PLATFORM_NS\",name=\"$PLATFORM_NAME\",type=\"Ready\"}"
   prom_query "($ready == 1) and (time() - timestamp($ready) < 120)" | jq -e 'length==1' >/dev/null
   prom_query '(up == 1) and (time() - timestamp(up) < 120)' |

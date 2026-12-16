@@ -26,7 +26,7 @@ The API serves `/metrics` on port 8000. The background and document workers serv
 
 ## What the reporting functions expose
 
-With `--database`, `connect-tomo.sh` installs `reporting.sql` in the `tomo_reporting` schema in each install's database, with one function per source above. Each takes a time range and returns rows without content: no message text, prompt, name, or email, and no audit payload except a vote's direction.
+With `--database`, `connect-tomo.sh` installs `reporting.sql` in the `tomo_reporting` schema in each install's database, with one function per source above. Each takes a time range and returns rows without content: no message text, prompt, name, or email, and no audit payload except a vote's direction. In both turn and vote results, `agent_name` holds a per-install keyed pseudonym, not the private label. Reapply the reviewed reporting functions before enabling the dashboard. Do not use this dashboard with earlier functions returning raw labels.
 
 A member appears only as `member_key`, a keyed hash of their identity. The key is random per install and lives in `tomo_reporting.member_key_secret`, which the reader cannot read, so a key cannot be reversed by hashing known identities. A member keeps the same key across runs of the script, which is what lets kam-10 count active members, repeat use, and retention.
 

@@ -105,38 +105,68 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples logs deploy/smoll
 
 Expected: `Ready`, reason `KubernetesWorkloadReady`, and an endpoint on the Service. The init log ends with `OK`.
 
-Open a dedicated terminal. Set the same `EXPECTED_CONTEXT`, `INSTALLATION_RECORD` and `receipt` (the private model file) in that terminal. Wait for `Forwarding from` and stop if the bind fails:
+Stay in the original shell. Resolve the recorded model's owned Ready Pod and open an ephemeral loopback forward to that Pod. Require a complete stream and the same owned backend after the request. A changed backend or lane invalidates the result.
 
 ```bash
-set -euo pipefail
-NS=kamiwaza-examples
-client=(kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS")
-model_target() {
-  local ns_uid platform_uid
-  test "$(kubectl config current-context)" = "$EXPECTED_CONTEXT"
-  ns_uid=$("${client[@]}" --request-timeout=15s get namespace "$NS" -o jsonpath='{.metadata.uid}')
-  platform_uid=$("${client[@]}" --request-timeout=15s get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')
-  jq -e --arg c "$EXPECTED_CONTEXT" --arg n "$NS" --arg uid "${ns_uid:?}" --arg p "${platform_uid:?}" '
-    .context==$c and .namespace==$n and .namespaceUID==$uid and .platformUID==$p' "${INSTALLATION_RECORD:?}" >/dev/null
-}
-model_target
-uid=$(jq -er .metadata.uid "${receipt:?}")
-test "$("${client[@]}" --request-timeout=15s get modeldeployment smollm2 -o jsonpath='{.metadata.uid}')" = "${uid:?}"
-"${client[@]}" port-forward svc/smollm2 18080:8080
-```
+(
+  set -euo pipefail
+  umask 077
+  shopt -s inherit_errexit
+  client=(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$NS")
+  model_target
+  check_model running Ready >/dev/null
+  model_backend() {
+    local service deployment target name uid rs
+    "${client[@]}" get modeldeployment smollm2 -o json |
+      jq -e --arg uid "${MODEL_UID:?}" --arg id "${MODEL_ID:?}" '
+        .metadata.generation as $g | .metadata.uid==$uid and .spec.deploymentId==$id and
+        .metadata.deletionTimestamp==null and any(.status.conditions[]; .type=="Ready" and .status=="True" and .observedGeneration==$g)' >/dev/null
+    service=$("${client[@]}" get service smollm2 -o json |
+      jq -ec --arg uid "$MODEL_UID" 'select(any(.metadata.ownerReferences[]; .controller and .uid==$uid)) |
+        {uid:.metadata.uid,port:(.spec.ports[] | select(.port==8080) | .name)}')
+    deployment=$("${client[@]}" get deployment smollm2 -o json |
+      jq -er --arg uid "$MODEL_UID" 'select(any(.metadata.ownerReferences[]; .controller and .uid==$uid)) | .metadata.uid')
+    target=$("${client[@]}" get endpointslices -l kubernetes.io/service-name=smollm2 -o json |
+      jq -er --argjson svc "$service" '[.items[] | select(any(.metadata.ownerReferences[]; .kind=="Service" and .uid==$svc.uid)) |
+        (.ports[] | select(.name==$svc.port) | .port) as $port | .endpoints[] |
+        select(.conditions.ready==true and .targetRef.kind=="Pod") | [.targetRef.name,.targetRef.uid,$port]] |
+        unique | select(length==1) | .[0] | @tsv')
+    read -r name uid port <<<"$target"
+    rs=$("${client[@]}" get pod "${name:?}" -o json | jq -ec --arg uid "${uid:?}" '
+      select(.metadata.uid==$uid and .metadata.deletionTimestamp==null) | .metadata.ownerReferences[] | select(.controller and .kind=="ReplicaSet")')
+    "${client[@]}" get replicaset "$(jq -er .name <<<"$rs")" -o json |
+      jq -e --argjson rs "$rs" --arg owner "$deployment" '.metadata.uid==$rs.uid and any(.metadata.ownerReferences[]; .controller and .uid==$owner)' >/dev/null
+    printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$uid" "${port:?}" "$deployment" "$service"
+  }
+  backend=$(model_backend)
+  read -r pod uid port rest <<<"$backend"
+  log=$(mktemp)
+  kubectl --context "$EXPECTED_CONTEXT" -n "$NS" port-forward --address 127.0.0.1 "pod/$pod" ":$port" >"$log" 2>&1 &
+  forward=$!
+  trap 'kill "$forward" 2>/dev/null || :; wait "$forward" || :; rm -f "$log"' EXIT
+  for attempt in {1..50}; do
+    kill -0 "$forward"
+    local_port=$(sed -nE 's/^Forwarding from 127\.0\.0\.1:([0-9]+) -> .*/\1/p' "$log")
+    if [[ $local_port =~ ^[0-9]+$ ]]; then break; fi
+    sleep 0.2
+  done
+  [[ $local_port =~ ^[0-9]+$ ]]
+  current=$(model_backend)
+  test "$current" = "$backend"
+  curl -q --noproxy '*' --fail --silent --show-error --connect-timeout 5 --max-time 90 \
+    "http://127.0.0.1:$local_port/v1/chat/completions" -H 'Content-Type: application/json' \
+    -d '{"model":"smollm2-135m-instruct","messages":[{"role":"user","content":"Reply with ready"}],"max_tokens":32,"stream":true}' |
+    jq -Rse 'split("\n") | map(sub("\r$"; "") | select(startswith("data: ")) | .[6:]) |
+      .[-1] == "[DONE]" and (.[0:-1] | map(fromjson) |
+        all(.[]; .model == "smollm2-135m-instruct") and
+        any(.[]; .choices[0].delta.content | strings | test("\\S")) and
+        .[-1].choices[0].finish_reason == "stop")'
 
-In the original shell, require a successful HTTP response, answer content from the selected model, a normal finish and the terminal stream marker. Stop the forward after the request.
-
-```bash
-set -eo pipefail
-curl --fail --silent --show-error --connect-timeout 5 --max-time 90 \
-  http://127.0.0.1:18080/v1/chat/completions -H 'Content-Type: application/json' \
-  -d '{"model":"smollm2-135m-instruct","messages":[{"role":"user","content":"Reply with ready"}],"max_tokens":32,"stream":true}' |
-  jq -Rse 'split("\n") | map(sub("\r$"; "") | select(startswith("data: ")) | .[6:]) |
-    .[-1] == "[DONE]" and (.[0:-1] | map(fromjson) |
-      all(.[]; .model == "smollm2-135m-instruct") and
-      any(.[]; .choices[0].delta.content | strings | test("\\S")) and
-      .[-1].choices[0].finish_reason == "stop")'
+  kill -0 "$forward"
+  current=$(model_backend)
+  test "$current" = "$backend"
+  check_model running Ready >/dev/null
+)
 ```
 
 For a GPU lane, check that the device request is on the Pod:

@@ -75,7 +75,7 @@ platform_baseline | cmp "$proof/platform" -
 selected_deployment | cmp "$proof/selected" -
 OLD_UID=$(cut -f5 "$proof/selected")
 jq -n --arg uid "${OLD_UID:?}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
-  kubectl --context "${EXPECTED_CONTEXT:?}" delete --raw "/apis/apps/v1/namespaces/$NS/deployments/$TARGET_DEPLOYMENT" -f - >/dev/null
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s delete --raw "/apis/apps/v1/namespaces/$NS/deployments/$TARGET_DEPLOYMENT" -f - >/dev/null
 ```
 
 ## 3. Observe recovery
@@ -155,6 +155,8 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait --for=condition=Ready 
 ```
 
 Repeat step 4. The diffs must stay empty.
+
+On a write timeout keep the original UID receipt. Inspect the result before retrying; the API may already have accepted the change.
 
 ## Cleanup
 

@@ -111,6 +111,16 @@ def main():
             if value is not None:
                 series[metric] = f"{value}+0x2"
             tests.append(check(extensions["elements"], panel, series, value))
+    calls = 'kaizen_llm_request_total{namespace="lab",extension="sample",outcome="ok"}'
+    backend = 'up{namespace="lab",extension="sample",job="tomo",component="api-backend"}'
+    coverage = {backend: "1+0x2", backend.replace("api-backend", "background-worker"): "1+0x2"}
+    tests.extend([
+        check(readiness, "model-errors", {calls: "0+2x2"}, -2),
+        check(readiness, "model-errors", coverage, -2),
+        check(readiness, "model-errors", {**coverage, calls: "0+0x2"}, -1),
+        check(readiness, "model-errors", {**coverage, calls: "0+1x2"}, 0),
+        check(readiness, "model-errors", {**coverage, calls: "0+1x2", calls.replace('"ok"', '"error"'): "0+1x2"}, 50),
+    ])
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "queries.yaml"
         path.write_text(yaml.safe_dump({"tests": tests}))

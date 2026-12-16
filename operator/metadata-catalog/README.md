@@ -37,7 +37,7 @@ umask 077
 test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
 records=$(mktemp -d)
 printf 'Private platform receipt: %s\n' "$records"
-kubectl --context "${EXPECTED_CONTEXT:?}" create --field-manager=platform-operator-user -f base/platform.yaml -o json |
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s create --field-manager=platform-operator-user -f base/platform.yaml -o json |
   jq -e --arg context "$EXPECTED_CONTEXT" 'select(.metadata.namespace=="kw-metadata-catalog" and
     .metadata.name=="kamiwaza" and (.metadata.uid|length)>0 and (.spec.clusterID|length)>0) |
     {context:$context,namespace:.metadata.namespace,uid:.metadata.uid,clusterID:.spec.clusterID}' >"$records/platform.json"
@@ -53,7 +53,7 @@ catalog_target() {
 catalog_enabled() {
   local current
   current=$(catalog_target) || return 1
-  kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-metadata-catalog patch kamiwazaplatform kamiwaza --type=json \
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n kw-metadata-catalog patch kamiwazaplatform kamiwaza --type=json \
     -p "$(jq -c --argjson enabled "$1" '[{op:"test",path:"/metadata/uid",value:.uid},
       {op:"test",path:"/metadata/resourceVersion",value:.resourceVersion},
       {op:"replace",path:"/spec/components/metadataCatalog/enabled",value:$enabled}]' <<<"$current")"
@@ -67,25 +67,45 @@ Use Bash and `jq`. Run ingestion once and keep its receipt. Each query creates a
 set -euo pipefail
 umask 077
 catalog_receipt=$(mktemp)
+run_id=$(python3 -c 'import uuid; print(uuid.uuid4().hex)')
+printf '%s\n' "$run_id" >"$catalog_receipt.run"
 printf 'Catalog receipt: %s\n' "$catalog_receipt"
 run_job() {
-  local check=$1 input=$2 job name uid
+  local check=$1 input=$2 job name uid rc=0
   job=$(kubectl --context "${EXPECTED_CONTEXT:?}" create --dry-run=client -f base/catalog-checks.yaml -o json |
     jq -es --arg check "$check" --arg input "$input" '
       .[] | (if .kind == "List" then .items[] else . end) |
       select(.metadata.generateName == ("catalog-"+$check+"-")) |
-      if $check == "query" then .spec.template.spec.containers[0].env += [{name:"RECEIPT",value:$input}] else . end' |
-    kubectl --context "${EXPECTED_CONTEXT:?}" create -f - -o json)
+      if $check == "query" then .spec.template.spec.containers[0].env += [{name:"RECEIPT",value:$input}] else .spec.template.spec.containers[0].env += [{name:"RUN_ID",value:$input}] end' |
+    kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s create -f - -o json)
   name=$(jq -er .metadata.name <<<"$job")
   uid=$(jq -er .metadata.uid <<<"$job")
-  kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-metadata-catalog wait --for=condition=Complete "job/$name" --timeout=10m >&2
-  test "$uid" = "$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-metadata-catalog get job "$name" -o jsonpath='{.metadata.uid}')"
-  kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-metadata-catalog logs "job/$name"
+  printf '%s\t%s\n' "$name" "$uid" >>"$catalog_receipt.jobs"
+  local k=(kubectl --context "$EXPECTED_CONTEXT" -n kw-metadata-catalog)
+  local deadline=$((SECONDS + 600)) state
+  while :; do
+    state=$("${k[@]}" --request-timeout=15s get job "$name" -o json |
+      jq -er --arg uid "$uid" 'select(.metadata.uid==$uid) |
+        [.status.conditions[]? | select(.status=="True" and (.type=="Complete" or .type=="Failed")) | .type][0] // "Running"') || return 1
+    if [[ $state == Complete ]]; then break; fi
+    if [[ $state == Failed || $SECONDS -ge $deadline ]]; then rc=1; break; fi
+    sleep 3
+  done
+  test "$uid" = "$("${k[@]}" --request-timeout=15s get job "$name" -o jsonpath='{.metadata.uid}')" || return 1
+  "${k[@]}" --request-timeout=30s logs "job/$name" >"$catalog_receipt.$name.log" || return 1
+  if [[ $check == ingest ]]; then
+    jq -ecs --arg id "$input" 'last | select(.run==$id)' "$catalog_receipt.$name.log" >"$catalog_receipt" || return 1
+  else
+    cat "$catalog_receipt.$name.log"
+  fi
+  return "$rc"
 }
-run_job ingest '' >"$catalog_receipt"
+run_job ingest "$run_id"
 jq -e '.dataset and .container and .run' "$catalog_receipt" >/dev/null
 run_job query "$(<"$catalog_receipt")"
 ```
+
+If ingestion fails, do not start another run. Preserve the `.run`, `.jobs`, Job logs and last receipt beside the printed path. The Job may expire before logs are available. Reconcile `catalog-example-<run>` and `catalog-sample-<run>` and any recorded URNs with the catalog owner before retrying. A timeout does not establish that a write failed. Keep the receipt and inspect the original object before retrying a cluster change.
 
 The check Jobs use `/api/catalog` through Envoy, never the internal provider Service. They trust the published platform CA bundle. Their catalog token must be authorized for the test resources.
 
@@ -131,7 +151,7 @@ catalog_ids >"$records/before-delete"
 diff -u "$records/enabled" "$records/before-delete"
 current=$(catalog_target)
 jq '{apiVersion:"v1",kind:"DeleteOptions",preconditions:.}' <<<"$current" |
-  kubectl --context "${EXPECTED_CONTEXT:?}" delete --raw /apis/platform.kamiwaza.ai/v1alpha1/namespaces/kw-metadata-catalog/kamiwazaplatforms/kamiwaza -f - >/dev/null
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s delete --raw /apis/platform.kamiwaza.ai/v1alpha1/namespaces/kw-metadata-catalog/kamiwazaplatforms/kamiwaza -f - >/dev/null
 kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-metadata-catalog wait --for=delete kamiwazaplatform/kamiwaza --timeout=30m
 catalog_ids >"$records/retained"
 diff -u "$records/before-delete" "$records/retained"

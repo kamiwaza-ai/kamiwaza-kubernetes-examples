@@ -34,6 +34,7 @@ def run_check(path, replies):
         patch("time.sleep"), patch("ssl.create_default_context"),
         patch("builtins.open", mock_open(read_data="test")),
         patch("urllib.request.urlopen", side_effect=replies) as fetch,
+        patch.object(urllib.request.OpenerDirector, "open", side_effect=replies),
         patch("sys.stdout", new_callable=io.StringIO) as output,
     ):
         exec(script, {})
@@ -56,13 +57,13 @@ class JobTest(unittest.TestCase):
         for job in jobs:
             script = job["spec"]["template"]["spec"]["containers"][0]["args"][0]
             readback = "def read(kind)" in script
-            environment = dict(CATALOG_URL="https://catalog.invalid/api/catalog", TOKEN="test",
+            environment = dict(RUN_ID="a" * 32, CATALOG_URL="https://catalog.invalid/api/catalog", TOKEN="test",
                                RECEIPT=json.dumps({"dataset": "urn:dataset", "container": "urn:container"}))
             scope = {}
             replies = [] if readback else [response([]), response([])]
             with patch.dict(os.environ, environment), patch("ssl.create_default_context"), \
                     patch.object(urllib.request.OpenerDirector, "open", side_effect=[*replies, SystemExit("stop")]) as request:
-                with self.assertRaisesRegex(SystemExit, "stop"):
+                with self.assertRaisesRegex(SystemExit, "stop"), patch("sys.stdout", new_callable=io.StringIO):
                     exec(script, scope)
                 handlers = [h for h in scope["opener"].handlers if isinstance(h, urllib.request.HTTPRedirectHandler)]
                 self.assertEqual(len(handlers), 1)
@@ -85,6 +86,17 @@ class JobTest(unittest.TestCase):
                         else:
                             with self.assertRaises(SystemExit):
                                 scope["create"]("/datasets/", "sample")
+    def test_partial_catalog_ingest_keeps_created_container(self):
+        job = next(yaml.safe_load_all((ROOT / "operator/metadata-catalog/base/catalog-checks.yaml").read_text()))
+        script = job["spec"]["template"]["spec"]["containers"][0]["args"][0]
+        replies = [response([]), response([]), response("urn:created", 201), response({}, 503)]
+        with patch.dict(os.environ, RUN_ID="a" * 32, CATALOG_URL="https://catalog.invalid/api/catalog", TOKEN="test"), \
+                patch("ssl.create_default_context"), patch.object(urllib.request.OpenerDirector, "open", side_effect=replies), \
+                patch("sys.stdout", new_callable=io.StringIO) as output:
+            with self.assertRaisesRegex(SystemExit, "unexpected catalog API status"):
+                exec(script, {})
+        self.assertEqual(json.loads(output.getvalue().splitlines()[-1]), {"run": "a" * 32, "container": "urn:created"})
+
     def test_worker_isolation_applies_to_every_container(self):
         job = "extensions/isolated-tool-sandbox/tool-check.yaml"
         labels = {"kamiwaza.io/sandbox": "true", "kamiwaza.io/parent-extension": "isolated-tool"}
@@ -185,6 +197,20 @@ helm() {
         platform["spec"]["images"]["pinned"][0]["ref"] = "example.invalid/image@sha256:abc"
         with self.assertRaisesRegex(SystemExit, "digest-pinned"):
             run_check(job, [response(platform)])
+
+    def test_core_health_jobs_refuse_redirects(self):
+        for path in ["scheduling/multi-zone/service-continuity-check.yaml",
+                     "scheduling/application-api-autoscaling/autoscaling.yaml"]:
+            docs = yaml.safe_load_all((ROOT / path).read_text())
+            job = next(doc for doc in docs if doc["kind"] == "Job")
+            script = job["spec"]["template"]["spec"]["containers"][0]["args"][0]
+            scope = {}
+            with self.subTest(path=path), patch.object(urllib.request.OpenerDirector, "open", side_effect=RuntimeError("stop")):
+                with self.assertRaisesRegex(RuntimeError, "stop"):
+                    exec(script, scope)
+                redirect = next(h for h in scope["opener"].handlers if isinstance(h, urllib.request.HTTPRedirectHandler))
+                request = urllib.request.Request("http://core-api:7777/healthz")
+                self.assertIsNone(redirect.redirect_request(request, None, 302, "", {}, "http://core-api:7777/signin"))
 
     def test_continuity_reports_only_successful_samples(self):
         job = "scheduling/multi-zone/service-continuity-check.yaml"

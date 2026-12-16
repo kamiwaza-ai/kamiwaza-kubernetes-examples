@@ -69,16 +69,24 @@ spec:
             - |
               import concurrent.futures, time, urllib.request
 
+
+              class NoRedirect(urllib.request.HTTPRedirectHandler):
+                  def redirect_request(self, *args):
+                      return None
+
+
+              opener = urllib.request.build_opener(NoRedirect)
+
               end = time.monotonic() + 180
 
 
               def request(_):
                   count = 0
                   while time.monotonic() < end:
-                      with urllib.request.urlopen(
+                      with opener.open(
                           "http://core-api:7777/healthz", timeout=3
                       ) as response:
-                          if not 200 <= response.status < 300:
+                          if response.status not in (200, 204):
                               raise RuntimeError(response.status)
                           response.read()
                       count += 1

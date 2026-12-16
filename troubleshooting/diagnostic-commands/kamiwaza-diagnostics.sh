@@ -92,12 +92,13 @@ else
   echo '  Conditions:'
   jq -r '.status.conditions[]? | [.type,.status,.reason] | @tsv' <<<"$snapshot" | indent
   if missing=$(jq -er '
+    def healthy: .state=="Ready" or .state=="ExternalReady";
     [.status.components[]?] as $parts |
     [(.spec.components // {} | to_entries[]) | select(.value.enabled==true) | .key] as $enabled |
     ((["applicationAPI","durableData","identityAndAccess"] - [$parts[].name]) +
-      ($enabled - [$parts[] | select(.state=="Ready") | .name]) +
-      [$parts[] | select(.state!="Ready" and .state!="DisabledByPlan") | .name]) | unique | join(", ")' <<<"$snapshot") && [[ -z $missing ]]; then
-    pass 'all reported components Ready or disabled by plan'
+      ($enabled - [$parts[] | select(healthy) | .name]) +
+      [$parts[] | select((healthy|not) and .state!="DisabledByPlan") | .name]) | unique | join(", ")' <<<"$snapshot") && [[ -z $missing ]]; then
+    pass 'all reported components Ready, ExternalReady or disabled by plan'
   else
     fail "component status missing or not Ready: ${missing:-invalid component data}"
     jq -r '.status.components[]? | [.name,.state,.reason,.message] | @tsv' <<<"$snapshot" | indent

@@ -62,7 +62,7 @@ spec:
                       return json.load(response)
 
 
-              run = uuid.uuid4().hex
+              run = uuid.UUID(os.environ["RUN_ID"]).hex
               folder = "catalog-example-" + run
               sample = "catalog-sample-" + run
               for path, name in [("/containers/", folder), ("/datasets/", sample)]:
@@ -82,9 +82,11 @@ spec:
                   return urn
 
 
+              print(json.dumps({"run": run}), flush=True)
               container = create("/containers/", folder)
+              print(json.dumps({"run": run, "container": container}), flush=True)
               dataset = create("/datasets/", sample, environment="PROD", container_urn=container)
-              print(json.dumps({"container": container, "dataset": dataset, "run": run}))
+              print(json.dumps({"container": container, "dataset": dataset, "run": run}), flush=True)
           env:
             - name: CATALOG_URL
               value: https://catalog.example.invalid/api/catalog

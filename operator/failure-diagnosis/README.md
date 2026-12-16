@@ -172,6 +172,11 @@ umask 077
 fault=$(mktemp -d)
 printf 'Private recovery receipts: %s\n' "$fault"
 release_guard() {
+  local live_uid
+  live_uid=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$OPERATOR_NS" get deployment kamiwaza-platform-operator -o jsonpath='{.metadata.uid}') || return 1
+  jq -e --arg c "${EXPECTED_CONTEXT:?}" --arg ns "$OPERATOR_NS" --arg n "${MANAGER_NS_UID:?}" --arg uid "${live_uid:?}" '
+    .context==$c and .namespace==$ns and .namespaceUID==$n and .release=="kamiwaza-platform-operator" and .deploymentUID==$uid' \
+    "${MANAGER_RECORD:?Select the approved original manager.json}" >/dev/null || return 1
   test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
   test "$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$NS" get kamiwazaplatform "$PLATFORM" -o jsonpath='{.metadata.uid}')" = "${OLD_UID:?}"
   test "$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s get namespace "$OPERATOR_NS" -o jsonpath='{.metadata.uid}')" = "${MANAGER_NS_UID:?}"

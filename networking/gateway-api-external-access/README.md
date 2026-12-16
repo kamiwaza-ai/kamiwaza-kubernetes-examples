@@ -38,6 +38,8 @@ helm --kube-context "$EXPECTED_CONTEXT" upgrade kamiwaza-platform-operator "${CH
 
 ## 2. Publish port 9443
 
+From the approved installation record supply `ENVOY_SERVICE_UID`, `ENVOY_DEPLOYMENT`, `ENVOY_DEPLOYMENT_UID`, `ENVOY_SELECTOR` (JSON), `ENVOY_TARGET` (Service targetPort) and `ENVOY_PORT` (resolved number). Set `PLATFORM_DOMAIN` and the approved `GATEWAY_CONTROLLER` from the administrator inventory. Stop on any change during publication.
+
 Copy [gateway.yaml](gateway.yaml) to `gateway.local.yaml`. Set the GatewayClass, namespace, and hostname. The sample places both resources in the platform namespace, so a cross-namespace backend grant is not needed.
 
 ```bash
@@ -59,8 +61,41 @@ exposure_target() {
       any(.metadata.ownerReferences[]; .controller and .kind=="KamiwazaPlatform" and .uid==$p) and
       any(.spec.ports[]; .name=="ingress" and .port==9443)' >/dev/null
 }
+envoy_backends() {
+  local svc slices rows pod uid rs
+  local k=("${route_client[@]}" --request-timeout=15s)
+  svc=$("${k[@]}" get service kamiwaza-envoy -o json)
+  jq -e --arg uid "$ENVOY_SERVICE_UID" --argjson selector "${ENVOY_SELECTOR:?Approved JSON selector}" \
+    --arg target "${ENVOY_TARGET:?Approved targetPort}" '
+    .metadata.uid==$uid and .spec.selector==$selector and ($selector|length)>0 and
+    any(.spec.ports[]; .name=="ingress" and .port==9443 and (.targetPort|tostring)==$target)' <<<"$svc" >/dev/null
+  "${k[@]}" get deployment "${ENVOY_DEPLOYMENT:?}" -o json |
+    jq -e --arg uid "${ENVOY_DEPLOYMENT_UID:?}" --arg p "$(jq -er .platformUID "$INSTALLATION_RECORD")" '
+      .metadata.uid==$uid and .metadata.deletionTimestamp==null and
+      any(.metadata.ownerReferences[]; .controller and .kind=="KamiwazaPlatform" and .uid==$p)' >/dev/null
+  slices=$("${k[@]}" get endpointslices -l kubernetes.io/service-name=kamiwaza-envoy -o json)
+  rows=$(jq -er --arg uid "$ENVOY_SERVICE_UID" --arg ns "$NS" --argjson port "${ENVOY_PORT:?Resolved ingress port}" '
+    select(all(.items[]; any(.metadata.ownerReferences[]; .kind=="Service" and .uid==$uid) and
+      any(.ports[]; .name=="ingress" and .port==$port and .protocol=="TCP"))) |
+    [.items[].endpoints[] | select(.conditions.ready!=false) |
+      if .conditions.ready==true and .conditions.terminating!=true and .targetRef.kind=="Pod" and
+        .targetRef.namespace==$ns and .targetRef.uid and .targetRef.name then [.targetRef.name,.targetRef.uid]
+      else error("unexpected ingress endpoint") end] | unique | select(length>0) | .[] | @tsv' <<<"$slices")
+  while read -r pod uid; do
+    rs=$("${k[@]}" get pod "$pod" -o json | jq -ec --arg uid "$uid" --argjson port "$ENVOY_PORT" '
+      select(.metadata.uid==$uid and .metadata.deletionTimestamp==null and
+        any(.spec.containers[].ports[]?; .containerPort==$port)) |
+      .metadata.ownerReferences[] | select(.controller and .kind=="ReplicaSet")')
+    "${k[@]}" get replicaset "$(jq -er .name <<<"$rs")" -o json |
+      jq -e --argjson rs "$rs" --arg uid "$ENVOY_DEPLOYMENT_UID" '.metadata.uid==$rs.uid and
+        any(.metadata.ownerReferences[]; .controller and .kind=="Deployment" and .uid==$uid)' >/dev/null
+  done <<<"$rows"
+  printf '%s\n' "$rows"
+}
+shopt -s inherit_errexit
 exposure_target
 route_receipt=$(mktemp -d)
+envoy_backends >"$route_receipt/backends"
 printf 'Private routing receipts: %s\n' "$route_receipt"
 resources=(Gateway TLSRoute)
 case "${GATEWAY_MODE:?Choose fresh or existing}" in
@@ -80,13 +115,23 @@ done
 Use Mike Farah yq v4. For `fresh`, review both new resources. For `existing`, set `GATEWAY_NAME` and `GATEWAY_UID` from the owner's record before preview. Review **only** the new TLSRoute, including its parent name, allowed namespace, listener and hostname with the Gateway administrator. Never patch or delete that Gateway. Stop on conflict. After approval in the same shell:
 
 ```bash
-if [[ $GATEWAY_MODE == existing ]]; then
-  test "$("${route_client[@]}" --request-timeout=15s get gateway "$GATEWAY_NAME" -o jsonpath='{.metadata.uid}')" = "$GATEWAY_UID"
-  jq -e --arg name "$GATEWAY_NAME" --arg ns "$NS" '.spec.parentRefs | length==1 and .[0].name==$name and (.[0].namespace // $ns)==$ns' "$route_receipt/TLSRoute.json"
-fi
+check_listener() {
+  "${route_client[@]}" --request-timeout=15s get gateway "$GATEWAY_NAME" -o json |
+    jq -e --arg uid "${GATEWAY_UID:?}" --arg host "${PLATFORM_DOMAIN:?}" '
+      .metadata.uid==$uid and .metadata.deletionTimestamp==null and any(.spec.listeners[];
+        .name=="platform-tls" and .protocol=="TLS" and .port==443 and .tls.mode=="Passthrough" and .hostname==$host)'
+}
 for kind in "${resources[@]}"; do
   exposure_target
   if [[ $kind == TLSRoute ]]; then
+    if [[ $GATEWAY_MODE == fresh ]]; then read -r GATEWAY_NAME GATEWAY_UID <"$route_receipt/Gateway.uid"; fi
+    check_listener
+    jq -e --arg name "$GATEWAY_NAME" --arg ns "$NS" --arg host "$PLATFORM_DOMAIN" '
+      .spec.hostnames==[$host] and (.spec.parentRefs | length==1 and .[0].name==$name and
+        (.[0].namespace // $ns)==$ns and (.[0].kind // "Gateway")=="Gateway" and
+        (.[0].group // "gateway.networking.k8s.io")=="gateway.networking.k8s.io" and
+        .[0].sectionName=="platform-tls" and (.[0].port // 443)==443)' "$route_receipt/TLSRoute.json"
+    envoy_backends | cmp - "$route_receipt/backends"
     jq -e '.spec.rules | length>0 and all(.[]; (.backendRefs|length)>0 and all(.backendRefs[];
       .name=="kamiwaza-envoy" and (.kind // "Service")=="Service" and (.group // "")=="" and
       .namespace==null and .port==9443))' "$route_receipt/$kind.json"
@@ -94,9 +139,17 @@ for kind in "${resources[@]}"; do
   "${route_client[@]}" --request-timeout=30s create --field-manager=platform-administrator -f "$route_receipt/$kind.json" -o json |
     jq -er '[.metadata.name,.metadata.uid] | @tsv' >"$route_receipt/$kind.uid"
 done
-if [[ $GATEWAY_MODE == fresh ]]; then GATEWAY_NAME=$(cut -f1 "$route_receipt/Gateway.uid"); fi
 "${route_client[@]}" wait --for=condition=Programmed "gateway/$GATEWAY_NAME" --timeout=10m
-"${route_client[@]}" --request-timeout=30s describe tlsroute "$(cut -f1 "$route_receipt/TLSRoute.uid")"
+check_listener
+read -r route route_uid <"$route_receipt/TLSRoute.uid"
+"${route_client[@]}" --request-timeout=15s get tlsroute "$route" -o json |
+  jq -e --arg uid "$route_uid" --arg name "$GATEWAY_NAME" --arg ns "$NS" --arg controller "${GATEWAY_CONTROLLER:?}" '
+    .metadata.generation as $g | .metadata.uid==$uid and any(.status.parents[]?;
+      .controllerName==$controller and .parentRef.name==$name and (.parentRef.namespace // $ns)==$ns and
+      .parentRef.sectionName=="platform-tls" and (.parentRef.kind // "Gateway")=="Gateway" and
+      (.parentRef.group // "gateway.networking.k8s.io")=="gateway.networking.k8s.io" and
+      (.parentRef.port // 443)==443 and
+      ([.conditions[] | select(.status=="True" and .observedGeneration==$g) | .type] | contains(["Accepted","ResolvedRefs"])))'
 ```
 
 Require `Accepted=True` and `ResolvedRefs=True` for the route at its current generation. Point DNS to the programmed address. The backend is the `ingress` port (`9443`) on `kamiwaza-envoy`. Do not route to Core or Keycloak directly. This path does not use `HTTPRoute`, `BackendTLSPolicy`, or a Gateway TLS Secret.

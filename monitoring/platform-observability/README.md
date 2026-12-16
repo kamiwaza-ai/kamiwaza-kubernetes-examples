@@ -65,10 +65,10 @@ jq -e --arg c "$EXPECTED_CONTEXT" --arg n "$ns" --arg r "$operator" --arg ns "${
   .context==$c and .namespace==$n and .release==$r and .namespaceUID==$ns and .deploymentUID==$uid' "${MANAGER_RECORD:?}"
 helm --kube-context "$EXPECTED_CONTEXT" -n "$ns" history "$operator" --max 1 -o json |
   jq -e --arg v "${MANAGER_REVISION:?}" 'length==1 and .[0].status=="deployed" and (.[0].revision|tostring)==$v'
-helm --kube-context "$EXPECTED_CONTEXT" upgrade kamiwaza-platform-operator "${OPERATOR_CHART:?Set the installed operator chart path}" \
+sink_revision=$(helm --kube-context "$EXPECTED_CONTEXT" upgrade kamiwaza-platform-operator "${OPERATOR_CHART:?Set the installed operator chart path}" \
   --namespace kamiwaza-examples-system --reuse-values \
   --values "${SINK_VALUES:?Set the reviewed site overlay}" \
-  --rollback-on-failure --timeout=10m
+  --rollback-on-failure --timeout=10m -o json | jq -er 'select(.info.status=="deployed") | .version')
 ```
 
 ## 3. Select the sink
@@ -82,19 +82,19 @@ collector_client=(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15
 collector_id() {
   local pod rs rs_uid uid
   pod=$("${collector_client[@]}" get pods -l app.kubernetes.io/name=otel-collector -o json |
-    jq -ec 'select(.items|length==1) | .items[0] | select(.metadata.deletionTimestamp==null and .status.containerStatuses[0].ready==true)')
-  uid=$(jq -er .metadata.uid <<<"$pod")
-  rs=$(jq -ec '.metadata.ownerReferences[] | select(.controller and .kind=="ReplicaSet")' <<<"$pod")
-  rs_uid=$(jq -er .uid <<<"$rs")
+    jq -ec 'select(.items|length==1) | .items[0] | select(.metadata.deletionTimestamp==null and .status.containerStatuses[0].ready==true)') || return 1
+  uid=$(jq -er .metadata.uid <<<"$pod") || return 1
+  rs=$(jq -ec '.metadata.ownerReferences[] | select(.controller and .kind=="ReplicaSet")' <<<"$pod") || return 1
+  rs_uid=$(jq -er .uid <<<"$rs") || return 1
   "${collector_client[@]}" get replicaset "$(jq -er .name <<<"$rs")" -o json |
     jq -e --arg rs "$rs_uid" --arg owner "${COLLECTOR_UID:?}" '
-      .metadata.uid==$rs and any(.metadata.ownerReferences[]; .controller and .kind=="Deployment" and .uid==$owner)' >/dev/null
-  test "$("${collector_client[@]}" get deployment otel-collector -o jsonpath='{.metadata.uid}')" = "$COLLECTOR_UID"
-  test "$("${collector_client[@]}" get service otel-collector -o jsonpath='{.metadata.uid}')" = "${SERVICE_UID:?}"
+      .metadata.uid==$rs and any(.metadata.ownerReferences[]; .controller and .kind=="Deployment" and .uid==$owner)' >/dev/null || return 1
+  test "$("${collector_client[@]}" get deployment otel-collector -o jsonpath='{.metadata.uid}')" = "$COLLECTOR_UID" || return 1
+  test "$("${collector_client[@]}" get service otel-collector -o jsonpath='{.metadata.uid}')" = "${SERVICE_UID:?}" || return 1
   "${collector_client[@]}" get endpointslices -l kubernetes.io/service-name=otel-collector -o json |
     jq -e --arg service "$SERVICE_UID" --arg pod "${uid:?}" '
       (.items|length)>0 and all(.items[]; any(.metadata.ownerReferences[]; .kind=="Service" and .uid==$service)) and
-      ([.items[].endpoints[]? | select(.conditions.ready==true) | .targetRef.uid] | unique)==[$pod]' >/dev/null
+      ([.items[].endpoints[]? | select(.conditions.ready==true) | .targetRef.uid] | unique)==[$pod]' >/dev/null || return 1
   jq -er '[.metadata.uid,.status.containerStatuses[0].restartCount] | @tsv' <<<"$pod"
 }
 shopt -s inherit_errexit
@@ -116,6 +116,17 @@ original_uid=$(jq -er .platformUID "$INSTALLATION_RECORD")
   jq -e --arg uid "$original_uid" '.metadata.uid==$uid and .metadata.deletionTimestamp==null and
     .status.observedGeneration==.metadata.generation and .spec.observability.mode=="Disabled" and
     .spec.observability.sinkRef==null and any(.status.components[]?; .reason=="TelemetryDisabled")'
+manager_now=$("${admin[@]}" get deployment "$operator" -o jsonpath='{.metadata.uid}')
+test "$manager_now" = "$(jq -er .deploymentUID "$MANAGER_RECORD")"
+test "$("${admin[@]}" get namespace "$ns" -o jsonpath='{.metadata.uid}')" = "$(jq -er .namespaceUID "$MANAGER_RECORD")"
+helm --kube-context "$EXPECTED_CONTEXT" -n "$ns" history "$operator" --max 1 -o json |
+  jq -e --arg rev "${sink_revision:?}" 'length==1 and .[0].status=="deployed" and (.[0].revision|tostring)==$rev'
+helm --kube-context "$EXPECTED_CONTEXT" -n "$ns" get values "$operator" --all --revision "$sink_revision" -o json |
+  jq -e '[.adminPolicy.observability.approvedSinks[] | select(.name=="scenario-collector")] |
+    length==1 and .[0].protocol=="http/protobuf" and .[0].endpoint=="http://otel-collector.kamiwaza-examples.svc.cluster.local:4318"'
+"${collector_client[@]}" get service otel-collector -o json |
+  jq -e --arg uid "$SERVICE_UID" '.metadata.uid==$uid and any(.spec.ports[];
+    .name=="otlp-http" and .port==4318 and (.targetPort // .port)==4318 and (.protocol // "TCP")=="TCP")'
 recipient=$(collector_id)
 helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza "${PLATFORM_CHART:?Set the installed platform chart path}" \
   --namespace kamiwaza-examples --reuse-values --values platform-values.yaml \
@@ -237,11 +248,16 @@ In the primary shell only, run the following subshell. The standby operator star
 )
 ```
 
-If restoration fails, run `collector_scale "$COLLECTOR_REPLICAS"` in the standby shell immediately. Confirm the original Deployment and Service. In either shell reload the definition and receipt variables at the start of step 4 through `shopt`, but do not create the Job until this check passes:
+If restoration fails, run `collector_scale "$COLLECTOR_REPLICAS"` in the standby shell immediately. Confirm the original Deployment and Service. In either shell reload the definition and receipt variables at the start of step 3 through `shopt`, but do not create the Job until this check passes:
 
 ```bash
-replacement=$(collector_id)
-test "${replacement%%$'\t'*}" != "$ORIGINAL_POD_UID"
+deadline=$((SECONDS + 180))
+while :; do
+  if replacement=$(collector_id) && [[ -n $replacement && ${replacement%%$'\t'*} != "${ORIGINAL_POD_UID:?}" ]]; then break; fi
+  if ((SECONDS >= deadline)); then echo 'Replacement not verified' >&2; exit 1; fi
+  sleep 3
+done
+recipient=$replacement
 ```
 
 Repeat both blocks in step 4. Require a new counter increase from the replacement, not an old Job status. Confirm the same replacement UID before and after the check.

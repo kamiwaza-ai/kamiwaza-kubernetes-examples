@@ -39,6 +39,7 @@ timeout() { shift 3; "$@"; }
 kubectl() {
   case "$*" in
     config*) echo approved ;;
+    *'get kamiwazaplatform '*) echo tenant ;;
     *'get namespace '*' -o json') echo '{"metadata":{"uid":"ns"}}' ;;
     *'get namespace '*) echo ns ;;
     *'get deployment kamiwaza-platform-operator'*) echo "$DEPLOYMENT_UID" ;;
@@ -50,15 +51,18 @@ helm() {
 }
 """
         for guide, function in [('operator/retention-recovery', 'manager_identity'),
-                                ('operations/apply-overrides-reinstall', 'revision')]:
+                                ('operations/apply-overrides-reinstall', 'revision'),
+                                ('operator/failure-diagnosis', 'release_guard')]:
             text = (ROOT / guide / 'README.md').read_text()
             start = text.index(function + '() {')
             script = Path(self.state) / 'guard.sh'
-            script.write_text('set -euo pipefail\n' + text[start:text.index('\n}', start) + 2] + '\n' + function)
+            script.write_text('set -euo pipefail\n' + text[start:text.index('\n}', start) + 2] + '\n' + function +
+                              ' kamiwaza-examples-system kamiwaza-platform-operator 1')
             for uid in ['original', 'replacement']:
                 with self.subTest(guide=guide, uid=uid):
                     result = run(script, clients, EXPECTED_CONTEXT='approved', MANAGER_RECORD=str(record),
                                  MANAGER_NS_UID='ns', DEPLOYMENT_UID=uid, OP_REV='1',
+                                 NS='tenant', OLD_UID='tenant', PLATFORM='kamiwaza',
                                  OPERATOR_NS='kamiwaza-examples-system', ns='kamiwaza-examples-system',
                                  release='kamiwaza-platform-operator')
                     self.assertEqual(result.returncode == 0, uid == 'original', result.stderr)
@@ -279,6 +283,39 @@ kubectl() {
                 self.assertEqual('uninstalled' in result.stdout, approved)
 
     @unittest.skipUnless(shutil.which('pg_virtualenv'), 'requires an isolated PostgreSQL cluster')
+    def test_reporting_reader_sees_only_the_same_agent_key_in_turns_and_votes(self):
+        sql = (TOMO.parent / 'reporting.sql').read_text()
+        functions = []
+        for name in ('member_key', 'turns', 'answer_votes'):
+            start = sql.index('CREATE OR REPLACE FUNCTION tomo_reporting.' + name + '(')
+            functions.append(sql[start:sql.index('$$;', start) + 3])
+        setup = """
+CREATE ROLE fixture_reader;
+CREATE SCHEMA tomo_reporting;
+CREATE TABLE tomo_reporting.member_key_secret(secret text);
+INSERT INTO tomo_reporting.member_key_secret VALUES ('fixture');
+CREATE TABLE conversation_input (accepted_at timestamptz DEFAULT now(), started_at timestamptz,
+ completed_at timestamptz DEFAULT now(), kind text DEFAULT 'message', status text DEFAULT 'completed',
+ execution_mode text, reasoning_effort text, agent_name text, model_catalog_id text, model_deployment_id text,
+ approval_mode text, connector_ids text[], subagent_ids text[], conversation_id text, actor_sub text);
+CREATE TABLE audit_event (occurred_at timestamptz DEFAULT now(), payload jsonb, actor_id text, action text);
+INSERT INTO conversation_input(agent_name, conversation_id) VALUES ('Private fixture label', 'chat');
+INSERT INTO audit_event(payload, action) VALUES ('{"conversation_id":"chat","vote":"up"}', 'member.chat.feedback');
+"""
+        check = """
+GRANT USAGE ON SCHEMA tomo_reporting TO fixture_reader;
+SET ROLE fixture_reader;
+SELECT 'key:' || agent_name FROM tomo_reporting.turns('-infinity','infinity');
+SELECT 'key:' || agent_name FROM tomo_reporting.answer_votes('-infinity','infinity');
+"""
+        result = subprocess.run(['pg_virtualenv', '-t', 'psql', '-XAtq', '-v', 'ON_ERROR_STOP=1'],
+                                input=setup + '\n'.join(functions) + check, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0)
+        keys = [s for s in result.stdout.splitlines() if s.startswith('key:')]
+        self.assertEqual(len(keys), 2)
+        self.assertRegex(keys[0], r'^key:[0-9a-f]{16}$')
+        self.assertEqual(keys[0], keys[1])
+
     def test_reporting_reader_cannot_reconnect_after_connection_limit_drift(self):
         sql = (TOMO.parent / 'reporting.sql').read_text().split('-- Recheck effective access')[1]
         check = sql[sql.index('DO $$'):]
@@ -489,7 +526,7 @@ timeout() { return 0; }
 kubectl() {
   case "$*" in
     *'get deployment '*) echo '{"metadata":{"generation":2},"spec":{"replicas":1},"status":{"observedGeneration":2,"readyReplicas":1,"availableReplicas":1}}';;
-    *'get kamiwazaplatform '*) echo '{"metadata":{"generation":1},"status":{"observedGeneration":1,"conditions":[{"type":"Ready","status":"True","observedGeneration":1}],"components":[{"name":"applicationAPI","state":"Ready"},{"name":"durableData","state":"Ready"},{"name":"identityAndAccess","state":"Ready"}]}}';;
+    *'get kamiwazaplatform '*) echo '{"metadata":{"generation":1},"status":{"observedGeneration":1,"conditions":[{"type":"Ready","status":"True","observedGeneration":1}],"components":[{"name":"applicationAPI","state":"Ready"},{"name":"durableData","state":"Ready"},{"name":"identityAndAccess","state":"Ready"},{"name":"observability","state":"ExternalReady"}]}}';;
     *'get pods '*restartCount*) echo 'app 0';;
     *'get pods '*) echo 'app Running True';;
     *'get modeldeployments.'*) echo '{"items":[]}';;
@@ -504,6 +541,8 @@ kubectl() {
     def test_diagnostics_reject_stale_or_incomplete_platform_evidence(self):
         for observed, complete, catalog in ((7, True, False), (8, False, False), (8, True, False), (8, True, True)):
             components = [dict(name=name, state='Ready') for name in ('durableData', 'applicationAPI', 'identityAndAccess')]
+            if catalog:
+                components.append(dict(name='metadataCatalog', state='Blocked'))
             ready = dict(type='Ready', status='True', observedGeneration=observed)
             status = dict(conditions=[ready], observedGeneration=8, components=components if complete else [])
             result = run(DIAG, """

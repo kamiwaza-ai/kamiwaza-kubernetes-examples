@@ -2041,7 +2041,7 @@
         "kind": "Panel",
         "spec": {
           "id": 15,
-          "title": "Agents",
+          "title": "Agents (installation keys)",
           "description": "Tomo itself, or the custom agent the member picked. Ratings exclude ambiguous votes.",
           "links": [],
           "data": {
@@ -2061,7 +2061,7 @@
                         "name": "${tomo_db}"
                       },
                       "spec": {
-                        "rawSql": "WITH m AS (\n    SELECT COALESCE(agent_name, 'Tomo') AS value, count(*) AS messages, count(DISTINCT member_key) AS members, 100.0 * count(*) FILTER (WHERE status IN ('completed', 'salvaged')) / NULLIF(count(*) FILTER (WHERE status IN ('completed', 'salvaged', 'failed')), 0) AS success, percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM completed_at - accepted_at)) FILTER (WHERE status IN ('completed', 'salvaged')) AS wait\n      FROM turns($__timeFrom()::timestamptz, $__timeTo()::timestamptz) WHERE kind = 'message' GROUP BY 1),\nv AS (\n    SELECT COALESCE(agent_name, 'Tomo') AS value, count(*) AS votes, 100.0 * count(*) FILTER (WHERE vote = 'up') / count(*) AS helpful\n      FROM answer_votes($__timeFrom()::timestamptz, $__timeTo()::timestamptz) WHERE model IS NOT NULL GROUP BY 1)\nSELECT m.value AS \"Agent\", m.messages, 100.0 * m.messages / sum(m.messages) OVER () AS share, m.members,\n       m.success, v.helpful, v.votes, m.wait\n  FROM m LEFT JOIN v USING (value)\n ORDER BY m.messages DESC",
+                        "rawSql": "WITH m AS (\n    SELECT COALESCE('Agent ' || agent_name, 'Tomo') AS value, count(*) AS messages, count(DISTINCT member_key) AS members, 100.0 * count(*) FILTER (WHERE status IN ('completed', 'salvaged')) / NULLIF(count(*) FILTER (WHERE status IN ('completed', 'salvaged', 'failed')), 0) AS success, percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM completed_at - accepted_at)) FILTER (WHERE status IN ('completed', 'salvaged')) AS wait\n      FROM turns($__timeFrom()::timestamptz, $__timeTo()::timestamptz) WHERE kind = 'message' GROUP BY 1),\nv AS (\n    SELECT COALESCE('Agent ' || agent_name, 'Tomo') AS value, count(*) AS votes, 100.0 * count(*) FILTER (WHERE vote = 'up') / count(*) AS helpful\n      FROM answer_votes($__timeFrom()::timestamptz, $__timeTo()::timestamptz) WHERE model IS NOT NULL GROUP BY 1)\nSELECT m.value AS \"Agent\", m.messages, 100.0 * m.messages / sum(m.messages) OVER () AS share, m.members,\n       m.success, v.helpful, v.votes, m.wait\n  FROM m LEFT JOIN v USING (value)\n ORDER BY m.messages DESC",
                         "rawQuery": true,
                         "editorMode": "code",
                         "format": "table"

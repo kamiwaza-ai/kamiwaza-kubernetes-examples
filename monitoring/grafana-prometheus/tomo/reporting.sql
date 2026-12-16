@@ -57,7 +57,8 @@ RETURNS TABLE (
     approval_mode text, uses_connectors boolean, uses_subagents boolean,
     conversation_key text, member_key text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
-    SELECT accepted_at, started_at, completed_at, kind, status, execution_mode, reasoning_effort, agent_name,
+    SELECT accepted_at, started_at, completed_at, kind, status, execution_mode, reasoning_effort,
+           tomo_reporting.member_key('agent:' || agent_name),
            COALESCE(NULLIF(model_catalog_id, ''), NULLIF(model_deployment_id, ''), 'Default model'),
            approval_mode,
            COALESCE(cardinality(connector_ids), 0) > 0,
@@ -108,7 +109,7 @@ RETURNS TABLE (
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
     SELECT vote.occurred_at, vote.payload ->> 'vote', tomo_reporting.member_key(vote.actor_id),
            CASE WHEN turn.candidates = 1 THEN COALESCE(NULLIF(turn.model_catalog_id, ''), NULLIF(turn.model_deployment_id, ''), 'Default model') END,
-           turn.agent_name, turn.execution_mode, turn.reasoning_effort
+           tomo_reporting.member_key('agent:' || turn.agent_name), turn.execution_mode, turn.reasoning_effort
       FROM public.audit_event AS vote
       LEFT JOIN LATERAL (
           SELECT count(*) OVER () AS candidates, input.model_catalog_id, input.model_deployment_id, input.agent_name,

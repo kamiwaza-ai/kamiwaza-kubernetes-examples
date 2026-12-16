@@ -23,7 +23,7 @@ Of 63 previous entries, 12 were retired, not passed:
 
 ## Independent review record
 
-On 2026-12-15 the independent reviewer declined `71f5daf`. The following corrections were included in the local `9fa7193` snapshot. A fresh review of `9fa7193` also declined it. The most recent independent decision before these edits was **not ready to ship** on `ee06016`. Later corrections do not inherit approval. No new live qualification occurred.
+On 2026-12-15 the independent reviewer declined `71f5daf`. The following corrections were included in the local `9fa7193` snapshot. A fresh review of `9fa7193` also declined it. The most recent independent decision before these edits was **not ready to ship** on `08d06ac` (2026-12-16). Later corrections do not inherit approval. No new live qualification occurred.
 
 | Prior finding | Correction checked offline at `9fa7193`                                           | Still needs live evidence  |
 | ------------- | --------------------------------------------------------------------------------- | -------------------------- |
@@ -43,16 +43,17 @@ On 2026-12-15 the independent reviewer declined `71f5daf`. The following correct
 
 ### Subsequent decisions
 
-Each row names the snapshot judged, not a verdict on the following changes. All findings were accepted. The corrected snapshots through `ee06016` received another independent review. The last row describes this revision, pending independent review. The checks below used local fixtures, not new cluster operations.
+Each row names the snapshot judged, not a verdict on the following changes. All findings were accepted. The corrected snapshots through `08d06ac` received another independent review. The last row describes this revision, pending independent review. The checks below used local fixtures, not new cluster operations.
 
-| Reviewed snapshot | Independent decision | Corrections and offline check                                                                                                                                                       | Remaining live prerequisite                                     |
-| ----------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `9fa7193`         | No, 11 findings      | `b5464f0`: checked original exporter and worker identities, policy deletion, readiness, catalog HTTP and `promtool` queries.                                                        | Native rollout, exporter retirement and catalog                 |
-| `b5464f0`         | No, 9 findings       | `295d81d`: refused replacement managers and platforms, tested both probe patch variants, hosted credentials and disruption ownership.                                               | Image pull, hosted provider and multi-zone disruption           |
-| `295d81d`         | No, 11 findings      | `e939c60`: exercised First chat handoff, model timeouts, resumed exporter withdrawal, bounded Jobs and missing telemetry.                                                           | Inference, monitoring integration and Job completion            |
-| `e939c60`         | No, 8 findings       | `009fbc8`: checked policy guards, conditional egress cleanup, installation identity and authentication conflicts. Retired obsolete waivers.                                         | Approved administrator changes and strict identity              |
-| `009fbc8`         | No, 10 findings      | `ee06016`: checked route creation, collector and manager inputs, proxy keys, incident counts, renderer diagnostics and terminal Jobs. Added the secure manifest to the Job receipt. | Route exposure, collector traffic and incident capture          |
-| `ee06016`         | No, 11 findings      | Current changes: check service and collector identities before exposure, manager readiness, grant withdrawal, private previews and scoped telemetry.                                | Live routing, sink activation, Loki and fresh dashboard imports |
+| Reviewed snapshot | Independent decision | Corrections and offline check                                                                                                                                                           | Remaining live prerequisite                                                             |
+| ----------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `9fa7193`         | No, 11 findings      | `b5464f0`: checked original exporter and worker identities, policy deletion, readiness, catalog HTTP and `promtool` queries.                                                            | Native rollout, exporter retirement and catalog                                         |
+| `b5464f0`         | No, 9 findings       | `295d81d`: refused replacement managers and platforms, tested both probe patch variants, hosted credentials and disruption ownership.                                                   | Image pull, hosted provider and multi-zone disruption                                   |
+| `295d81d`         | No, 11 findings      | `e939c60`: exercised First chat handoff, model timeouts, resumed exporter withdrawal, bounded Jobs and missing telemetry.                                                               | Inference, monitoring integration and Job completion                                    |
+| `e939c60`         | No, 8 findings       | `009fbc8`: checked policy guards, conditional egress cleanup, installation identity and authentication conflicts. Retired obsolete waivers.                                             | Approved administrator changes and strict identity                                      |
+| `009fbc8`         | No, 10 findings      | `ee06016`: checked route creation, collector and manager inputs, proxy keys, incident counts, renderer diagnostics and terminal Jobs. Added the secure manifest to the Job receipt.     | Route exposure, collector traffic and incident capture                                  |
+| `ee06016`         | No, 11 findings      | `08d06ac`: checked service and collector identities before exposure, manager readiness, grant withdrawal, private previews and scoped telemetry.                                        | Live routing, sink activation, Loki and fresh dashboard imports                         |
+| `08d06ac`         | No, 14 findings      | Current changes: pseudonymize agent labels, check route endpoints and active sinks, bind model streams to owned Pods, save partial catalog results and reject redirected health checks. | Real routing, export, model traffic, catalog recovery and reporting database deployment |
 
 ## Offline receipt revisions
 
@@ -214,7 +215,7 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 
 ### [API autoscaling](scheduling/application-api-autoscaling/)
 
-**Runtime (native):** 31,613 successful requests. Ready replicas tracked 2, 4, 3, 2, 1 without losing platform readiness in the isolated run. Fixed scale returned to two.
+**Runtime (native):** 31,613 successful requests with the earlier client. Ready replicas tracked 2, 4, 3, 2, 1 without losing platform readiness in the isolated run. Fixed scale returned to two. **Offline:** The current load and multi-zone Jobs reject redirects and require HTTP 200 or 204 from the original health endpoint. Neither revised Job has run live.
 
 **Still requires:** Metrics outage and recovery. Allow time for downscale stabilization; a ten-minute run timed out.
 
