@@ -36,6 +36,8 @@ find . -type f -name '*.yaml' -exec sed -i "s|registry\.example\.invalid/|$RELEA
 
 The inventory check validates links and evidence text. It does not execute archive extraction or mirror substitution. Inspect the private YAML diff and verify the pins separately.
 
+The standalone platform manifests for authentication, the catalog and production security illustrate development inputs. Their version alone does not identify a signed build. For a signed installation, regenerate the complete `spec.images.pinned` list from that build's verified inventory, including `sessionStore/application` for a bundled store. Review the vendor mirror path separately. Changing a prefix does not convert development digests into release digests.
+
 For [independent extensions](operator/extensions/#change-the-bundle), recompute and verify both package pins after substitution. Run the selected scenario from this private directory. In a fresh Bash shell, set `private_examples` to the printed absolute path. For example, run `read -r -p "Private extraction root: " private_examples` and paste that path. Never commit or publish the rendered files. The digest-pinned images and allowlists are examples, not a statement of public registry availability.
 
 Assumed for most scenarios unless stated otherwise:

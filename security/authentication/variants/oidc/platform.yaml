@@ -62,6 +62,9 @@ spec:
       - capability: objectStorage
         role: application
         ref: registry.example.invalid/containers/images/seaweedfs@sha256:9718824fcc1ea3a7cc887db74833d6850b649cc781391059085f8efbc2f4e73b
+      - capability: sessionStore
+        role: application
+        ref: registry.example.invalid/valkey-fips@sha256:bc0bd8954ccbb8a6650a61ce705c271a71fab877c5cb55dfe7e0823aa83cf1e9
       - capability: metadataCatalog
         role: application
         ref: registry.example.invalid/containers/images/datahub-gms@sha256:0bd6fb8bb9bfd0dbde5fed711cba77cca7c9ab3ca5265266ea7a4c8feddf5bb3

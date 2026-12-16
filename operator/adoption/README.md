@@ -1,6 +1,6 @@
 # Preview and adopt an existing installation
 
-> [Only the ownership and revision checks were reviewed. Use an isolated source installation.](../../VERIFICATION.md#adoption)
+> [Blocked: the signed 1.3.0 chart and CRD lack the required migration confirmation.](../../VERIFICATION.md#adoption)
 
 Transfer explicitly selected resources from a supported Helmfile-managed
 Kamiwaza installation to the operator without changing retained identities.
@@ -17,6 +17,12 @@ The commands use `kamiwaza-examples` so a rehearsal cannot target a default
 recording the reviewed source namespace.
 
 ## Target release gate
+
+**Stop with the published `v1.3.0` artifacts.** The metadata lists the source
+edge, but the platform chart rejects `spec.upgradeConfirmation` and the
+operator chart's CRD does not serve it. Preview alone renders. Do not grant
+authority on that basis. Require a signed chart pair that accepts and serves
+the confirmation for the approved edge. Never skip schema validation.
 
 Use only the signed operator and platform chart archives and matching image inventory for the approved `1.1.0` to `1.3.0` edge. The quickstart’s `1.5.0` release is **not compatible**. Reuse its setup procedure only. Stop before installing a manager or granting adoption if the signed edge, matching pins or recovery plan is unavailable. Never override the version of another chart to pass this check.
 

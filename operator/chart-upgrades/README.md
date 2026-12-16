@@ -1,6 +1,6 @@
 # Upgrade the operator Helm release
 
-> [The development upgrade passed without a CRD storage version change.](../../VERIFICATION.md#chart-upgrades)
+> [Signed target previews ran. The development upgrades did not change CRD storage versions.](../../VERIFICATION.md#chart-upgrades)
 
 Upgrade the shared manager chart without confusing operator lifecycle with
 `KamiwazaPlatform.spec.version`.
@@ -46,7 +46,6 @@ manager_record=${MANAGER_RECORD:?Select manager.json from the original quickstar
 jq -e --arg context "${EXPECTED_CONTEXT:?}" 'select(.context==$context and .namespace=="kamiwaza-examples-system" and .release=="kamiwaza-platform-operator")' "$manager_record" >/dev/null
 MANAGER_NS_UID=$(jq -er .namespaceUID "$manager_record")
 MANAGER_UID=$(jq -er '.deploymentUID | strings | select(length>0)' "$manager_record")
-MANAGER_REVISION=$(jq -er .revision "$manager_record")
 manager=(helm --kube-context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system)
 manager_check() {
   test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace kamiwaza-examples-system -o jsonpath='{.metadata.uid}')" = "${MANAGER_NS_UID:?}"
@@ -90,9 +89,9 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatf
   -o custom-columns=DESIRED:.status.desiredVersion,CURRENT:.status.currentVersion,OPERATOR:.status.operatorVersion,POLICY:.status.adminPolicyRevision
 ```
 
-The last two CRDs exist only when `manager.adoptWithheldKinds` is `true`, as in
-the quickstart. Keep this evidence outside Git if it contains cluster-specific
-values.
+The last two CRDs are optional. The list assumes `manager.adoptWithheldKinds`
+is `true`, as in the quickstart. Omit only those two names if the reviewed
+installation excludes them. Keep cluster-specific evidence outside Git.
 
 ## 2. Review and render the target
 
@@ -130,6 +129,11 @@ ConfigMap, Roles, RoleBindings, and optional overlays. Verify that the manager
 image uses the release-published digest. Do not use `--reuse-values` in place
 of reconciling the target chart schema with the complete values file. The
 chart's `values.schema.json` refuses unknown keys.
+
+An unchanged storage version does not establish schema compatibility. Compare
+the served fields and validation rules before either write. For example, the
+signed `1.3.0` platform chart and CRD lack `spec.upgradeConfirmation`. Stop
+if the installed API or the approved migration requires that field.
 
 The admin policy ConfigMap is immutable. Its name includes the policy
 revision. A changed policy needs a new `adminPolicy.revision`.

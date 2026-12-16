@@ -1,6 +1,6 @@
 # Organization deployment profiles
 
-> [The three profiles passed admission. Placement and runtime behavior remain untested.](../../VERIFICATION.md#deployment-profiles)
+> [Development and restricted passed Helm tests. Production placement remains unverified.](../../VERIFICATION.md#deployment-profiles)
 
 ## Purpose
 
@@ -46,20 +46,21 @@ Production needs three schedulable zones labelled `topology.kubernetes.io/zone` 
 Set `NS=kamiwaza-examples`. Use the [installed release preview](../../operations/apply-overrides-reinstall/) in separate private shells for operator and platform. Keep both original `current.yaml` files for restoration. Set each `EXPECTED_REVISION` from its installation record and use its exact installed chart. Do not apply either change yet.
 
 - For `TARGET=operator`, use `restricted/operator-values.yaml` only for restricted. Give changed policy a fresh `adminPolicy.revision` and record it. For development or production, use an empty overlay (`{}`) to verify the existing policy and skip the manager upgrade.
+  Check the rendered policy, not just the Helm exit code. A disabled sandbox cannot retain `extensions.managedSandboxPackageDigests`. Stop if disabling it would strand a workload. The provider name alone does not enable a sandbox.
 - For `TARGET=platform`, use the selected directory's `platform-values.yaml`. Review the resulting full values and manifest, including any retained settings. Reject unrelated changes or a mismatch with the comparison table.
 
 ## 2. Apply the reviewed changes
 
-After approval, run the corresponding apply blocks from the preview guide in their original shells. Apply any administrator change first. Wait for its rollout, then apply the platform change and run the Helm test. Stop and repeat both previews on drift or failure. Keep the new revision numbers.
+After approval, run the corresponding apply blocks from the preview guide in their original shells. Apply any administrator change first. Wait for its rollout and the recorded policy revision in platform status. Apply the platform change only if the reviewed intent differs. Development and restricted have identical platform overlays. Run the Helm test even when only the manager changed. Stop and repeat both previews on drift or failure. Keep the new revision numbers.
 
 ## 3. Verify
 
 ```bash
-kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS:?}" get kamiwazaplatform kamiwaza \
   -o custom-columns=PROFILE:.spec.profile,CATALOG:.spec.components.metadataCatalog.enabled,WORKERS:.spec.components.applicationAPI.compute.replicas,ZONES:.spec.availability.failureDomainKey,TELEMETRY:.spec.observability.mode,DELETION:.spec.deletionPolicy,POLICY:.status.adminPolicyRevision
-kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS:?}" get kamiwazaplatform kamiwaza \
   -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\n"}{end}'
-kubectl -n "${NS}" get deployments,statefulsets,poddisruptionbudgets \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS:?}" get deployments,statefulsets,poddisruptionbudgets \
   -l app.kubernetes.io/managed-by=kamiwaza-platform-operator
 ```
 
@@ -67,7 +68,7 @@ Pass criteria:
 
 - The columns match the comparison table for the selected posture.
 - `Ready=True` and `Blocked=False`.
-- Production: `core-raycluster-worker` has 3 ready replicas, the catalog workloads exist, and the listed PodDisruptionBudgets carry `maxUnavailable: 1`. Run `kubectl -n "${NS}" get pods -o wide` and confirm that replicas run in different zones.
+- Production: `core-raycluster-worker` has 3 ready replicas, the catalog workloads exist, and the listed PodDisruptionBudgets carry `maxUnavailable: 1`. Map each Ready Pod's node to its zone using the [placement check](../../scheduling/multi-zone/#2-check-placement). Different node names do not prove different zones.
 - Restricted: `status.adminPolicyRevision` matches the recorded policy revision.
 
 ## 4. Negative checks
@@ -80,7 +81,7 @@ Use a separate disposable platform for each refusal. Never place real data on it
 - `spec.observability.mode: External` and `spec.observability.sinkRef.name: unapproved`
 - `spec.adoption.mode: Preview`
 
-An admission refusal is distinct from an operator refusal. If admitted, require a current-generation `Blocked=True` with the expected reason and no requested child. On unexpected acceptance, stop and restore immediately. After each case restore the approved platform configuration as below and require the Helm test to pass.
+An admission refusal is distinct from an operator refusal. If admitted, require a current-generation `Blocked=True` with the expected reason and no requested child. In the order above, the reasons are `DomainNotAllowed`, `StorageClassNotAllowed`, `OperationNotAllowed`, `ObservabilityModeNotAllowed` and `AdoptionNotAllowed`. On unexpected acceptance, stop and restore immediately. After each case restore the approved platform configuration as below and require the Helm test to pass.
 
 ## Promotion
 

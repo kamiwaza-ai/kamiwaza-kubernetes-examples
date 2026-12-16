@@ -110,7 +110,11 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 
 **Follow-up (native):** All 46 observed regular and init container instances across 21 platform-owned Pods matched the expected image identities. This is runtime evidence, not signature verification.
 
-**Still requires:** Signed release metadata, provenance and live use of every selected pin.
+**Signed 1.3.0:** Both charts, the operator archive and the manager digest map passed SHA-256 and signature verification. The inventory contained 24 roles and 21 distinct references. All 19 GitHub-backed references passed digest and provenance checks. Vendor checks for the session store and proxy timed out. The bundled store brings the non-catalog selection to 13 roles.
+
+**Runtime (isolated):** All 45 container observations in 20 owned Pods matched ten development references. Six references also appeared in the signed inventory.
+
+**Still requires:** Vendor verification and a complete signed installation. Development runtime matches do not prove release or FIPS qualification.
 
 ### [Namespace scopes](operator/namespace-scopes/)
 
@@ -121,6 +125,8 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 ### [Chart upgrades](operator/chart-upgrades/)
 
 **Runtime (native):** Manager and application pins upgraded. Stored CRD version stayed `v1alpha1`. Authentication, migrations and scale worked afterward. Temporary Helm changes rolled back to the upgraded values.
+
+**Preview:** Compared both signed 1.3.0 targets and hooks with installed development releases. Seven CRDs used `v1alpha1` storage in both. The signed target lacks the development API's `spec.upgradeConfirmation` field.
 
 **Still requires:** A supported release pair with a schema transition. Policy rollback is not a platform downgrade.
 
@@ -150,13 +156,13 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 
 ### [Adoption](operator/adoption/)
 
-**Offline:** Source revision and ownership checks.
+**Blocked:** The signed 1.3.0 metadata matches the exact 1.1.0 retirement edge. Preview renders, but the chart rejects the required confirmation and the CRD lacks the field. The development controller passed isolated handoff checks.
 
 **Still requires:** Exact supported source, controller and CRD handoff, preserved service and data.
 
 ### [Controlled upgrade](operator/upgrades/)
 
-**Offline:** Source and forward-only confirmation gates reviewed.
+**Blocked:** The signed 1.3.0 chart rejects `spec.upgradeConfirmation`. The active 1.2.0 source is unsupported. Development API-server tests covered denied preflight, reuse of completed migrations and retention of failed Jobs. No live migration ran.
 
 **Still requires:** Isolated source installation, tested restore and complete upgrade to the target.
 
@@ -172,6 +178,8 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 
 **Runtime (native):** A restricted 1 GiB fixture refused anonymous access (401). Authenticated push and pull succeeded. Manifest and blob bytes matched by digest after Pod replacement.
 
+**Signed example:** The standalone registry digest matched the signed archive and the remote manifest. All five resources passed server dry-run with `100Gi`. No volume was allocated.
+
 **Still requires:** Documented 100 GiB capacity, trusted node pull and platform model-registry integration.
 
 ### [Transport scopes](operator/transport-scopes/)
@@ -182,15 +190,17 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 
 ### [Production secure](operator/production-secure/)
 
-**Dry run (native):** Secure profile inputs passed dry-run. **Offline:** The revised policy Job refuses a replacement platform UID. The updated installation and pull Secret wiring have not been tested live.
+**Dry run:** The signed manager chart rendered with the secure overlay. The platform with regenerated pins and the four policy-check objects passed strict server admission. **Offline:** The policy Job refuses a replacement platform UID. No approved production identity or protected domain was available.
 
 **Still requires:** Isolated strict installation, protected traffic and fail-closed identity.
 
 ### [Deployment profiles](operator/deployment-profiles/)
 
-**Dry run (native):** Development, production and restricted inputs passed dry-run.
+**Runtime (isolated):** Development and restricted reached current `Ready=True`, `Blocked=False` and passed Helm tests. The restricted manager reported the requested policy revision without changing the development platform intent. Production passed server dry-run only.
 
-**Still requires:** Real failure domains, strict denials and runtime behavior for each profile.
+**API-server tests:** Five independent platforms with the restricted policy refused the domain, storage class, `DeleteAll`, external telemetry and adoption requests. Each reported the expected current-generation blocker. The existing test resources did not change. These tests used a separate Kubernetes 1.37 API server, not the running installation.
+
+**Still requires:** Production in three real zones and full installation and recovery checks for the five refusals.
 
 ### [Metadata Catalog](operator/metadata-catalog/)
 
@@ -280,6 +290,8 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 ### [Multi-zone](scheduling/multi-zone/)
 
 **Dry run (native):** The API accepted the placement inputs. **Runtime (native):** The current continuity Job recorded 300 successful samples in 303.79 seconds without disruption. **Offline:** The Job failed on interruption.
+
+**Placement:** Both storage classes used `WaitForFirstConsumer`. The selectors found two Ready API Pods, three etcd members and one relationship-store Pod. No schedulable node had a zone label.
 
 **Still requires:** Three real zones, volume placement, disruption and recovery. Three unlabelled nodes are not three zones.
 

@@ -14,6 +14,11 @@ This security contract contains no credential or certificate value. Platform own
 
 Administrator policy lives in `operator-values.yaml`. Platform intent lives in
 `platform.yaml`. Use only the reviewed image pins for the selected build.
+The sample development pins do not match the signed `1.3.0` image set.
+Replacing a registry prefix is not enough. Regenerate the complete pin list
+with the [reviewed inventory](../reviewed-image-inventory/), including
+`sessionStore/application` for the default bundled store. Match
+`spec.version`, every role, repository and digest before creating resources.
 
 This example keeps telemetry export off.
 

@@ -1,6 +1,6 @@
 # Controlled platform upgrade
 
-> [Only the upgrade gates were reviewed. Use an isolated source with a tested restore.](../../VERIFICATION.md#controlled-upgrade)
+> [Blocked: the signed 1.3.0 target rejects the required confirmation.](../../VERIFICATION.md#controlled-upgrade)
 
 Request the exact supported forward upgrade and observe preflight, versioned
 Jobs, and staged convergence.
@@ -23,8 +23,13 @@ after selecting and recording the reviewed production namespace.
 
 ## Prerequisites
 
-- The operator and platform releases with their complete local values. Use
-  the target release inputs from the [quickstart](../quickstart/).
+- Both releases with their complete local values. Use the [quickstart](../quickstart/)
+  for setup only. Its `1.5.0` inputs do not match this edge.
+- **Stop with the published `v1.3.0` artifacts.** The platform chart rejects
+  `spec.upgradeConfirmation` and the operator chart's CRD lacks the field.
+  Require a signed target pair that accepts and serves the confirmation
+  before upgrading either release. Do not remove the confirmation or change
+  a chart's version to proceed.
 - [Adoption](../adoption/) of the supported source is complete, or the source
   installation already satisfies the published ownership contract.
 - A current backup exists outside the cluster, including recovery credentials.

@@ -15,10 +15,13 @@ This registry is external substrate. It has no `KamiwazaPlatform` owner referenc
 - The [quickstart](../quickstart/) installation, with its namespace and the
   `kamiwaza-image-pull` Secret.
 - A dynamic RWO StorageClass and at least `100Gi` of capacity.
-- Access to the release-pinned registry image.
+- Access to the approved registry image. In `v1.3.0` its reference is in
+  `dist/examples/registry.yaml` in the signed operator archive, not in
+  `compatibility.json` under `reviewedImages`. Verify the archive, image
+  digest and registry trust policy separately.
 - `htpasswd` for the lab credential procedure below.
 
-This path creates a new registry only. For any existing resource, stop before creating credentials. Use a separately approved integration with the existing registry instead. Set `REGISTRY_NS_UID` from the approved installation record, then copy the manifest and replace `example-rwo` with the approved StorageClass:
+This path creates a new registry only. For any existing resource, stop before creating credentials. Use a separately approved integration with the existing registry instead. Set `REGISTRY_NS_UID` from the approved installation record. Set `REGISTRY_IMAGE` to the independently approved full reference at the mirror. In the private copy, confirm the image substitution and replace `example-rwo` with the approved StorageClass:
 
 ```bash
 set -euo pipefail
@@ -28,7 +31,7 @@ registry_target() {
   test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace kamiwaza-examples -o jsonpath='{.metadata.uid}')" = "${REGISTRY_NS_UID:?}"
 }
 registry_target
-[[ ${REGISTRY_IMAGE:?Set the complete verified inventory reference} =~ ^[^@[:space:]]+@sha256:[a-f0-9]{64}$ ]]
+[[ ${REGISTRY_IMAGE:?Set the complete verified registry image reference} =~ ^[^@[:space:]]+@sha256:[a-f0-9]{64}$ ]]
 [[ $REGISTRY_IMAGE != registry.example.invalid/* ]]
 test "$(awk '$1=="image:" {print $2}' registry.yaml)" = "$REGISTRY_IMAGE"
 cp registry.yaml registry.local.yaml

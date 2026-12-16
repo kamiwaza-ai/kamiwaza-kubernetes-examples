@@ -1,6 +1,6 @@
 # Apply a reviewed image inventory
 
-> [Running development pins matched. Signed release provenance remains unverified.](../../VERIFICATION.md#reviewed-images)
+> [The 1.3.0 release signatures and 19 image attestations verified. Two vendor images and full signed runtime coverage remain open.](../../VERIFICATION.md#reviewed-images)
 
 Use the image inventory shipped with a Kamiwaza release to create auditable
 `KamiwazaPlatform.spec.images.pinned` intent. This workflow works for every
@@ -53,17 +53,18 @@ Pass each capability enabled by the platform values. The quickstart uses:
 | ------------------- | ----------------------------------------------------- |
 | `durableData`       | Always                                                |
 | `identityAndAccess` | `spec.components.identityAndAccess.enabled` is `true` |
-| `relationshipStore` | ReBAC is enabled                                      |
+| `relationshipStore` | The platform runs its own relationship store          |
 | `applicationAPI`    | Always                                                |
 | `webInterface`      | Always                                                |
 | `objectStorage`     | Always                                                |
+| `sessionStore`      | Administrator policy uses `Bundled` (the default)     |
 | `metadataCatalog`   | `spec.components.metadataCatalog.enabled` is `true`   |
 
 Do not select `platformTransport`. The certificate signer, the workload
 identity agent, and the Envoy transport proxy are administrator policy. Pin
-them in the operator release under `adminPolicy.images.pinned`, and only when
-the admin policy declares platform transport. The helper refuses that
-capability.
+them in the operator release under `adminPolicy.images.pinned`. The owned edge
+needs its proxy even when optional transport policy is absent. The helper
+refuses that capability.
 
 Render the pins for the quickstart capabilities:
 
@@ -75,13 +76,16 @@ Render the pins for the quickstart capabilities:
   --capability applicationAPI \
   --capability webInterface \
   --capability objectStorage \
+  --capability sessionStore \
   >"$records/kamiwaza-images.values.json"
 
 python3 -m json.tool "$records/kamiwaza-images.values.json" >/dev/null
 ```
 
-Add `--capability metadataCatalog` only after enabling that component in the
-platform values.
+Omit `--capability sessionStore` for an external or disabled store. Add
+`--capability metadataCatalog` only after enabling that component in the
+platform values. The signed `1.3.0` inventory has 13 roles for the selection
+above and 21 with the catalog. Check role identities, not just the count.
 
 The output sets only `spec.version` and `spec.images.pinned`. Each pin names
 `capability`, `role`, and the digest reference `ref`. JSON is valid YAML, so
@@ -100,9 +104,9 @@ adding a tag or widening repository policy without review.
 Use the platform apply block in the preview guide with the same arguments. After the Helm test, capture runtime observations privately:
 
 ```bash
-kubectl -n kamiwaza-examples get kamiwazaplatform kamiwaza -o json |
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatform kamiwaza -o json |
   jq -er '.spec.images.pinned[] | [.capability,.role,.ref] | @tsv' >"$records/declared.tsv"
-kubectl -n kamiwaza-examples get pods -o json |
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get pods -o json |
   jq -r '.items[] | select(.metadata.deletionTimestamp == null) as $pod |
     ($pod.status.initContainerStatuses[]?, $pod.status.containerStatuses[]?) |
     select(.state.running or .state.terminated.exitCode == 0) |
