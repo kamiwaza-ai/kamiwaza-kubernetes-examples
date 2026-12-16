@@ -1,11 +1,11 @@
 $ python3 -m unittest discover -s operator/reviewed-image-inventory
 mutate image-inventory
 files operator/reviewed-image-inventory/render-platform-images.py
-planted 3 edits from the list you wrote.
-killed    3. The check failed on a planted defect.
+planted 5 edits from the list you wrote.
+killed    5. The check failed on a planted defect.
 survived  0. The check passed with the defect in place.
 invalid   0. The edit left code that does not parse, so it was not run.
-score     3 of 3 caught of the defects that ran, 100%.
+score     5 of 5 caught of the defects that ran, 100%.
 
 What this cannot show. A survivor is a defect the check did not notice, or an edit that changes nothing a person could see (an equivalent defect). Only a reader can tell which.
 A count is about the defects planted and says nothing about the ones that were not.
@@ -16,3 +16,5 @@ every defect
   killed    operator/reviewed-image-inventory/render-platform-images.py:72  edit: accept blank capability names. exit 1
   killed    operator/reviewed-image-inventory/render-platform-images.py:105  edit: emit a platform pin using the wrong field. exit 1
   killed    operator/reviewed-image-inventory/render-platform-images.py:100  edit: emit duplicate reviewed pins. exit 1
+  killed    operator/reviewed-image-inventory/render-platform-images.py:50  edit: accept blank platform_version. exit 1
+  killed    operator/reviewed-image-inventory/render-platform-images.py:98  edit: accept blank role. exit 1

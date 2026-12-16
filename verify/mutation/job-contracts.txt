@@ -1,11 +1,11 @@
 $ python3 -m unittest discover -s tests -p test_example_jobs.py
 mutate job-contracts
-files operator/production-secure/policy-check.yaml, monitoring/platform-observability/telemetry-check.yaml, extensions/persistent-multiservice/workflow-check.yaml, scheduling/multi-zone/service-continuity-check.yaml, security/authentication/variants/built-in/auth-checks.yaml, extensions/isolated-tool-sandbox/tool-check.yaml, operator/lifecycle-journeys/adoption/pre-change-check.yaml, operator/metadata-catalog/base/catalog-checks.yaml, operator/quickstart/README.md, networking/controlled-outbound-access/egress-checks.yaml, operator/production-secure/platform.yaml
-planted 15 edits from the list you wrote.
-killed    15. The check failed on a planted defect.
+files operator/production-secure/policy-check.yaml, monitoring/platform-observability/telemetry-check.yaml, extensions/persistent-multiservice/workflow-check.yaml, scheduling/multi-zone/service-continuity-check.yaml, security/authentication/variants/built-in/auth-checks.yaml, extensions/isolated-tool-sandbox/tool-check.yaml, operator/lifecycle-journeys/adoption/pre-change-check.yaml, operator/metadata-catalog/base/catalog-checks.yaml, operator/quickstart/README.md, networking/controlled-outbound-access/egress-checks.yaml, operator/production-secure/platform.yaml, scheduling/application-api-autoscaling/autoscaling.yaml
+planted 18 edits from the list you wrote.
+killed    18. The check failed on a planted defect.
 survived  0. The check passed with the defect in place.
 invalid   0. The edit left code that does not parse, so it was not run.
-score     15 of 15 caught of the defects that ran, 100%.
+score     18 of 18 caught of the defects that ran, 100%.
 
 What this cannot show. A survivor is a defect the check did not notice, or an edit that changes nothing a person could see (an equivalent defect). Only a reader can tell which.
 A count is about the defects planted and says nothing about the ones that were not.
@@ -16,15 +16,18 @@ every defect
   killed    operator/production-secure/policy-check.yaml:95  edit: wrong image field. exit 1
   killed    monitoring/platform-observability/telemetry-check.yaml:51  edit: accept stale telemetry. exit 1
   killed    extensions/persistent-multiservice/workflow-check.yaml:126  edit: allow an old workflow. exit 1
-  killed    scheduling/multi-zone/service-continuity-check.yaml:32  edit: accept service outage during eviction. exit 1
+  killed    scheduling/multi-zone/service-continuity-check.yaml:40  edit: accept service outage during eviction. exit 1
   killed    extensions/persistent-multiservice/workflow-check.yaml:186  edit: accept unstable rollout. exit 1
   killed    security/authentication/variants/built-in/auth-checks.yaml:49  edit: unrelated issuer accepted. exit 1
   killed    extensions/isolated-tool-sandbox/tool-check.yaml:129  edit: writable root accepted. exit 1
   killed    operator/lifecycle-journeys/adoption/pre-change-check.yaml:7  edit: check exceeds its caller deadline. exit 1
   killed    extensions/persistent-multiservice/workflow-check.yaml:181  edit: evict a foreign worker. exit 1
-  killed    operator/metadata-catalog/base/catalog-checks.yaml:167  edit: accept a creation response as a read. exit 1
+  killed    operator/metadata-catalog/base/catalog-checks.yaml:169  edit: accept a creation response as a read. exit 1
   killed    operator/production-secure/policy-check.yaml:75  edit: accept a same-name replacement platform. exit 1
   killed    operator/quickstart/README.md:359  edit: omit the manager Deployment identity from the quickstart handoff. exit 1
   killed    networking/controlled-outbound-access/egress-checks.yaml:29  edit: let the outbound check start after the client leaves. exit 1
   killed    operator/production-secure/platform.yaml:95  edit: change the secure platform under the policy check. exit 1
   killed    extensions/persistent-multiservice/workflow-check.yaml:76  edit: leave no margin for terminal status. exit 1
+  killed    scheduling/application-api-autoscaling/autoscaling.yaml:78  edit: follow redirected load requests. exit 1
+  killed    scheduling/multi-zone/service-continuity-check.yaml:36  edit: follow redirected continuity requests. exit 1
+  killed    operator/metadata-catalog/base/catalog-checks.yaml:87  edit: lose the first URN after an interrupted catalog run. exit 1
