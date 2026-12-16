@@ -66,10 +66,20 @@ spec:
                       connection.close()
 
 
+              class NoRedirect(urllib.request.HTTPRedirectHandler):
+                  def redirect_request(self, *args, **kwargs):
+                      return None
+
+
+              receiver = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
+
+
               def count():
-                  with urllib.request.urlopen(
+                  with receiver.open(
                       "http://webhook-receiver:8080/results/" + key, timeout=5
                   ) as response:
+                      if response.status != 200:
+                          raise SystemExit(f"Unexpected receiver status {response.status}")
                       result = json.load(response)
                   if result["idempotencyKey"] != key:
                       raise SystemExit("Wrong event key")

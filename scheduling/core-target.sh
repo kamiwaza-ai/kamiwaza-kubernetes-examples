@@ -17,21 +17,22 @@ owned_ready() {
       any(.status.conditions[]?; .type=="Ready" and .status=="True")) |
       if any(.metadata.ownerReferences[]?; .controller and .kind=="ReplicaSet" and
         (.uid as $id | ($allowed|index($id))!=null)) then
-        {metadata:{name:.metadata.name,uid:.metadata.uid},status:{podIPs:.status.podIPs},node:.spec.nodeName}
+        {metadata:{name:.metadata.name,uid:.metadata.uid},status:{podIPs:.status.podIPs,conditions:.status.conditions},spec:{containers:[.spec.containers[] | {ports}]},node:.spec.nodeName}
       else error("unapproved Core replica") end]'
 }
 
 api_pods() {
-  local pods port_name
+  local pods listener
   pods=$(owned_ready) || return 1
-  port_name=$("${api[@]}" get service core-api -o json |
-    jq -L ../../networking -er --arg uid "${API_SERVICE_UID:?}" --argjson selector "${API_SELECTOR:?}" '
+  listener=$("${api[@]}" get service core-api -o json |
+    jq -L ../../networking -ec --arg target "${API_TARGET:?Approved targetPort}" --arg uid "${API_SERVICE_UID:?}" --argjson selector "${API_SELECTOR:?}" '
       include "endpoints"; select(approved_service($uid; $selector)) |
-      .spec.ports[] | select(.port==7777 and .protocol=="TCP") | .name // ""') || return 1
+      .spec.ports[] | select(.port==7777 and .protocol=="TCP" and (.targetPort|tostring)==$target) |
+      {name:(.name // ""),targetPort}') || return 1
   "${api[@]}" get endpointslices -l kubernetes.io/service-name=core-api -o json |
-    jq -L ../../networking -e --arg service "$API_SERVICE_UID" --arg name "$port_name" --arg ns "$NS" --argjson pods "$pods" '
-      include "endpoints"; ready_targets($service; $ns; $name; 7777) as $targets |
-      select(all($targets[]; . as $t | any($pods[]; . as $pod | $t | matches_pod($pod)))) |
+    jq -L ../../networking -e --arg service "$API_SERVICE_UID" --argjson listener "$listener" --arg ns "$NS" --argjson pods "$pods" '
+      include "endpoints"; ready_targets($service; $ns; $listener.name; 7777) as $targets |
+      select(all($targets[]; . as $t | any($pods[]; serves_tcp($listener.targetPort; $t.port) and (. as $pod | $t | matches_pod($pod))))) |
       select(([$targets[].uid]|unique)==([$pods[].metadata.uid]|unique)) |
       $pods | map({name:.metadata.name,uid:.metadata.uid,node})'
 }

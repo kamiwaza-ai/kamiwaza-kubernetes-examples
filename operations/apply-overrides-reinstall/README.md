@@ -118,9 +118,9 @@ renders the workloads again. See
 ```bash
 helm --kube-context "${EXPECTED_CONTEXT:?}" list -n kamiwaza-examples
 helm --kube-context "${EXPECTED_CONTEXT:?}" list -n kamiwaza-examples-system
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatform kamiwaza \
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get kamiwazaplatform kamiwaza \
   -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.reason}{"\n"}{end}'
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get deploy,sts
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get deploy,sts
 ```
 
 - The release shows a new revision.

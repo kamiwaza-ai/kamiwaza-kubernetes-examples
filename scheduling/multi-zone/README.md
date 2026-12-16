@@ -120,22 +120,23 @@ Expected result:
 
 ## 3. Evict one member
 
-Start a fresh probe on a disposable installation. Stop on a name collision. Open a second terminal for the logs and wait for `healthy 1` before continuing. A timed-out stream, failed sample read or probe that finishes before recovery invalidates the continuity result.
+In the first terminal, work from `scheduling/multi-zone` and supply `API_SELECTOR` (approved Service selector as JSON), `API_TARGET` (approved numeric or named targetPort resolving to TCP 7777), `API_SERVICE_UID`, `API_DEPLOYMENT_UID` and `PLATFORM_UID` from the reviewed installation inventory. Record all original Pod UIDs. Verify that the selected Pod is a Ready Core API replica owned by this installation. Confirm the disruption budget permits one eviction.
+
+Start a fresh probe only after this preflight on a disposable installation. Stop on a name collision or any failed read.
 
 ```bash
 set -euo pipefail
-NS=kamiwaza-examples
-job_uid=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s create -f service-continuity-check.yaml -o jsonpath='{.metadata.uid}')
-# Second terminal:
-timeout -k 5s 10m kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples logs -f job/service-continuity-check --pod-running-timeout=2m
-```
-
-In the first terminal, work from `scheduling/multi-zone` and supply `API_SELECTOR` (approved Service selector as JSON), `API_SERVICE_UID`, `API_DEPLOYMENT_UID` and `PLATFORM_UID` from the reviewed installation inventory. Record all original Pod UIDs. Verify that the selected Pod is a Ready Core API replica owned by this installation. Confirm the disruption budget permits one eviction.
-
-```bash
 source ../core-target.sh
 original=$(api_pods)
 jq -e 'select(length >= 2)' <<<"$original"
+job_uid=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s create -f service-continuity-check.yaml -o jsonpath='{.metadata.uid}')
+printf '%s\n' "${job_uid:?}" >"$placement/probe.uid"
+```
+
+In a second terminal, use the same approved context. Wait for `healthy 1`. A timed-out stream or a probe that finishes before recovery invalidates continuity.
+
+```bash
+timeout -k 5s 10m kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples logs -f job/service-continuity-check --pod-running-timeout=2m
 ```
 
 After the first successful sample, evict the first listed replica only:
@@ -144,9 +145,11 @@ After the first successful sample, evict the first listed replica only:
 pod=$(jq -er '.[0].name' <<<"$original")
 uid=$(jq -er '.[0].uid' <<<"$original")
 sample() {
-  "${api[@]}" logs job/service-continuity-check | tail -1 | awk '/^healthy [0-9]+ [0-9]+$/ {print $2, $3}'
+  test "$("${api[@]}" get job/service-continuity-check -o jsonpath='{.metadata.uid}')" = "${job_uid:?}" || return 1
+  timeout -k 5s 30s "${api[@]}" logs job/service-continuity-check | tail -1 |
+    awk '/^healthy [1-9][0-9]* [1-9][0-9]*$/ {print $2, $3; ok=1} END {exit !ok}'
 }
-api_pods | jq -e --arg uid "$uid" 'any(.[]; .uid==$uid)' >/dev/null
+api_pods | jq -e --argjson old "$original" 'sort_by(.uid)==($old|sort_by(.uid))' >/dev/null
 start=$(sample)
 read -r first first_ns <<<"$start"
 test "${first:?Wait for the first success}" -lt 300
@@ -185,21 +188,36 @@ measurement=0
 measure_gap || measurement=$?
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" wait --for=delete "pod/$pod" --timeout=2m
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" rollout status deployment/core-api --timeout=3m
-recovered=$(sample)
-printf '%s\n' "$recovered" >"$placement/recovered"
 api_pods | jq -e --argjson old "$original" '
   select(length >= ($old | length)) | map(select(.uid as $id | all($old[]; .uid != $id))) | select(length == 1)'
 if ((measurement != 0)); then
   echo "Recovery observed; continuity inconclusive. Keep $placement (1: no observed gap, 2: incomplete read). Result: $measurement" >&2
   exit 1
 fi
+after_recovery() {
+  local baseline recovered seq stamp next next_ns
+  baseline=$(sample) || return 1
+  read -r seq stamp <<<"$baseline"
+  ((seq < 300)) || return 1
+  for attempt in {1..8}; do
+    sleep 0.5
+    recovered=$(sample) || return 1
+    read -r next next_ns <<<"$recovered"
+    if ((next > seq && next_ns > stamp && next <= 300)); then
+      printf '%s\n' "$baseline" "$recovered" >"$placement/recovered"
+      return $?
+    fi
+  done
+  return 1
+}
+after_recovery || { echo "No confirmed progress after recovery. Continuity inconclusive; keep $placement" >&2; exit 1; }
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" wait --for=condition=complete job/service-continuity-check --timeout=10m
 printf 'Checking final Job identity. Keep %s if incomplete.\n' "$placement"
 test "${job_uid:?}" = "$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$NS" get job/service-continuity-check -o jsonpath='{.metadata.uid}')"
-kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$NS" logs job/service-continuity-check | tail -2
+timeout -k 5s 30s "${api[@]}" logs job/service-continuity-check | tail -2
 ```
 
-Each `healthy` line includes the sample number and monotonic completion time in nanoseconds. Compare times only within the same Job. The probe must advance between two observations of the original surviving replicas without a Ready replacement. A read error or recovery too fast to observe makes continuity inconclusive. Require `healthy 300` and the completion message from that same Job. Confirm the new UID and the node's zone against the placement inventory. A denied eviction or a probe that finishes too soon does not prove continuity. Reject any foreign target. The checks sample backend membership before eviction and after recovery. They cannot exclude shorter interruptions or temporary routing changes between reads. A write timeout leaves the result unknown. Retain original receipts and reconcile before retrying.
+Each `healthy` line includes the sample number and monotonic completion time in nanoseconds. Compare times only within the same Job. After the replacement serves, require another successful sample beyond the new baseline. The probe must advance between two observations of the original surviving replicas without a Ready replacement. A read error or recovery too fast to observe makes continuity inconclusive. Require `healthy 300` and the completion message from that same Job. Confirm the new UID and the node's zone against the placement inventory. A denied eviction or a probe that finishes too soon does not prove continuity. Reject any foreign target. The checks sample backend membership before eviction and after recovery. They cannot exclude shorter interruptions or temporary routing changes between reads. A write timeout leaves the result unknown. Retain original receipts and reconcile before retrying.
 
 ## Insufficient zones
 

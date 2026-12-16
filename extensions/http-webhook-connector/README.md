@@ -77,6 +77,11 @@ jq -e --arg c "$EXPECTED_CONTEXT" --arg n "$ns" --arg r "$operator" --arg ns "${
   .context==$c and .namespace==$n and .release==$r and .namespaceUID==$ns and .deploymentUID==$uid' "${MANAGER_RECORD:?}"
 helm --kube-context "$EXPECTED_CONTEXT" -n "$ns" history "$operator" --max 1 -o json |
   jq -e --arg v "${MANAGER_REVISION:?}" 'length==1 and .[0].status=="deployed" and (.[0].revision|tostring)==$v'
+case "${CHART_REPOSITORY:?Set the reviewed quickstart chart source}" in
+  oci://*) chart_version_args=(--version "${CHART_VERSION:?Set the exact reviewed chart version}") ;;
+  /*) chart_version_args=() ;;
+  *) echo 'Use the approved OCI source or absolute pinned chart directory.' >&2; exit 1 ;;
+esac
 helm --kube-context "$EXPECTED_CONTEXT" upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
   "${chart_version_args[@]}" -n kamiwaza-examples-system \
   --reuse-values -f operator-values.local.yaml --rollback-on-failure --timeout=10m

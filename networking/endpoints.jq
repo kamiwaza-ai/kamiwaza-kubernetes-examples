@@ -4,6 +4,12 @@ def approved_service($uid; $selector):
   (.spec.clusterIP | strings | length>0) and .spec.clusterIP!="None" and
   .spec.publishNotReadyAddresses!=true and ($selector|length)>0 and .spec.selector==$selector;
 
+# Resolve a named or numeric target against the same Ready Pod as the slice.
+def serves_tcp($target; $port):
+  any(.status.conditions[]?; .type=="Ready" and .status=="True") and
+  any(.spec.containers[].ports[]?; (.protocol // "TCP")=="TCP" and .containerPort==$port and
+    (if ($target|type)=="number" then $port==$target else .name==$target end));
+
 # Validate the whole selected Service, not just one matching endpoint.
 def ready_targets($service; $ns; $name; $port):
   [.items[] |

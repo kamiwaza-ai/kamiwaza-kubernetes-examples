@@ -104,9 +104,11 @@ The policy also requires `kamiwaza-registry-credentials` (keys `username` and `p
    job=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=30s create -f variants/built-in/auth-checks.yaml -o json)
    name=$(jq -er .metadata.name <<<"$job")
    uid=$(jq -er .metadata.uid <<<"$job")
+   jq -e '{name:.metadata.name,uid:.metadata.uid}' <<<"$job" >"$auth_record/built-in.job.json"
+   printf 'Checking built-in Job. Keep %s/built-in.job.json on timeout.\n' "$auth_record"
    kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-auth-built-in wait --for=condition=Complete "job/$name" --timeout=5m
-   result=$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-auth-built-in logs "job/$name")
-   test "$uid" = "$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-auth-built-in get job "$name" -o jsonpath='{.metadata.uid}')"
+   result=$(timeout -k 5s 30s kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kw-auth-built-in logs "job/$name")
+   test "$uid" = "$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kw-auth-built-in get job "$name" -o jsonpath='{.metadata.uid}')"
    printf '%s\n' "$result"
    ```
 
@@ -122,7 +124,7 @@ The policy also requires `kamiwaza-registry-credentials` (keys `username` and `p
 5. Read the selected profile from status:
 
    ```bash
-   kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-auth-${VARIANT} get kamiwazaplatform kamiwaza \
+   kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kw-auth-${VARIANT} get kamiwazaplatform kamiwaza \
      -o jsonpath='{range .status.capabilities[?(@.name=="identityAndAccess")]}{.allowed}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
    ```
 

@@ -100,7 +100,7 @@ must select the `core-api` Pods.
 
 ## 2. Install the autoscaler and send load
 
-In both shells, work from `scheduling/application-api-autoscaling`. Supply `API_SELECTOR` (Service selector as JSON), `API_SERVICE_UID`, `API_DEPLOYMENT_UID` and `PLATFORM_UID` from the approved installation inventory. The [shared Core check](../core-target.sh) verifies the replica owners and every ready Service target before load and before accepting the count. A mismatch makes the result incomplete. These snapshots cannot exclude transient changes between reads.
+In both shells, work from `scheduling/application-api-autoscaling`. Supply `API_SELECTOR` (Service selector as JSON), `API_TARGET` (approved numeric or named targetPort resolving to TCP 7777), `API_SERVICE_UID`, `API_DEPLOYMENT_UID` and `PLATFORM_UID` from the approved installation inventory. The [shared Core check](../core-target.sh) verifies the replica owners and every ready Service target before load and before accepting the count. A mismatch makes the result incomplete. These snapshots cannot exclude transient changes between reads.
 
 `bounded-request-load` sends HTTP requests to `core-api:7777/healthz` for 180
 seconds. Use it to check API reachability and CPU sampling. It might not

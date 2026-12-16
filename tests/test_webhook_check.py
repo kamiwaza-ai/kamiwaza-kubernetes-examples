@@ -2,6 +2,7 @@ import io
 import json
 import os
 import unittest
+import urllib.request
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
@@ -48,18 +49,27 @@ class WebhookCheckTest(unittest.TestCase):
                                                end_headers=lambda: None))
                 self.assertEqual(json.loads(output.getvalue()), dict(idempotencyKey="retry", accepted=1, total=1))
 
-    def run_phase(self, phase, counts, statuses, key="new-event"):
+    def run_phase(self, phase, counts, statuses, key="new-event", receiver_status=200):
         env = dict(PLATFORM_DOMAIN="example.invalid", EDGE_ADDRESS="edge.invalid",
                    EVENT_KEY=key, CHECK_PHASE=phase)
         results = [io.BytesIO(json.dumps({"idempotencyKey": "new-event", "accepted": n, "total": n}).encode())
                    for n in counts]
+        for result in results:
+            result.status = receiver_status
+        def receive(client, url, timeout):
+            self.assertEqual(url, "http://webhook-receiver:8080/results/" + key)
+            self.assertFalse(any(isinstance(h, urllib.request.ProxyHandler) for h in client.handlers))
+            redirect = next(h for h in client.handlers if isinstance(h, urllib.request.HTTPRedirectHandler))
+            self.assertIsNone(redirect.redirect_request(urllib.request.Request(url), None, 302, "Found", {}, "http://other.invalid/"))
+            return next(responses_iter)
+        responses_iter = iter(results)
         with (
-            patch.dict(os.environ, env),
+            patch.dict(os.environ, env | dict(http_proxy="http://proxy.invalid", HTTP_PROXY="http://proxy.invalid")),
             patch.object(Path, "read_bytes", return_value=b"test"),
             patch.object(Path, "read_text", return_value="test"),
             patch("ssl.create_default_context"),
             patch("time.sleep"),
-            patch("urllib.request.urlopen", side_effect=results),
+            patch.object(urllib.request.OpenerDirector, "open", receive),
             patch("http.client.HTTPSConnection") as edge,
             patch("sys.stdout", new_callable=io.StringIO),
         ):
@@ -68,6 +78,11 @@ class WebhookCheckTest(unittest.TestCase):
             exec(SCRIPT, {})
             self.assertEqual(responses.call_count, len(statuses))
             self.assertTrue(all(result.closed for result in results))
+
+    def test_receiver_refuses_redirect_and_partial_response(self):
+        for status in (302, 206):
+            with self.subTest(status=status), self.assertRaisesRegex(SystemExit, "receiver status"):
+                self.run_phase("after", [1], [], receiver_status=status)
 
     def test_recovery_requires_valid_shared_key_and_expected_responses(self):
         for key in ("", "bad/key", "a" * 65):

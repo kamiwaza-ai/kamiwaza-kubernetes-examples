@@ -38,7 +38,7 @@ class WorkstationChecks(unittest.TestCase):
     def test_gateway_collector_and_core_match_the_actual_destination(self):
         clients = r"""
 NS=kamiwaza-examples; INSTALLATION_RECORD=$TMPDIR/platform; echo '{"platformUID":"platform"}' >"$INSTALLATION_RECORD"
-route_client=(kubectl); api=(kubectl); selector=app; API_SELECTOR='{"app":"edge"}'; PLATFORM_UID=platform; API_SERVICE_UID=svc; API_DEPLOYMENT_UID=dep
+route_client=(kubectl); api=(kubectl); selector=app; API_TARGET=7777; API_SELECTOR='{"app":"edge"}'; PLATFORM_UID=platform; API_SERVICE_UID=svc; API_DEPLOYMENT_UID=dep
 ENVOY_SERVICE_UID=svc; ENVOY_SELECTOR='{"app":"edge"}'; ENVOY_TARGET=ingress; ENVOY_PORT=9443
 ENVOY_DEPLOYMENT=edge; ENVOY_DEPLOYMENT_UID=dep
 collector_receipts=$TMPDIR/collector; printf 'Deployment otel-collector dep\nService otel-collector svc\n' >"$collector_receipts"
@@ -84,7 +84,9 @@ kubectl() {
             service = dict(metadata=dict(uid='svc'), spec=dict(type='ClusterIP', clusterIP='192.0.2.1',selector=selector,ports=[listener]))
             faults = ['none', 'address', 'port', 'family', 'foreign', 'type', 'selector', 'clusterIP', 'externalName']
             if name=='ingress':
-                faults.extend(['udp', 'pod-udp'])
+                faults.extend(['udp', 'pod-udp', 'named', 'unready'])
+            if name=='http':
+                faults.extend(['target','named','changed-name'])
             if name == 'otlp-http':
                 service['spec']['ports'].append(dict(name='metrics', port=8888, protocol='TCP'))
                 faults.append('metrics')
@@ -102,13 +104,40 @@ kubectl() {
                         live['spec'][key] = value
                 if fault=='udp':
                     live['spec']['ports'][0]['protocol']='UDP'
-                pod['spec']['containers'][0]['ports'][0]['protocol']='UDP' if fault=='pod-udp' else 'TCP'
+                ports = [dict(name=name,containerPort=port,protocol='UDP' if fault=='pod-udp' else 'TCP')]
+                if fault=='named':
+                    ports = [dict(name=name,containerPort=8443),dict(name='unrelated',containerPort=port)]
+                pod['spec']['containers'][0]['ports'] = ports
+                pod['status']['conditions'][0]['status'] = 'False' if fault=='unready' else 'True'
+                if fault=='target':
+                    live['spec']['ports'][0]['targetPort']=8888
+                target = clients
+                if fault=='changed-name':
+                    live['spec']['ports'][0]['targetPort']='http'
+                if name=='http' and fault=='named':
+                    target += '\nAPI_TARGET=http\n'
+                    live['spec']['ports'][0]['targetPort']='http'
+
                 with self.subTest(name=name, fault=fault):
-                    result = self.guide(directory, clients + code + '\n' + command, RS=json.dumps(rs), POD=json.dumps(pod),
+                    result = self.guide(directory, target + code + '\n' + command, RS=json.dumps(rs), POD=json.dumps(pod),
                                         SERVICE=json.dumps(live), SLICES=json.dumps(slices))
                     self.assertEqual(result.returncode == 0, fault == 'none', result.stderr)
 
             if name=='http':
+                pod['spec']['containers'][0]['ports'] = [dict(name='http',containerPort=7777)]
+                preflight = guide[guide.index(start):guide.index('```',guide.index(start))]
+                create = clients.replace('case "$*" in', 'case "$*" in *"create -f"*) touch "$TMPDIR/submitted"; echo job;;')
+                redirected = json.loads(json.dumps(service))
+                redirected['spec']['ports'][0]['targetPort']=8888
+                result = self.guide(directory, create + '\nplacement=$TMPDIR\n' + preflight,
+                                    RS=json.dumps(rs),POD=json.dumps(pod),SERVICE=json.dumps(redirected),SLICES=json.dumps(slices))
+                self.assertNotEqual(result.returncode,0)
+                self.assertFalse((Path(self.state)/'submitted').exists())
+                named = json.loads(json.dumps(service))
+                named['spec']['ports'][0]['targetPort']='http'
+                result = self.guide(directory,clients+'\nAPI_TARGET=http\n'+code+'\napi_pods', RS=json.dumps(rs),
+                                    POD=json.dumps(pod),SERVICE=json.dumps(named),SLICES=json.dumps(slices))
+                self.assertEqual(result.returncode,0,result.stderr)
                 load = (ROOT/'scheduling/application-api-autoscaling/README.md').read_text()
                 start = load.index('for object in job/bounded-request-load')
                 capture = load[start:load.index('```', start)]
@@ -359,6 +388,42 @@ sample(){
                 result = self.guide(directory, clients.replace('placement=$TMPDIR','TMPDIR=$CASE; placement=$CASE') + code + '\nmeasure_gap', CASE=tmp, MODE=mode)
                 self.assertEqual(result.returncode==0, mode=='during', result.stderr)
                 self.assertEqual((Path(tmp)/'during').exists(),mode=='during')
+
+    def test_probe_advances_after_observed_recovery(self):
+        directory = 'scheduling/multi-zone'
+        text = (ROOT/directory/'README.md').read_text()
+        sample = text[text.index('sample() {'):text.index('\n}',text.index('sample() {'))+2]
+        progress = text[text.index('after_recovery() {'):text.index('\nafter_recovery ||')]
+        clients = r"""
+api=(kubectl); job_uid=job; placement=$TMPDIR
+kubectl(){ if [[ $MODE == replaced ]]; then echo replaced; else echo job; fi; }
+sleep(){ :; }
+timeout(){
+  if [[ $MODE == complete ]]; then echo 'service remained healthy for 300 samples'
+  elif [[ $MODE == empty ]]; then :
+  elif [[ $MODE == progress && -e $TMPDIR/baseline ]]; then echo 'healthy 25 250'
+  else touch "$TMPDIR/baseline"; echo 'healthy 24 240'; fi
+}
+"""
+        for mode in ('empty','complete','paused','replaced','progress'):
+            (Path(self.state)/'baseline').unlink(missing_ok=True)
+            result = self.guide(directory,clients+sample+'\n'+progress+'\nafter_recovery',MODE=mode)
+            self.assertEqual(result.returncode==0,mode=='progress',result.stderr)
+        self.assertEqual((Path(self.state)/'recovered').read_text().splitlines(), ['24 240','25 250'])
+
+    def test_webhook_chart_arguments_do_not_depend_on_quickstart_shell(self):
+        directory = 'extensions/http-webhook-connector'
+        text = (ROOT/directory/'README.md').read_text()
+        start = text.index('case "${CHART_REPOSITORY:')
+        code = 'helm(){ printf "%s\\n" "$@"; }\n' + text[start:text.index('\nfixture_target',start)]
+        for source,version,ok in [('oci://example.invalid/charts','1.5.0',True),('oci://example.invalid/charts','',False),
+                                  ('/pinned/charts','',True),('relative','',False)]:
+            result = self.guide(directory,code,CHART_REPOSITORY=source,CHART_VERSION=version)
+            self.assertEqual(result.returncode==0,ok,result.stderr)
+            if ok:
+                args = result.stdout.splitlines()
+                index = args.index(source+'/kamiwaza-platform-operator')+1
+                self.assertEqual(args[index:args.index('-n')],['--version',version] if version else [])
 
     def test_webhook_checks_target_before_writing_credentials(self):
         directory = 'extensions/http-webhook-connector'

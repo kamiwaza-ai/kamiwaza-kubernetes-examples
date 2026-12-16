@@ -23,7 +23,7 @@ Of 63 previous entries, 12 were retired, not passed:
 
 ## Independent review record
 
-On 2026-12-15 the independent reviewer declined `71f5daf`. The following corrections were included in the local `9fa7193` snapshot. A fresh review of `9fa7193` also declined it. The most recent independent decision before these edits was **not ready to ship** on `87f903e` (2026-12-16). Later corrections do not inherit approval. No new live qualification occurred.
+On 2026-12-15 the independent reviewer declined `71f5daf`. The following corrections were included in the local `9fa7193` snapshot. A fresh review of `9fa7193` also declined it. The most recent independent decision before these edits was **not ready to ship** on `0a87d18` (2026-12-16). Later corrections do not inherit approval. No new live qualification occurred.
 
 | Prior finding | Correction checked offline at `9fa7193`                                           | Still needs live evidence  |
 | ------------- | --------------------------------------------------------------------------------- | -------------------------- |
@@ -43,7 +43,7 @@ On 2026-12-15 the independent reviewer declined `71f5daf`. The following correct
 
 ### Subsequent decisions
 
-Each row names the snapshot judged, not a verdict on the following changes. All findings were accepted. The corrected snapshots through `87f903e` received another independent review. The last row describes this revision, pending independent review. The checks below used local fixtures, not new cluster operations. Earlier route, collector and Pod shell checks were one-off runs. The workstation suite now exercises those published checks.
+Each row names the snapshot judged, not a verdict on the following changes. All findings were accepted. The corrected snapshots through `0a87d18` received another independent review. The last row describes this revision, pending independent review. The checks below used local fixtures, not new cluster operations. Earlier route, collector and Pod shell checks were one-off runs. The workstation suite now exercises those published checks.
 
 | Reviewed snapshot | Independent decision | Corrections and offline check                                                                                                                                                       | Remaining live prerequisite                                                             |
 | ----------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
@@ -58,7 +58,8 @@ Each row names the snapshot judged, not a verdict on the following changes. All 
 | `3005964`         | No, 9 findings       | `d56b152`: compare live route intent, verify database, model and telemetry destinations, check policy before setup, preserve interrupted logs and label submissions.                | Live routing, reporting access, model traffic, telemetry and ambiguous writes           |
 | `d56b152`         | No, 8 findings       | `720600b`: recheck route acceptance and listener programming, reject proxy routing, check database DNS and model image, and use the private extraction root.                        | DNS changes, admission of the three direct clients and live recovery                    |
 | `720600b`         | No, 8 findings       | `87f903e`: require exact conditions and approved DNS, verify direct Service routing and Pod readiness, timestamp the continuity probe and retain load results promptly.             | Live DNS, three-zone eviction and full downscale observation                            |
-| `87f903e`         | No, 9 findings       | Current changes: check webhook targets before setup, require TCP and bracket eviction samples, share verified load targets and preserve failed Job logs.                            | Live credential setup, eviction, scaling and inference                                  |
+| `87f903e`         | No, 9 findings       | `0a87d18`: check webhook targets before setup, require TCP and bracket eviction samples, share verified load targets and preserve failed Job logs.                                  | Live credential setup, eviction, scaling and inference                                  |
+| `0a87d18`         | No, 7 findings       | Current changes: resolve Service targets against Ready Pods, pin the webhook chart, check direct receiver responses, and require probe progress after recovery.                     | Gateway publication, live webhook delivery, three-zone disruption and scaling           |
 
 ### Checks for findings against `de1fdad`
 
