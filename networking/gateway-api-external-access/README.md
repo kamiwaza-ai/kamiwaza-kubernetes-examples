@@ -62,7 +62,7 @@ exposure_target() {
       any(.spec.ports[]; .name=="ingress" and .port==9443)' >/dev/null
 }
 envoy_backends() {
-  local svc slices rows pod uid rs
+  local svc slices rows pod row rs
   local k=("${route_client[@]}" --request-timeout=15s)
   svc=$("${k[@]}" get service kamiwaza-envoy -o json)
   jq -e --arg uid "$ENVOY_SERVICE_UID" --argjson selector "${ENVOY_SELECTOR:?Approved JSON selector}" \
@@ -74,17 +74,13 @@ envoy_backends() {
       .metadata.uid==$uid and .metadata.deletionTimestamp==null and
       any(.metadata.ownerReferences[]; .controller and .kind=="KamiwazaPlatform" and .uid==$p)' >/dev/null
   slices=$("${k[@]}" get endpointslices -l kubernetes.io/service-name=kamiwaza-envoy -o json)
-  rows=$(jq -er --arg uid "$ENVOY_SERVICE_UID" --arg ns "$NS" --argjson port "${ENVOY_PORT:?Resolved ingress port}" '
-    select(all(.items[]; any(.metadata.ownerReferences[]; .kind=="Service" and .uid==$uid) and
-      any(.ports[]; .name=="ingress" and .port==$port and .protocol=="TCP"))) |
-    [.items[].endpoints[] | select(.conditions.ready!=false) |
-      if .conditions.ready==true and .conditions.terminating!=true and .targetRef.kind=="Pod" and
-        .targetRef.namespace==$ns and .targetRef.uid and .targetRef.name then [.targetRef.name,.targetRef.uid]
-      else error("unexpected ingress endpoint") end] | unique | select(length>0) | .[] | @tsv' <<<"$slices")
-  while read -r pod uid; do
-    rs=$("${k[@]}" get pod "$pod" -o json | jq -ec --arg uid "$uid" --argjson port "$ENVOY_PORT" '
-      select(.metadata.uid==$uid and .metadata.deletionTimestamp==null and
-        any(.spec.containers[].ports[]?; .containerPort==$port)) |
+  rows=$(jq -L ../../networking -er --arg uid "$ENVOY_SERVICE_UID" --arg ns "$NS" --argjson port "${ENVOY_PORT:?Resolved ingress port}" '
+    include "endpoints"; ready_targets($uid; $ns; "ingress"; $port)[] | @json' <<<"$slices")
+  while IFS= read -r row; do
+    pod=$(jq -er .name <<<"$row")
+    rs=$("${k[@]}" get pod "$pod" -o json | jq -L ../../networking -ec --argjson target "$row" '
+      include "endpoints"; . as $pod | select(($target | matches_pod($pod)) and
+        any(.spec.containers[].ports[]?; .containerPort==$target.port)) |
       .metadata.ownerReferences[] | select(.controller and .kind=="ReplicaSet")')
     "${k[@]}" get replicaset "$(jq -er .name <<<"$rs")" -o json |
       jq -e --argjson rs "$rs" --arg uid "$ENVOY_DEPLOYMENT_UID" '.metadata.uid==$rs.uid and
@@ -142,14 +138,27 @@ done
 "${route_client[@]}" wait --for=condition=Programmed "gateway/$GATEWAY_NAME" --timeout=10m
 check_listener
 read -r route route_uid <"$route_receipt/TLSRoute.uid"
-"${route_client[@]}" --request-timeout=15s get tlsroute "$route" -o json |
-  jq -e --arg uid "$route_uid" --arg name "$GATEWAY_NAME" --arg ns "$NS" --arg controller "${GATEWAY_CONTROLLER:?}" '
-    .metadata.generation as $g | .metadata.uid==$uid and any(.status.parents[]?;
+printf 'Route receipts: %s\n' "$route_receipt"
+deadline=$((SECONDS + 180))
+while :; do
+  current=$("${route_client[@]}" --request-timeout=15s get tlsroute "$route" -o json)
+  jq -e --arg uid "$route_uid" '.metadata.uid==$uid and .metadata.deletionTimestamp==null' <<<"$current" >/dev/null
+  if jq -e --arg name "$GATEWAY_NAME" --arg ns "$NS" --arg controller "${GATEWAY_CONTROLLER:?}" '
+    .metadata.generation as $g | any(.status.parents[]?;
       .controllerName==$controller and .parentRef.name==$name and (.parentRef.namespace // $ns)==$ns and
       .parentRef.sectionName=="platform-tls" and (.parentRef.kind // "Gateway")=="Gateway" and
       (.parentRef.group // "gateway.networking.k8s.io")=="gateway.networking.k8s.io" and
       (.parentRef.port // 443)==443 and
-      ([.conditions[] | select(.status=="True" and .observedGeneration==$g) | .type] | contains(["Accepted","ResolvedRefs"])))'
+      ([.conditions[] | select(.status=="True" and .observedGeneration==$g) | .type] | contains(["Accepted","ResolvedRefs"])))' <<<"$current" >/dev/null; then break; fi
+  if ((SECONDS >= deadline)); then
+    jq '.status.parents' <<<"$current" >&2
+    echo "Route not accepted. Inspect or withdraw using $route_receipt; do not recreate." >&2
+    exit 1
+  fi
+  sleep 3
+done
+check_listener
+envoy_backends | cmp - "$route_receipt/backends"
 ```
 
 Require `Accepted=True` and `ResolvedRefs=True` for the route at its current generation. Point DNS to the programmed address. The backend is the `ingress` port (`9443`) on `kamiwaza-envoy`. Do not route to Core or Keycloak directly. This path does not use `HTTPRoute`, `BackendTLSPolicy`, or a Gateway TLS Secret.

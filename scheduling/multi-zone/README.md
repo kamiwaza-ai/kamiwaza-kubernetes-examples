@@ -1,6 +1,6 @@
 # Multi-zone scheduling and disruption
 
-> [Admission passed. Placement and failure recovery require three real zones.](../../VERIFICATION.md#multi-zone)
+> [The earlier Job passed admission. The redirect-refusing Job has only offline checks. Placement and recovery require three real zones.](../../VERIFICATION.md#multi-zone)
 
 Claim high availability across three zones. Keep the application API healthy
 through one voluntary Pod eviction.
@@ -125,18 +125,18 @@ Start a fresh probe on a disposable installation. Stop on a name collision. Open
 ```bash
 set -euo pipefail
 NS=kamiwaza-examples
-job_uid=$(kubectl --context "${EXPECTED_CONTEXT:?}" create -f service-continuity-check.yaml -o jsonpath='{.metadata.uid}')
+job_uid=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s create -f service-continuity-check.yaml -o jsonpath='{.metadata.uid}')
 # Second terminal:
 timeout -k 5s 10m kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples logs -f job/service-continuity-check --pod-running-timeout=2m
 ```
 
-In the first terminal, supply `API_DEPLOYMENT_UID` and `PLATFORM_UID` from the reviewed installation inventory. Record all original Pod UIDs. Verify that the selected Pod is a Ready Core API replica owned by this installation. Confirm the disruption budget permits one eviction.
+In the first terminal, work from `scheduling/multi-zone` and supply `API_SERVICE_UID`, `API_DEPLOYMENT_UID` and `PLATFORM_UID` from the reviewed installation inventory. Record all original Pod UIDs. Verify that the selected Pod is a Ready Core API replica owned by this installation. Confirm the disruption budget permits one eviction.
 
 ```bash
 api=(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$NS")
 selector=$("${api[@]}" get platformscaletarget kamiwaza-application-api -o jsonpath='{.status.selector}')
 api_pods() {
-  local replicas
+  local replicas pods port_name
   "${api[@]}" get deployment core-api -o json |
     jq -e --arg uid "${API_DEPLOYMENT_UID:?}" --arg platform "${PLATFORM_UID:?}" '
       .metadata.uid==$uid and .metadata.deletionTimestamp==null and
@@ -144,13 +144,22 @@ api_pods() {
   replicas=$("${api[@]}" get replicasets -l "${selector:?}" -o json |
     jq -ec --arg uid "$API_DEPLOYMENT_UID" '[.items[] | select(.metadata.deletionTimestamp==null and
       any(.metadata.ownerReferences[]; .controller and .kind=="Deployment" and .uid==$uid)) | .metadata.uid]') || return 1
-  "${api[@]}" get pods -l "$selector" -o json |
+  pods=$("${api[@]}" get pods -l "$selector" -o json |
     jq -e --argjson allowed "$replicas" '[.items[] | select(.metadata.deletionTimestamp == null and
       any(.status.conditions[]?; .type=="Ready" and .status=="True")) |
       if any(.metadata.ownerReferences[]?; .controller and .kind=="ReplicaSet" and
         (.uid as $id | ($allowed|index($id))!=null)) then
-        {name:.metadata.name,uid:.metadata.uid,node:.spec.nodeName}
-      else error("unapproved Core replica") end]'
+        {metadata:{name:.metadata.name,uid:.metadata.uid},status:{podIPs:.status.podIPs},node:.spec.nodeName}
+      else error("unapproved Core replica") end]') || return 1
+  port_name=$("${api[@]}" get service core-api -o json |
+    jq -er --arg uid "${API_SERVICE_UID:?}" 'select(.metadata.uid==$uid and .metadata.deletionTimestamp==null) |
+      .spec.ports[] | select(.port==7777 and .protocol=="TCP") | .name // ""') || return 1
+  "${api[@]}" get endpointslices -l kubernetes.io/service-name=core-api -o json |
+    jq -L ../../networking -e --arg service "$API_SERVICE_UID" --arg name "$port_name" --arg ns "$NS" --argjson pods "$pods" '
+      include "endpoints"; ready_targets($service; $ns; $name; 7777) as $targets |
+      select(all($targets[]; . as $t | any($pods[]; . as $pod | $t | matches_pod($pod)))) |
+      select(([$targets[].uid]|unique)==([$pods[].metadata.uid]|unique)) |
+      $pods | map({name:.metadata.name,uid:.metadata.uid,node})'
 }
 original=$(api_pods)
 jq -e 'select(length >= 2)' <<<"$original"
@@ -181,7 +190,7 @@ test "${job_uid:?}" = "$(kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" get 
 kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$NS" logs job/service-continuity-check | tail -2
 ```
 
-Require `healthy 300` and the completion message from that same Job. Confirm the new UID and the node's zone against the placement inventory. A denied eviction or a probe that finishes too soon does not prove continuity. Sampling cannot rule out shorter interruptions.
+Require `healthy 300` and the completion message from that same Job. Confirm the new UID and the node's zone against the placement inventory. A denied eviction or a probe that finishes too soon does not prove continuity. Reject any foreign target. The checks sample backend membership before eviction and after recovery. They cannot exclude shorter interruptions or temporary routing changes between reads. A write timeout leaves the result unknown. Retain original receipts and reconcile before retrying.
 
 ## Insufficient zones
 
@@ -193,7 +202,7 @@ The continuity Job expires automatically. Never delete a different Job by name. 
 
 ```bash
 jq -n --arg uid "${job_uid:?}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
-  kubectl --context "${EXPECTED_CONTEXT:?}" delete --raw /apis/batch/v1/namespaces/kamiwaza-examples/jobs/service-continuity-check -f - >/dev/null
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s delete --raw /apis/batch/v1/namespaces/kamiwaza-examples/jobs/service-continuity-check -f - >/dev/null
 ```
 
 In the original preview shell, restore only if the exercise revision is still current. Use the saved complete values, not the quickstart file. Review the restoration diff before applying:

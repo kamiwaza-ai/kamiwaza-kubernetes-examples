@@ -98,7 +98,7 @@ Both commands use server dry run, so the case leaves nothing behind.
 ### missing-secret
 
 ```bash
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" create -f cases/missing-secret/failure.yaml -o jsonpath='{.metadata.uid}{"\n"}'
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "${NS}" create -f cases/missing-secret/failure.yaml -o jsonpath='{.metadata.uid}{"\n"}'
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait modeldeployments.serving.kamiwaza.io/failure-missing-secret \
   --for=jsonpath='{.status.conditions[?(@.type=="Ready")].reason}'=ProviderCredentialPending --timeout=2m
 ```
@@ -106,7 +106,7 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait modeldeployments.servi
 For an approved repair, create the Secret from a protected credential file outside the repository. Otherwise stop at `ProviderCredentialPending` and remove only the model. The controller checks the key, not whether the provider accepts its value.
 
 ```bash
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" create secret generic failure-provider-credential \
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "${NS}" create secret generic failure-provider-credential \
   --from-file=credential="${CREDENTIAL_FILE:?set the approved credential path}" -o jsonpath='{.metadata.uid}{"\n"}'
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait modeldeployments.serving.kamiwaza.io/failure-missing-secret \
   --for=jsonpath='{.status.conditions[?(@.type=="Ready")].reason}'=HostedByProvider --timeout=2m
@@ -117,7 +117,7 @@ Require current `Ready=True` with reason `HostedByProvider` and no in-cluster `s
 ### image-pull-failure
 
 ```bash
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" create -f cases/image-pull-failure/failure.yaml -o jsonpath='{.metadata.uid}{"\n"}'
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "${NS}" create -f cases/image-pull-failure/failure.yaml -o jsonpath='{.metadata.uid}{"\n"}'
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait modeldeployments.serving.kamiwaza.io/failure-image-pull \
   --for=jsonpath='{.status.conditions[?(@.type=="Ready")].reason}'=ImagePullBackOff --timeout=5m
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" describe pod -l serving.kamiwaza.ai/deployment-name=failure-image-pull | tail -20
@@ -137,7 +137,7 @@ After checking its UID, delete only `modeldeployment/failure-image-pull`.
 ### unsatisfied-model-placement
 
 ```bash
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" create -f cases/unsatisfied-model-placement/failure.yaml -o jsonpath='{.metadata.uid}{"\n"}'
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "${NS}" create -f cases/unsatisfied-model-placement/failure.yaml -o jsonpath='{.metadata.uid}{"\n"}'
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait modeldeployments.serving.kamiwaza.io/failure-placement \
   --for=jsonpath='{.status.phase}'=NoFit --timeout=5m
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get modeldeployments.serving.kamiwaza.io failure-placement -o jsonpath='{.status.noFit}{"\n"}'
@@ -150,7 +150,7 @@ The `PodScheduled` message contains `Insufficient nvidia.com/gpu`. If a Pod is h
 Remove only `spec.gpuCount` and `spec.requiredVendor` from your test object. The fixture runs `sleep`, so readiness proves placement, not inference.
 
 ```bash
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" patch modeldeployment/failure-placement --type=json \
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "${NS}" patch modeldeployment/failure-placement --type=json \
   -p='[{"op":"test","path":"/spec/gpuCount","value":99},{"op":"test","path":"/spec/requiredVendor","value":"nvidia"},{"op":"remove","path":"/spec/gpuCount"},{"op":"remove","path":"/spec/requiredVendor"}]'
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait modeldeployments.serving.kamiwaza.io/failure-placement \
   --for=condition=Ready --timeout=5m
@@ -160,7 +160,7 @@ After checking its UID, delete only `modeldeployment/failure-placement`. For bot
 
 ## Platform cases
 
-The storage and identity cases change the platform. Use a disposable installation or obtain approval. Change the platform through its Helm release, which owns the `KamiwazaPlatform` (ADR-0066), and repair with `helm rollback`. Use a fresh exclusive window per case. From the independent record set `EXPECTED_CONTEXT`, `OLD_UID`, `MANAGER_NS_UID`, `PLATFORM_SOURCE` and `OPERATOR_SOURCE` to the approved context, platform UID, manager namespace UID and healthy release revisions. Never substitute live revisions on drift. Use the installed chart references and versions:
+The storage and identity cases change the platform. Use a disposable installation or obtain approval. Change the platform through its Helm release, which owns the `KamiwazaPlatform` (ADR-0066), and repair with `helm rollback`. Use a fresh exclusive window per case. From the independent record set `EXPECTED_CONTEXT`, `OLD_UID`, `PLATFORM_NS_UID`, `MANAGER_NS_UID`, `PLATFORM_SOURCE` and `OPERATOR_SOURCE` to the approved context, platform UID, platform namespace UID, manager namespace UID and healthy release revisions. Never substitute live revisions on drift. Use the installed chart references and versions:
 
 ```bash
 set -euo pipefail
@@ -173,6 +173,7 @@ fault=$(mktemp -d)
 printf 'Private recovery receipts: %s\n' "$fault"
 release_guard() {
   local live_uid
+  test "$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s get namespace "$NS" -o jsonpath='{.metadata.uid}')" = "${PLATFORM_NS_UID:?}" || return 1
   live_uid=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$OPERATOR_NS" get deployment kamiwaza-platform-operator -o jsonpath='{.metadata.uid}') || return 1
   jq -e --arg c "${EXPECTED_CONTEXT:?}" --arg ns "$OPERATOR_NS" --arg n "${MANAGER_NS_UID:?}" --arg uid "${live_uid:?}" '
     .context==$c and .namespace==$ns and .namespaceUID==$n and .release=="kamiwaza-platform-operator" and .deploymentUID==$uid' \
@@ -228,7 +229,7 @@ Use a disposable, internal Gateway with no other routes. Do not edit a shared li
 Create only the Gateway with your approved class, internal Service settings and real platform hostname. Confirm `Programmed=True` and no public exposure. Save just the `TLSRoute` as `route-test.yaml`. Name it `diagnosis-route`, point it at the test Gateway and set its only hostname to `mismatch.example.invalid`.
 
 ```bash
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" create -f route-test.yaml -o jsonpath='{.metadata.uid}{"\n"}'
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "${NS}" create -f route-test.yaml -o jsonpath='{.metadata.uid}{"\n"}'
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait tlsroute/diagnosis-route --timeout=2m \
   --for=jsonpath='{.status.parents[0].conditions[?(@.type=="Accepted")].reason}'=NoMatchingListenerHostname
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get tlsroute/diagnosis-route -o yaml
@@ -253,12 +254,16 @@ Require the same parent and a new generation. Both conditions must refer to that
 
 Use only a dedicated manager and disposable platform for this case. The supplied overlay replaces authentication and egress lists and selects `PlatformIssued`. Do not use it where other profiles, destinations or an existing issuer must survive. Inspect the rendered diff and record the two previous revisions before any change.
 
+On a write timeout, keep the receipts and inspect the original target before retrying. The server may have accepted the request.
+
 This case selects a brokered OIDC profile whose issuer host does not resolve. It needs a new admin policy revision in the operator release and a profile selection in the platform release. The overlay declares `adminPolicy.transport`, so the operator release must also set `rbac.transportManager.enabled=true`; the chart refuses to render otherwise.
 
 **Operator gap.** The admin policy schema accepts `BrokeredOIDC` methods, but the identity component has no runtime configurator for them. Any enabled method other than `BuiltInKeycloak` makes `identityAndAccess` report `Blocked` with reason `ProviderIntentUntranslatable` and the message `authentication method type "BrokeredOIDC" has no installed runtime configurator`. That happens before any contact with the issuer. This is not an issuer outage test on this build. Once a configurator exists, verify that restoring the issuer clears the dependency failure without changing the platform spec. Do not infer a retry class from a missing field.
 
 ```bash
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" create secret generic enterprise-oidc-client \
+release_guard "$NS" "$PLATFORM_RELEASE" "$(<"$fault/platform.before")"
+release_guard "$OPERATOR_NS" "$OPERATOR_RELEASE" "$(<"$fault/operator.before")"
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "${NS}" create secret generic enterprise-oidc-client \
   --from-file=client-secret="${OIDC_FILE:?set the approved client secret path}" -o jsonpath='{.metadata.uid}' >"$fault/secret.uid"
 export POLICY_REVISION="$(kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get kamiwazaplatform "${PLATFORM}" -o jsonpath='{.status.adminPolicyRevision}')"
 release_guard "$OPERATOR_NS" "$OPERATOR_RELEASE" "$(<"$fault/operator.before")"
@@ -296,7 +301,7 @@ After both releases are restored, verify no workload references the test Secret.
 ```bash
 uid=$(<"$fault/secret.uid")
 jq -n --arg uid "${uid:?}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
-  kubectl --context "$EXPECTED_CONTEXT" delete --raw "/api/v1/namespaces/$NS/secrets/enterprise-oidc-client" -f - >/dev/null
+  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=30s delete --raw "/api/v1/namespaces/$NS/secrets/enterprise-oidc-client" -f - >/dev/null
 ```
 
 ## Repair rules

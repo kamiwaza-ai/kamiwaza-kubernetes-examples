@@ -94,7 +94,13 @@ run_job() {
   test "$uid" = "$("${k[@]}" --request-timeout=15s get job "$name" -o jsonpath='{.metadata.uid}')" || return 1
   "${k[@]}" --request-timeout=30s logs "job/$name" >"$catalog_receipt.$name.log" || return 1
   if [[ $check == ingest ]]; then
-    jq -ecs --arg id "$input" 'last | select(.run==$id)' "$catalog_receipt.$name.log" >"$catalog_receipt" || return 1
+    jq -Rces --arg id "$input" '
+      def urn: type=="string" and startswith("urn:") and length>4;
+      split("\n") | map(fromjson? | objects | select(.run==$id and
+        ((keys==["run"]) or (keys==["container","run"] and (.container|urn)) or
+         (keys==["container","dataset","run"] and (.container|urn) and (.dataset|urn))))) |
+      last // empty' "$catalog_receipt.$name.log" >"$catalog_receipt.partial" || return 1
+    mv "$catalog_receipt.partial" "$catalog_receipt"
   else
     cat "$catalog_receipt.$name.log"
   fi

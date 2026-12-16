@@ -132,8 +132,17 @@ Stay in the original shell. Resolve the recorded model's owned Ready Pod and ope
         select(.conditions.ready==true and .targetRef.kind=="Pod") | [.targetRef.name,.targetRef.uid,$port]] |
         unique | select(length==1) | .[0] | @tsv')
     read -r name uid port <<<"$target"
-    rs=$("${client[@]}" get pod "${name:?}" -o json | jq -ec --arg uid "${uid:?}" '
-      select(.metadata.uid==$uid and .metadata.deletionTimestamp==null) | .metadata.ownerReferences[] | select(.controller and .kind=="ReplicaSet")')
+    rs=$("${client[@]}" get pod "${name:?}" -o json | jq -ec --arg uid "${uid:?}" --argjson receipt "$created" '
+      def server: [.containers[] | select(.name=="server")] | select(length==1) | .[0];
+      def devices: (. // {}) | with_entries(select(.key=="amd.com/gpu" or .key=="nvidia.com/gpu")) | map_values(tostring);
+      ($receipt.spec.carriedPodTemplate.spec | server) as $expected |
+      ($receipt.spec.gpuCount // 0) as $count |
+      (if $count==0 then {} elif ($receipt.spec.requiredVendor | IN("amd","nvidia")) then
+        {($receipt.spec.requiredVendor+".com/gpu"):($count|tostring)} else error("unknown GPU lane") end) as $devices |
+      (.spec | server) as $server |
+      select(.metadata.uid==$uid and .metadata.deletionTimestamp==null and $server.image==$expected.image and
+        ($server.resources.limits|devices)==$devices and ($server.resources.requests|devices)==$devices) |
+      .metadata.ownerReferences[] | select(.controller and .kind=="ReplicaSet")')
     "${client[@]}" get replicaset "$(jq -er .name <<<"$rs")" -o json |
       jq -e --argjson rs "$rs" --arg owner "$deployment" '.metadata.uid==$rs.uid and any(.metadata.ownerReferences[]; .controller and .uid==$owner)' >/dev/null
     printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$uid" "${port:?}" "$deployment" "$service"
@@ -169,11 +178,7 @@ Stay in the original shell. Resolve the recorded model's owned Ready Pod and ope
 )
 ```
 
-For a GPU lane, check that the device request is on the Pod:
-
-```bash
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get deploy smollm2 -o jsonpath='{.spec.template.spec.containers[0].resources.limits}{"\n"}'
-```
+The check compares the named `server` container on the receiving Pod with the creation receipt before and after streaming. It verifies image and GPU requests and limits, not device utilization. Measure utilization with the site’s device telemetry.
 
 If no device is free, `status.phase` is `NoFit` and `status.noFit.reason` is `insufficient_capacity`. The operator does not fall back to CPU.
 

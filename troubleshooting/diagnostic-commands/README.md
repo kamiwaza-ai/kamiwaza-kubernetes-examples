@@ -198,7 +198,7 @@ kubectl -n "${NS}" get kamiwazaplatform "${PLATFORM}" \
 
 ## Verification
 
-Run the script on a healthy platform. Expect `[OK] <platform> Ready at current generation` and `[OK] all reported components Ready or disabled by plan`. Record the exit status and the summary. A nonzero status means errors. Zero can still include warnings; record and investigate each warning separately.
+Run the script on a healthy platform. Expect `[OK] <platform> Ready at current generation` and `[OK] all reported components Ready, ExternalReady or disabled by plan`. Record the exit status and the summary. A nonzero status means errors. Zero can still include warnings; record and investigate each warning separately.
 
 ## Notes
 

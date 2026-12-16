@@ -45,7 +45,7 @@ set -euo pipefail
 umask 077
 collector_receipts=$(mktemp)
 printf 'Collector receipts: %s\n' "$collector_receipts"
-kubectl --context "${EXPECTED_CONTEXT:?}" create -f collector.yaml -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' >"$collector_receipts"
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s create -f collector.yaml -o jsonpath='{.kind}{" "}{.metadata.name}{" "}{.metadata.uid}{"\n"}' >"$collector_receipts"
 kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples rollout status deployment/otel-collector --timeout=5m
 ```
 
@@ -73,14 +73,14 @@ sink_revision=$(helm --kube-context "$EXPECTED_CONTEXT" upgrade kamiwaza-platfor
 
 ## 3. Select the sink
 
-Only change a dedicated test platform with export disabled. Preserve all other release values.
+Run from `monitoring/platform-observability` in both shells so jq can load [the endpoint checks](../../networking/endpoints.jq). A write timeout leaves the result unknown. Keep creation receipts and reconcile before retrying. Only change a dedicated test platform with export disabled. Preserve all other release values.
 
 ```bash
 COLLECTOR_UID=$(awk '$1=="Deployment" && $2=="otel-collector" {print $3}' "${collector_receipts:?}")
 SERVICE_UID=$(awk '$1=="Service" && $2=="otel-collector" {print $3}' "$collector_receipts")
 collector_client=(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples)
 collector_id() {
-  local pod rs rs_uid uid
+  local pod rs rs_uid uid targets
   pod=$("${collector_client[@]}" get pods -l app.kubernetes.io/name=otel-collector -o json |
     jq -ec 'select(.items|length==1) | .items[0] | select(.metadata.deletionTimestamp==null and .status.containerStatuses[0].ready==true)') || return 1
   uid=$(jq -er .metadata.uid <<<"$pod") || return 1
@@ -91,11 +91,11 @@ collector_id() {
       .metadata.uid==$rs and any(.metadata.ownerReferences[]; .controller and .kind=="Deployment" and .uid==$owner)' >/dev/null || return 1
   test "$("${collector_client[@]}" get deployment otel-collector -o jsonpath='{.metadata.uid}')" = "$COLLECTOR_UID" || return 1
   test "$("${collector_client[@]}" get service otel-collector -o jsonpath='{.metadata.uid}')" = "${SERVICE_UID:?}" || return 1
-  "${collector_client[@]}" get endpointslices -l kubernetes.io/service-name=otel-collector -o json |
-    jq -e --arg service "$SERVICE_UID" --arg pod "${uid:?}" '
-      (.items|length)>0 and all(.items[]; any(.metadata.ownerReferences[]; .kind=="Service" and .uid==$service)) and
-      ([.items[].endpoints[]? | select(.conditions.ready==true) | .targetRef.uid] | unique)==[$pod]' >/dev/null || return 1
-  jq -er '[.metadata.uid,.status.containerStatuses[0].restartCount] | @tsv' <<<"$pod"
+  targets=$("${collector_client[@]}" get endpointslices -l kubernetes.io/service-name=otel-collector -o json |
+    jq -L ../../networking -ec --arg service "$SERVICE_UID" --argjson pod "$pod" '
+      include "endpoints"; ready_targets($service; "kamiwaza-examples"; "otlp-http"; 4318) |
+      select(all(.[]; matches_pod($pod)))') || return 1
+  jq -er --argjson targets "$targets" '[.metadata.uid,.status.containerStatuses[0].restartCount,($targets|tojson)] | @tsv' <<<"$pod"
 }
 shopt -s inherit_errexit
 NS=kamiwaza-examples
@@ -143,7 +143,7 @@ A stream timeout leaves the check incomplete. A deletion timeout leaves cleanup 
 set -euo pipefail
 before=$(collector_id)
 test "$before" = "${recipient:?}"
-probe_uid=$(kubectl --context "${EXPECTED_CONTEXT:?}" create -f telemetry-check.yaml -o jsonpath='{.metadata.uid}')
+probe_uid=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s create -f telemetry-check.yaml -o jsonpath='{.metadata.uid}')
 printf 'Recorded telemetry Job UID: %s\n' "${probe_uid:?}"
 timeout -k 5s 10m kubectl --context "$EXPECTED_CONTEXT" -n kamiwaza-examples logs -f job/telemetry-check --pod-running-timeout=2m || {
   echo 'Incomplete telemetry check. Retain the creation UID and inspect the Job.' >&2
@@ -190,9 +190,9 @@ namespace that your Grafana sidecar watches. For opt-in only, save the actual na
 ```bash
 dashboard_receipt=$(mktemp)
 printf 'Dashboard receipt: %s\n' "$dashboard_receipt"
-kubectl --context "${EXPECTED_CONTEXT:?}" create --dry-run=client -f dashboard.yaml -o json |
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s create --dry-run=client -f dashboard.yaml -o json |
   jq --arg ns "${DASHBOARD_NS:?Set the watched namespace}" '.metadata.namespace=$ns' |
-  kubectl --context "${EXPECTED_CONTEXT:?}" create -f - -o jsonpath='{.metadata.namespace}{" "}{.metadata.uid}{"\n"}' >"$dashboard_receipt"
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s create -f - -o jsonpath='{.metadata.namespace}{" "}{.metadata.uid}{"\n"}' >"$dashboard_receipt"
 ```
 
 ## Sink outage

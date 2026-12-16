@@ -29,6 +29,122 @@ class WorkstationChecks(unittest.TestCase):
     def setUp(self):
         self.state = self.enterContext(tempfile.TemporaryDirectory())
 
+    def guide(self, directory, script, **env):
+        return subprocess.run(['bash', '-euo', 'pipefail', '-c', 'shopt -s inherit_errexit\n' + script],
+                              cwd=ROOT / directory, capture_output=True, text=True, timeout=8,
+                              env=dict(PATH='/usr/bin:/bin', TMPDIR=self.state, EXPECTED_CONTEXT='approved',
+                                       KUBECONFIG='/dev/null', **env))
+
+    def test_gateway_collector_and_core_match_the_actual_destination(self):
+        clients = r"""
+NS=kamiwaza-examples; INSTALLATION_RECORD=$TMPDIR/platform; echo '{"platformUID":"platform"}' >"$INSTALLATION_RECORD"
+route_client=(kubectl); api=(kubectl); selector=app; PLATFORM_UID=platform; API_SERVICE_UID=svc; API_DEPLOYMENT_UID=dep
+ENVOY_SERVICE_UID=svc; ENVOY_SELECTOR='{"app":"edge"}'; ENVOY_TARGET=ingress; ENVOY_PORT=9443
+ENVOY_DEPLOYMENT=edge; ENVOY_DEPLOYMENT_UID=dep
+collector_receipts=$TMPDIR/collector; printf 'Deployment otel-collector dep\nService otel-collector svc\n' >"$collector_receipts"
+admin=(kubectl); operator=manager; ns=system; MANAGER_RECORD=$TMPDIR/manager; sink_revision=2
+printf '{"deploymentUID":"manager","namespaceUID":"system"}' >"$MANAGER_RECORD"
+helm() {
+  case "$*" in
+    *' history '*) echo '[{"status":"deployed","revision":2}]';;
+    *' get values '*) echo '{"adminPolicy":{"observability":{"approvedSinks":[{"name":"scenario-collector","endpoint":"http://otel-collector.kamiwaza-examples.svc.cluster.local:4318","protocol":"http/protobuf"}]}}}';;
+    *) return 1;;
+  esac
+}
+kubectl() {
+  case "$*" in
+    *'get deployment manager'*) echo manager;; *'get namespace system'*) echo system;;
+    *'get service otel-collector'*jsonpath*) echo svc;; *'get deployment otel-collector'*) echo dep;;
+    *'get deployment'*) echo '{"metadata":{"uid":"dep","ownerReferences":[{"kind":"KamiwazaPlatform","controller":true,"uid":"platform"}]}}';;
+    *'get service'*) echo "$SERVICE";; *'get endpointslices'*) echo "$SLICES";;
+    *'get replicasets'*) printf '{"items":[%s]}' "$RS";; *'get replicaset '*) echo "$RS";;
+    *'get pods'*) printf '{"items":[%s]}' "$POD";; *'get pod '*) echo "$POD";; *) return 1;;
+  esac
+}
+"""
+        cases = [('networking/gateway-api-external-access', 'envoy_backends() {', '\nshopt', 'envoy_backends', 'ingress', 9443),
+                 ('monitoring/platform-observability', 'COLLECTOR_UID=$(awk', '\nshopt', '', 'otlp-http', 4318),
+                 ('scheduling/multi-zone', 'api_pods() {', '\noriginal=', 'api_pods', 'http', 7777)]
+        rs = dict(metadata=dict(uid='rs', ownerReferences=[dict(controller=True, kind='Deployment', uid='dep')]))
+        pod = dict(metadata=dict(name='worker', uid='pod', ownerReferences=[dict(controller=True, kind='ReplicaSet', name='rs', uid='rs')]),
+                   spec=dict(containers=[dict(ports=[dict(containerPort=9443)])]),
+                   status=dict(podIPs=[dict(ip='192.0.2.41')], containerStatuses=[dict(ready=True, restartCount=0)],
+                               conditions=[dict(type='Ready', status='True')]))
+        for directory, start, stop, command, name, port in cases:
+            guide = (ROOT / directory / 'README.md').read_text()
+            code = guide[guide.index(start):guide.index(stop, guide.index(start))]
+            if name == 'otlp-http':
+                command = guide[guide.index('manager_now='):guide.index('recipient=$(collector_id)')] + 'recipient=$(collector_id)\n'
+                command += 'ORIGINAL_POD_UID=previous; sleep(){ SECONDS=$((SECONDS+181)); }\n'
+                command += guide[guide.index('deadline=$((SECONDS + 180))'):guide.index('recipient=$replacement')+len('recipient=$replacement')]
+                command += '\ntest "$recipient" = "$(collector_id)"'
+            listener = dict(name=name, protocol='TCP', port=port, targetPort='ingress' if name=='ingress' else port)
+            service = dict(metadata=dict(uid='svc'), spec=dict(selector=dict(app='edge'), ports=[listener]))
+            for fault in ('none', 'address', 'port', 'family', 'foreign'):
+                endpoint = dict(conditions=dict(ready=True), addresses=['192.0.2.42' if fault=='address' else '192.0.2.41'],
+                                targetRef=dict(name='worker', kind='Pod', namespace='kamiwaza-examples', uid='foreign' if fault=='foreign' else 'pod'))
+                slices = dict(items=[dict(metadata=dict(ownerReferences=[dict(kind='Service', uid='svc')]),
+                                          addressType='IPv6' if fault=='family' else 'IPv4', endpoints=[endpoint],
+                                          ports=[dict(listener, port=8888 if fault=='port' else port)])])
+                with self.subTest(name=name, fault=fault):
+                    result = self.guide(directory, clients + code + '\n' + command, RS=json.dumps(rs), POD=json.dumps(pod),
+                                        SERVICE=json.dumps(service), SLICES=json.dumps(slices))
+                    self.assertEqual(result.returncode == 0, fault == 'none', result.stderr)
+
+    def test_stream_uses_receipted_server_container(self):
+        directory = 'models/local-serving'
+        guide = (ROOT / directory / 'README.md').read_text()
+        code = guide[guide.index('  model_backend() {'):guide.index('  backend=$(model_backend)')]
+        clients = r"""
+client=(kubectl); MODEL_UID=model; MODEL_ID=one
+kubectl() {
+  case "$*" in
+    *'get modeldeployment'*) echo '{"metadata":{"uid":"model","generation":1},"spec":{"deploymentId":"one"},"status":{"conditions":[{"type":"Ready","status":"True","observedGeneration":1}]}}';;
+    *'get service'*) echo '{"metadata":{"uid":"svc","ownerReferences":[{"controller":true,"uid":"model"}]},"spec":{"ports":[{"name":"http","port":8080}]}}';;
+    *'get deployment'*) echo '{"metadata":{"uid":"dep","ownerReferences":[{"controller":true,"uid":"model"}]}}';;
+    *'get endpointslices'*) echo '{"items":[{"metadata":{"ownerReferences":[{"kind":"Service","uid":"svc"}]},"ports":[{"name":"http","port":8080}],"endpoints":[{"conditions":{"ready":true},"targetRef":{"kind":"Pod","name":"worker","uid":"pod"}}]}]}';;
+    *'get pod'*) echo "$POD";;
+    *'get replicaset'*) echo '{"metadata":{"uid":"rs","ownerReferences":[{"controller":true,"uid":"dep"}]}}';;
+    *) return 1;;
+  esac
+}
+"""
+        for vendor in ('amd', 'nvidia', 'cpu'):
+            count = int(vendor!='cpu')
+            spec = dict(gpuCount=count, requiredVendor=vendor, carriedPodTemplate=dict(spec=dict(containers=[dict(name='server', image='approved')])))
+            for fault in ('none', 'image', 'device'):
+                resources = {vendor+'.com/gpu': '1'} if count else {}
+                if fault == 'device':
+                    resources = {} if count else {'amd.com/gpu': '1'}
+                server = dict(name='server', image='old' if fault=='image' else 'approved', resources=dict(requests=resources, limits=resources))
+                pod = dict(metadata=dict(uid='pod', ownerReferences=[dict(controller=True, kind='ReplicaSet', uid='rs', name='rs')]),
+                           spec=dict(containers=[dict(name='sidecar'),server]))
+                with self.subTest(vendor=vendor, fault=fault):
+                    result = self.guide(directory, clients + code + '\nmodel_backend', created=json.dumps(dict(spec=spec)), POD=json.dumps(pod))
+                    self.assertEqual(result.returncode == 0, fault=='none', result.stderr)
+
+    def test_failed_catalog_job_keeps_last_valid_checkpoint(self):
+        directory = 'operator/metadata-catalog'
+        guide = (ROOT / directory / 'README.md').read_text()
+        code = guide[guide.index('run_job() {'):guide.index('run_job ingest')]
+        clients = r"""
+catalog_receipt=$TMPDIR/catalog
+kubectl() {
+  case "$*" in
+    *'--dry-run=client'*) echo '{"kind":"Job","metadata":{"generateName":"catalog-ingest-"}}';;
+    *'create -f -'*) cat >/dev/null; echo '{"metadata":{"name":"job1","uid":"job-id"}}';;
+    *'get job'*jsonpath*) echo job-id;;
+    *'get job'*) echo '{"metadata":{"uid":"job-id"},"status":{"conditions":[{"type":"Failed","status":"True"}]}}';;
+    *' logs '*) printf '%s\n' '{"run":"fixture"}' '{"run":"fixture","container":"urn:first"}' 'Traceback (most recent call last):' 'HTTP Error 503' '{"run":"other"}' '{"run":"fixture","container":false}';;
+    *) return 1;;
+  esac
+}
+"""
+        result = self.guide(directory, clients + code + '\nrun_job ingest fixture')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('HTTP Error 503', (Path(self.state)/'catalog.job1.log').read_text())
+        self.assertEqual(json.loads((Path(self.state)/'catalog').read_text()), dict(run='fixture', container='urn:first'))
+
     def test_operator_changes_reject_same_revision_reinstallation(self):
         record = Path(self.state) / 'manager.json'
         record.write_text(json.dumps(dict(context='approved', namespace='kamiwaza-examples-system',
@@ -62,10 +178,54 @@ helm() {
                 with self.subTest(guide=guide, uid=uid):
                     result = run(script, clients, EXPECTED_CONTEXT='approved', MANAGER_RECORD=str(record),
                                  MANAGER_NS_UID='ns', DEPLOYMENT_UID=uid, OP_REV='1',
-                                 NS='tenant', OLD_UID='tenant', PLATFORM='kamiwaza',
+                                 NS='tenant', OLD_UID='tenant', PLATFORM='kamiwaza', PLATFORM_NS_UID='ns',
                                  OPERATOR_NS='kamiwaza-examples-system', ns='kamiwaza-examples-system',
                                  release='kamiwaza-platform-operator')
                     self.assertEqual(result.returncode == 0, uid == 'original', result.stderr)
+
+        # Exercise the published write boundary, not just the standalone guard.
+        text = (ROOT / 'operator/failure-diagnosis/README.md').read_text()
+        start = text.index('release_guard() {')
+        create = text.index('create secret generic enterprise-oidc-client')
+        code = text[start:text.index('\n}', start)+2] + '\n' + text[text.rindex('```bash\n',0,create)+8:text.index('export POLICY_REVISION',create)]
+        clients = clients.replace('echo tenant', 'echo "$TENANT"').replace('config*)', '''*'create secret'*) echo create >>"$TMPDIR/writes"; echo uid ;;
+    *'get namespace tenant'*) echo "$TENANT_NS" ;;
+    config*)''').replace('helm() {', '''helm() {
+  if [[ $* == *'-n tenant '* ]]; then
+    echo '{"namespace":"tenant","name":"kamiwaza","version":1,"info":{"status":"deployed"}}'; return
+  fi''')
+        for failure in ['namespace', 'platform', 'manager', 'revision', 'none']:
+            with self.subTest(failure=failure):
+                for name in ('platform', 'operator'):
+                    (Path(self.state)/(name+'.before')).write_text('2' if failure=='revision' else '1')
+                result = self.guide('operator/failure-diagnosis', clients + code, fault=self.state, MANAGER_RECORD=str(record),
+                                    NS='tenant', PLATFORM_NS_UID='ns', MANAGER_NS_UID='ns', PLATFORM='kamiwaza', OLD_UID='tenant',
+                                    OPERATOR_NS='kamiwaza-examples-system', OPERATOR_RELEASE='kamiwaza-platform-operator',
+                                    PLATFORM_RELEASE='kamiwaza', OIDC_FILE='not-read', TENANT_NS='other' if failure=='namespace' else 'ns',
+                                    TENANT='other' if failure=='platform' else 'tenant', DEPLOYMENT_UID='other' if failure=='manager' else 'original')
+                self.assertEqual((Path(self.state)/'writes').exists(), failure=='none')
+                self.assertEqual(result.returncode==0, failure=='none', result.stderr)
+
+    def test_tlsroute_waits_for_current_parent_only(self):
+        directory = 'networking/gateway-api-external-access'
+        text = (ROOT / directory / 'README.md').read_text()
+        start = text.index('read -r route route_uid')
+        code = text[start:text.index('\ncheck_listener',start)]
+        clients = r"""
+route_client=(kubectl); route_receipt=$TMPDIR; GATEWAY_NAME=edge; NS=tenant; GATEWAY_CONTROLLER=fixture
+printf 'test\tuid\n' >"$TMPDIR/TLSRoute.uid"
+sleep(){ SECONDS=$((SECONDS+100)); }
+kubectl(){
+  if [[ ! -e $TMPDIR/pending ]]; then touch "$TMPDIR/pending"; echo '{"metadata":{"uid":"uid","generation":2}}'; return; fi
+  jq -n --arg mode "$MODE" '{metadata:{uid:(if $mode=="replacement" then "other" else "uid" end),generation:2},status:{parents:[{controllerName:"fixture",parentRef:{name:"edge",sectionName:"platform-tls"},conditions:(["Accepted","ResolvedRefs"] | map({type:.,status:"True",observedGeneration:(if $mode=="stale" then 1 else 2 end)}))}]}}'
+}
+"""
+        for mode in ('ready','stale','replacement'):
+            result = self.guide(directory, clients + code, MODE=mode)
+            self.assertEqual(result.returncode==0, mode=='ready', result.stderr)
+            if mode=='stale':
+                self.assertIn('ResolvedRefs',result.stderr)
+                self.assertIn(self.state,result.stderr)
 
     def test_monitoring_withdrawal_requires_original_objects(self):
         for context, namespace, live in [('other', 'source', 'original'), ('approved', 'other', 'original'),
