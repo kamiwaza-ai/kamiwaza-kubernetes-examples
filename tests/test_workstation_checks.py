@@ -69,7 +69,7 @@ kubectl() {
         rs = dict(metadata=dict(uid='rs', ownerReferences=[dict(controller=True, kind='Deployment', uid='dep')]))
         pod = dict(metadata=dict(name='worker', uid='pod', ownerReferences=[dict(controller=True, kind='ReplicaSet', name='rs', uid='rs')]),
                    spec=dict(containers=[dict(ports=[dict(containerPort=9443)])]),
-                   status=dict(podIPs=[dict(ip='192.0.2.41')], containerStatuses=[dict(ready=True, restartCount=0)],
+                   status=dict(podIPs=[dict(ip='192.0.2.41')], containerStatuses=[dict(name='sidecar',ready=True,restartCount=12),dict(name='collector',ready=True,restartCount=0)],
                                conditions=[dict(type='Ready', status='True')]))
         for directory, start, stop, command, name, port in cases:
             guide = (ROOT / directory / 'README.md').read_text()
@@ -89,7 +89,7 @@ kubectl() {
                 faults.extend(['target','named','changed-name'])
             if name == 'otlp-http':
                 service['spec']['ports'].append(dict(name='metrics', port=8888, protocol='TCP'))
-                faults.append('metrics')
+                faults.extend(['metrics','unready','collector'])
             for fault in faults:
                 endpoint = dict(conditions=dict(ready=True), addresses=['192.0.2.42' if fault=='address' else '192.0.2.41'],
                                 targetRef=dict(name='worker', kind='Pod', namespace='kamiwaza-examples', uid='foreign' if fault=='foreign' else 'pod'))
@@ -109,6 +109,7 @@ kubectl() {
                     ports = [dict(name=name,containerPort=8443),dict(name='unrelated',containerPort=port)]
                 pod['spec']['containers'][0]['ports'] = ports
                 pod['status']['conditions'][0]['status'] = 'False' if fault=='unready' else 'True'
+                pod['status']['containerStatuses'][1]['ready'] = fault!='collector'
                 if fault=='target':
                     live['spec']['ports'][0]['targetPort']=8888
                 target = clients
@@ -337,6 +338,7 @@ helm() {
         clients = r"""
 route_client=(kubectl); route_receipt=$TMPDIR; GATEWAY_NAME=edge; NS=tenant; GATEWAY_CONTROLLER=fixture
 GATEWAY_UID=gateway; PLATFORM_DOMAIN=tenant.example; DNS_TARGET_TYPE=IPAddress; DNS_TARGET=192.0.2.41; touch "$TMPDIR/backends"
+echo '{"name":"platform-tls","protocol":"TLS","port":443,"tls":{"mode":"Passthrough"},"hostname":"tenant.example","allowedRoutes":{"namespaces":{"from":"Same"}}}' >"$TMPDIR/listener.json"
 envoy_backends(){ :; }
 printf 'test\tuid\n' >"$TMPDIR/TLSRoute.uid"
 echo '{"spec":{"hostnames":["tenant.example"],"parentRefs":[{"name":"edge","sectionName":"platform-tls"}],"rules":[{"backendRefs":[{"name":"kamiwaza-envoy","port":9443}]}]}}' >"$TMPDIR/TLSRoute.json"
@@ -344,7 +346,8 @@ sleep(){ SECONDS=$((SECONDS+100)); }
 kubectl(){
   if [[ $* == *'get gateway '* ]]; then
     jq -n --arg mode "$MODE" 'def condition($lost): [{type:"Programmed",status:(if $lost then "False" else "True" end),observedGeneration:1}];
-      {metadata:{uid:"gateway",generation:1},spec:{listeners:[{name:"platform-tls",protocol:"TLS",port:443,tls:{mode:"Passthrough"},hostname:"tenant.example"}]},
+      {metadata:{uid:"gateway",generation:1},spec:{listeners:[{name:"platform-tls",protocol:"TLS",port:443,tls:{mode:"Passthrough"},hostname:"tenant.example",
+        allowedRoutes:(if $mode=="wider" then {namespaces:{from:"All"}} elif $mode=="kinds" then {kinds:[{kind:"HTTPRoute"}]} else {} end)}]},
        status:{addresses:(if $mode=="empty" then [] elif $mode=="multiple" then [{value:"192.0.2.41"},{value:"192.0.2.42"}] else [{type:"IPAddress",value:(if $mode=="address" then "192.0.2.42" else "192.0.2.41" end)}] end),
        conditions:condition($mode=="gateway"),listeners:[{name:"platform-tls",conditions:condition($mode=="listener")} ]}}'
     return
@@ -355,11 +358,13 @@ kubectl(){
   jq -n --slurpfile approved "$TMPDIR/TLSRoute.json" --arg mode "$phase" '{spec:($approved[0].spec | if $mode=="backend" then .rules[0].backendRefs[0].name="other" else . end),metadata:{uid:(if $mode=="replacement" then "other" else "uid" end),generation:2},status:{parents:[{controllerName:"fixture",parentRef:{name:"edge",sectionName:"platform-tls"},conditions:(["Accepted","ResolvedRefs"] | map({type:.,status:(if $mode=="withdrawn" and .=="Accepted" then "False" else "True" end),observedGeneration:(if $mode=="stale" then 1 else 2 end)}) + [{type:"PreviouslyAccepted",status:"True",observedGeneration:2}])}]}}'
 }
 """
-        for mode in ('ready','stale','replacement','backend','withdrawn','gateway','listener','empty','multiple','address'):
+        for mode in ('ready','stale','replacement','backend','withdrawn','gateway','listener','empty','multiple','address','wider','kinds'):
             result = self.guide(directory, clients + code, MODE=mode)
             self.assertEqual(result.returncode==0, mode=='ready', result.stderr)
             if mode=='ready':
                 self.assertIn('Verified DNS target: IPAddress\t192.0.2.41',result.stdout)
+            else:
+                self.assertNotIn('Verified DNS target:',result.stdout)
             if mode=='stale':
                 self.assertIn('ResolvedRefs',result.stderr)
                 self.assertIn(self.state,result.stderr)
@@ -410,6 +415,76 @@ timeout(){
             result = self.guide(directory,clients+sample+'\n'+progress+'\nafter_recovery',MODE=mode)
             self.assertEqual(result.returncode==0,mode=='progress',result.stderr)
         self.assertEqual((Path(self.state)/'recovered').read_text().splitlines(), ['24 240','25 250'])
+
+    def test_dedicated_chart_inputs_before_writes(self):
+        for directory in ('security/authentication','security/certificate-lifecycle','operator/production-secure'):
+            text = (ROOT/directory/'README.md').read_text()
+            start = text.index('case "${CHART_REPOSITORY:')
+            code = text[start:text.index('_record=$(mktemp',start)].rsplit('\n',1)[0]
+            if 'manager_args=(' in text:
+                start = text.index('manager_args=(')
+                code += '\n'+text[start:text.index('helm --kube-context',start)]
+                code += '\nhelm install "${manager_args[@]}"'
+            else:
+                start = text.index('helm --kube-context',text.index('# Operator release:'))
+                code += '\nMODE=platform-issued\n'+text[start:text.index('\nkubectl',start)]
+            for source,version,ok in [('oci://example.invalid/charts','1.2.3',True),('oci://example.invalid/charts','',False),('/pinned','',True)]:
+                result = self.guide(directory,'helm(){ printf "%s\\n" "$@"; }\n'+code,
+                                    CHART_REPOSITORY=source,CHART_VERSION=version,OPERATOR_IMAGE_DIGEST='approved')
+                self.assertEqual(result.returncode==0,ok,result.stderr)
+                args = result.stdout.splitlines()
+                if ok:
+                    self.assertIn('image.pullSecrets=["kamiwaza-image-pull"]',args)
+                    if version:
+                        i = args.index('--version')
+                        self.assertEqual(args[i+1],version)
+                    else:
+                        self.assertNotIn('--version',args)
+                else:
+                    self.assertNotIn('install',args)
+
+    def test_preflight_compares_placement_and_current_zones(self):
+        directory = 'scheduling/multi-zone'
+        text = (ROOT/directory/'README.md').read_text()
+        start = text.index('placed_replicas() {')
+        code = text[start:text.index('```',start)]
+        clients = r"""
+placement=$TMPDIR; api=(kubectl)
+printf 'one\ta\tnode1\tz1\ntwo\tb\tnode2\tz2\n' >"$placement/core-api"
+api_pods(){ jq -n --arg m "$MODE" '[{name:"one",uid:"a",node:"node1"},{name:"two",uid:(if $m=="replaced" then "c" else "b" end),node:(if $m=="moved" then "node1" else "node2" end)}]'; }
+kubectl(){
+  if [[ $* == *'create -f'* ]]; then touch "$placement/$MODE-created"; echo job; return; fi
+  zone=z1
+  if [[ $* == *node2* && $MODE != collapsed ]]; then zone=z2; fi
+  jq -n --arg z "$zone" '{metadata:{labels:{"topology.kubernetes.io/zone":$z}}}'
+}
+"""
+        for mode in ('valid','moved','replaced','collapsed'):
+            result = self.guide(directory,clients+code,MODE=mode)
+            self.assertEqual(result.returncode==0,mode=='valid',result.stderr)
+            self.assertEqual((Path(self.state)/(mode+'-created')).exists(),mode=='valid')
+
+    def test_metrics_recovery_requires_current_samples_and_hpa(self):
+        directory = 'scheduling/application-api-autoscaling'
+        text = (ROOT/directory/'README.md').read_text()
+        start = text.index('restored=$(<')
+        code = text[start:text.index('```',start)].replace('source ../core-target.sh','api=(kubectl)')
+        clients = r"""
+scale_record=$TMPDIR; NS=kamiwaza-examples; echo hpa >"$scale_record/hpa"; echo 1704067200 >"$scale_record/restored"
+api_pods(){ echo '[{"name":"worker","uid":"pod"}]'; }
+kubectl(){
+  if [[ $* == *--raw* ]]; then
+    jq -n --arg m "$MODE" '{items:[{metadata:{namespace:"kamiwaza-examples",name:(if $m=="foreign" then "other" else "worker" end)},timestamp:(if $m=="old" then "2023-01-01T00:00:00Z" else "2024-01-01T00:01:00Z" end),containers:[{usage:{cpu:"200m"}}]}]}'
+  else
+    jq -n --arg m "$MODE" '{metadata:{uid:(if $m=="replaced" then "wrong" else "hpa" end)},status:{conditions:[{type:"ScalingActive",status:"True",lastTransitionTime:(if $m=="stale" then "2023-01-01T00:00:00Z" else "2024-01-01T00:02:00Z" end)}],currentMetrics:[{resource:{name:"cpu",current:{averageUtilization:80}}}]}}'
+  fi
+}
+"""
+        for mode in ('valid','old','foreign','replaced','stale'):
+            result = self.guide(directory,clients+code,MODE=mode)
+            self.assertEqual(result.returncode==0,mode=='valid',result.stderr)
+            if mode=='valid':
+                self.assertIn('2024-01-01T00:01:00Z',result.stdout)
 
     def test_webhook_chart_arguments_do_not_depend_on_quickstart_shell(self):
         directory = 'extensions/http-webhook-connector'

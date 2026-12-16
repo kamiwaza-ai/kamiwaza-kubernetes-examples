@@ -2,7 +2,7 @@
 
 Deploy a native `Extension` with a signed receiver path. The operator verifies the bundle digest and publishes `/hooks` through the platform Envoy edge. Envoy requires platform authorization before the connector validates the webhook signature. A caller that can send only a signature cannot call this protected route.
 
-**Verification:** The [native delivery check](../../VERIFICATION.md#webhook-connector) used a separate client before the queue staging change. The revised queue recovered locally. Admission used the earlier text-log receiver. The SQLite receiver has offline tests only. It still needs admission and a cluster test with the revised bundle and check Job.
+**Verification:** The [native delivery check](../../VERIFICATION.md#webhook-connector) used a separate client before the queue staging change. The revised queue recovered locally. Admission used the earlier text-log receiver and the four-phase `urlopen` Job in `receipt-inputs-4b3fa98.tar`. The SQLite receiver and direct, no-redirect Job both need admission and a cluster test with the revised bundle.
 
 ## Prerequisites
 

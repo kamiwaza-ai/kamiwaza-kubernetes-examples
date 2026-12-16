@@ -102,6 +102,9 @@ case "${GATEWAY_MODE:?Choose fresh or existing}" in
     test "$("${route_client[@]}" --request-timeout=15s get gateway "$GATEWAY_NAME" -o jsonpath='{.metadata.uid}')" = "${GATEWAY_UID:?}" ;;
   *) exit 1 ;;
 esac
+yq -o=json 'select(.kind=="Gateway")' gateway.local.yaml |
+  jq -se 'select(length==1) | [.[0].spec.listeners[] | select(.name=="platform-tls")] |
+    select(length==1) | .[0] | select((.allowedRoutes.namespaces.from // "Same")=="Same")' >"$route_receipt/listener.json"
 for kind in "${resources[@]}"; do
   yq -o=json "select(.kind==\"$kind\")" gateway.local.yaml |
     jq -se --arg n "$NS" 'select(length==1) | .[0] | select(.metadata.namespace==$n)' >"$route_receipt/$kind.json"
@@ -109,7 +112,7 @@ for kind in "${resources[@]}"; do
 done
 ```
 
-Use Mike Farah yq v4. For `fresh`, review both new resources. For `existing`, set `GATEWAY_NAME` and `GATEWAY_UID` from the owner's record before preview. Review **only** the new TLSRoute, including its parent name, allowed namespace, listener and hostname with the Gateway administrator. Never patch or delete that Gateway. Stop on conflict. After approval in the same shell:
+Use Mike Farah yq v4. For `fresh`, review both new resources. For `existing`, set `GATEWAY_NAME` and `GATEWAY_UID` from the owner's record before preview. For either mode, have the Gateway administrator approve `listener.json` from the local manifest, including TLS settings, `Same` namespace attachment and allowed route kinds. For an existing Gateway, match its approved listener in that file without submitting a Gateway. Review the new TLSRoute, including its parent name, namespace and hostname. Never patch or delete that Gateway. Stop on conflict. After approval in the same shell:
 
 ```bash
 approved_route() {
@@ -132,7 +135,10 @@ route_accepted() {
 check_listener() {
   "${route_client[@]}" --request-timeout=15s get gateway "$GATEWAY_NAME" -o json |
     jq -er --arg uid "${GATEWAY_UID:?}" --arg host "${PLATFORM_DOMAIN:?}" --arg phase "$1" \
-      --arg type "${DNS_TARGET_TYPE:?}" --arg address "${DNS_TARGET:?}" '
+      --arg type "${DNS_TARGET_TYPE:?}" --arg address "${DNS_TARGET:?}" --slurpfile approved "$route_receipt/listener.json" '
+      def effective:
+        .allowedRoutes.namespaces.from //= "Same" |
+        .allowedRoutes.kinds |= ((. // []) | map(.group //= "gateway.networking.k8s.io") | sort_by(.group,.kind));
       .metadata.generation as $g |
       def programmed: any(.conditions[]?; .type=="Programmed" and .status=="True" and .observedGeneration==$g);
       select($phase=="preview" or (($g|type)=="number" and (.status|programmed) and
@@ -140,7 +146,8 @@ check_listener() {
         (.status.addresses[0].type // "IPAddress")==$type and .status.addresses[0].value==$address and
         any(.status.listeners[]?; .name=="platform-tls" and programmed))) |
       select(.metadata.uid==$uid and .metadata.deletionTimestamp==null and any(.spec.listeners[];
-        .name=="platform-tls" and .protocol=="TLS" and .port==443 and .tls.mode=="Passthrough" and .hostname==$host)) |
+        .name=="platform-tls" and .protocol=="TLS" and .port==443 and .tls.mode=="Passthrough" and .hostname==$host and
+        (.allowedRoutes.namespaces.from // "Same")=="Same" and effective==($approved[0]|effective))) |
       if $phase=="preview" then "Listener matched" else [.status.addresses[0] | (.type // "IPAddress"),.value] | @tsv end'
 }
 for kind in "${resources[@]}"; do

@@ -43,21 +43,34 @@ Run one variant at a time. Reuse the quickstart chart inputs, pull and license S
 set -euo pipefail
 umask 077
 test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
+case "${CHART_REPOSITORY:?Set the reviewed quickstart chart source}" in
+  oci://*) chart_version_args=(--version "${CHART_VERSION:?Set the exact reviewed chart version}") ;;
+  /*) chart_version_args=() ;;
+  *) echo 'Use the approved OCI source or absolute pinned chart directory.' >&2; exit 1 ;;
+esac
+: "${OPERATOR_IMAGE_DIGEST:?Set the approved operator image digest}"
+helm show chart "${CHART_REPOSITORY}/kamiwaza-platform-operator" "${chart_version_args[@]}" >/dev/null
+helm show chart "${CHART_REPOSITORY}/kamiwaza-platform" "${chart_version_args[@]}" >/dev/null
 cert_record=$(mktemp -d)
 printf 'Private exercise record: %s\n' "$cert_record"
 export MODE=platform-issued   # or external-controller, administrator-supplied
 export NS=kw-cert-platform    # or kw-cert-controller, kw-cert-supplied
 cd security/certificate-lifecycle
 
-declared=$(kubectl --context "${EXPECTED_CONTEXT:?}" create --dry-run=client -f "variants/$MODE/namespace.yaml" -o jsonpath='{.metadata.name}')
+declared=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s create --dry-run=client -f "variants/$MODE/namespace.yaml" -o jsonpath='{.metadata.name}')
 test "$declared" = "$NS"
-kubectl --context "${EXPECTED_CONTEXT:?}" create -f "variants/$MODE/namespace.yaml"
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s create -f "variants/$MODE/namespace.yaml" -o jsonpath='{.metadata.uid}' >"$cert_record/tenant"
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s create namespace kamiwaza-examples-system -o jsonpath='{.metadata.uid}' >"$cert_record/manager"
 ```
 
-Create only the required pull and license Secrets through the approved private procedure. Stop if a release already exists.
+In the new tenant, provision the required pull and license Secrets. Provision `kamiwaza-image-pull` separately in the new manager namespace through the approved private procedure. Keep the same shell. Stop if a release already exists.
 
 ```bash
 
+for pair in "$NS:tenant" kamiwaza-examples-system:manager; do
+  uid=$(<"$cert_record/${pair#*:}")
+  test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace "${pair%:*}" -o jsonpath='{.metadata.uid}')" = "${uid:?}"
+done
 # Operator release: the manager and the variant policy.
 helm --kube-context "${EXPECTED_CONTEXT:?}" install kamiwaza-platform-operator \
   "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
@@ -96,15 +109,18 @@ Review and protect both receipts against the expected claims and generated Secre
 # The handshake check.
 set -euo pipefail
 handshake() {
-  local job name uid
-  job=$(kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" create -f "variants/$MODE/certificate-checks.yaml" -o json) || return 1
+  local job name uid result
+  job=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "$NS" create -f "variants/$MODE/certificate-checks.yaml" -o json) || return 1
   name=$(jq -er .metadata.name <<<"$job") || return 1
   uid=$(jq -er .metadata.uid <<<"$job") || return 1
   printf '%s\n' "$uid" >"$cert_record/$name.uid" || return 1
   printf 'Check Job: %s UID %s\n' "$name" "$uid" >&2
   kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" wait --for=condition=complete "job/$name" --timeout=5m >&2 || return 1
-  kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" logs "job/$name" || return 1
-  test "$uid" = "$(kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" get job "$name" -o jsonpath='{.metadata.uid}')"
+  result=$(timeout -k 5s 30s kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$NS" logs "job/$name") || {
+    echo "Handshake log incomplete. Keep $cert_record/$name.uid" >&2; return 1
+  }
+  test "$uid" = "$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$NS" get job "$name" -o jsonpath='{.metadata.uid}')" || return 1
+  printf '%s\n' "$result"
 }
 handshake
 ```
@@ -114,11 +130,11 @@ The check completes one TLS handshake to the platform domain with only the publi
 Read the transport state:
 
 ```bash
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "${NS}" get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
   -o jsonpath='{range .status.components[?(@.name=="trust")]}{.state}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get configmap kamiwaza-trust-bundle \
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "${NS}" get configmap kamiwaza-trust-bundle \
   -o jsonpath='{.metadata.labels.transport\.kamiwaza\.ai/bundle-digest}{"\t"}{.metadata.labels.transport\.kamiwaza\.ai/policy-revision}{"\n"}'
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system get configmap \
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples-system get configmap \
   "kamiwaza-${NS}-kamiwaza-authority-generations" -o jsonpath='{.data}' | jq -r 'keys[]'
 ```
 
@@ -136,8 +152,8 @@ Apply one request with a field manager that Helm does not use:
 
 ```bash
 sed "s/namespace: kw-cert-platform/namespace: ${NS}/" rotation/renew-certificate.yaml |
-  kubectl --context "${EXPECTED_CONTEXT:?}" apply --server-side --field-manager=platform-operator-user -f -
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s apply --server-side --field-manager=platform-operator-user -f -
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "${NS}" get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
   -o jsonpath='{range .status.components[?(@.name=="trust")]}{.state}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
 ```
 
@@ -147,8 +163,8 @@ Reapplying an unchanged request does not start another operation. Before repeati
 
 ```bash
 sed "s/namespace: kw-cert-platform/namespace: ${NS:?select the same namespace}/" rotation/clear-request.yaml |
-  kubectl --context "${EXPECTED_CONTEXT:?}" apply --server-side --field-manager=platform-operator-user -f -
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get kamiwazaplatform kamiwaza -o json |
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s apply --server-side --field-manager=platform-operator-user -f -
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "${NS}" get kamiwazaplatform kamiwaza -o json |
   jq -e '(.metadata.annotations // {}) | has("transport.kamiwaza.ai/rotate-authority") or has("transport.kamiwaza.ai/rotate-operation") | not'
 ```
 
@@ -160,7 +176,7 @@ For key replacement, select a listener whose leaf is issued by the **Server** au
 before=$(handshake)
 printf '%s\n' "$before"
 sed "s/namespace: kw-cert-platform/namespace: ${NS}/" rotation/replace-key.yaml |
-  kubectl --context "${EXPECTED_CONTEXT:?}" apply --server-side --field-manager=platform-operator-user -f -
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s apply --server-side --field-manager=platform-operator-user -f -
 ```
 
 Wait for the approved window. Watch the authority ledger and trust component, not just platform Ready. Stop at the approved window's deadline and report incomplete if deferred or if evidence is missing. Record the replacement Server generation, the overlap with the retiring anchor, consumer adoption and final retirement. Require a different generation for this request, a new issuer fingerprint and `TransportReady` after retirement. Compare each with the issuer's records. Do not count an unrelated ledger update.
@@ -184,7 +200,7 @@ When another party holds the key (`ControllerIssued`, `AdministratorSupplied`), 
 Restart the manager once during replacement:
 
 ```bash
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system rollout restart deployment/kamiwaza-platform-operator
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n kamiwaza-examples-system rollout restart deployment/kamiwaza-platform-operator
 ```
 
 Reconciliation resumes the observed phase from the ledger ConfigMap, without duplicate key generation or early anchor retirement. Malformed input, trust mismatch, and issuer timeout keep the last valid identity and report a cause-specific reason.

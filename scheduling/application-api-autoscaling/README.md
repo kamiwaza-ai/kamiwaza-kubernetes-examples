@@ -187,13 +187,37 @@ operator owns the Deployment and resets the change.
 
 Only on a dedicated cluster, confirm that no unrelated consumer uses the adapter. Record its original deployment, replicas, configuration and healthy Metrics API response. Prepare the approved restore procedure in a second session before stopping it. Skip the disruption if you cannot restore it independently.
 
-While CPU metrics are absent, check the HPA condition and last replica count. Restore the adapter to the recorded settings even if the check fails. Before removing the HPA, require the Metrics API to return fresh Pod samples, `ScalingActive=True` and a new CPU reading. Compare the sample timestamps with the outage interval. Check any other approved consumers as well.
+While CPU metrics are absent, check the HPA condition and last replica count. Restore the adapter to the recorded settings even if the check fails. Before removing the HPA, require the Metrics API to return fresh Pod samples, `ScalingActive=True` and a new CPU reading. Use synchronized UTC clocks. Immediately after restoring the adapter, record the restoration time. Check any other approved consumers as well. In the original shell:
 
 ```bash
-kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples top pods
-kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get hpa/application-api -o json |
-  jq -e 'any(.status.conditions[]; .type == "ScalingActive" and .status == "True") and
-    any(.status.currentMetrics[]; .resource.name == "cpu" and .resource.current.averageUtilization != null)'
+date -u +%s >"${scale_record:?}/restored"
+```
+
+Once new metrics arrive, run the following without resetting the restoration time. Require newer PodMetrics for every verified replica and a transition back to active on the same HPA. If the outage did not cause an observable transition, mark recovery inconclusive. The HPA does not expose the exact source samples it used.
+
+```bash
+set -euo pipefail
+restored=$(<"${scale_record:?}/restored")
+hpa_uid=$(<"$scale_record/hpa")
+source ../core-target.sh
+replicas=$(api_pods)
+"${api[@]}" get --raw "/apis/metrics.k8s.io/v1beta1/namespaces/$NS/pods" |
+  jq -e --argjson pods "$replicas" --argjson restored "${restored:?}" --arg ns "$NS" '
+    .items as $items | [$pods[] | . as $p |
+      [$items[] | select(.metadata.name==$p.name and .metadata.namespace==$ns)] |
+      if length==1 then .[0] else error("missing or duplicate PodMetrics") end |
+      (.timestamp | fromdateiso8601) as $time |
+      if ($time>$restored and $time<=now and (.containers|length)>0 and all(.containers[]; .usage.cpu!=null))
+      then {name:$p.name,uid:$p.uid,timestamp} else error("missing or stale CPU sample") end] | select(length>0)' |
+  tee "$scale_record/metrics.json"
+"${api[@]}" get hpa/application-api -o json |
+  jq -e --arg uid "${hpa_uid:?}" --argjson restored "$restored" '
+    select(.metadata.uid==$uid and .metadata.deletionTimestamp==null and
+      any(.status.conditions[]; .type=="ScalingActive" and .status=="True" and
+        ((.lastTransitionTime | fromdateiso8601) as $time | $time>$restored and $time<=now))) |
+    .status.currentMetrics[] | select(.resource.name=="cpu" and .resource.current.averageUtilization!=null)' |
+  tee "$scale_record/cpu.json"
+api_pods | jq -e --argjson old "$replicas" 'sort_by(.uid)==($old|sort_by(.uid))'
 ```
 
 ## Cleanup

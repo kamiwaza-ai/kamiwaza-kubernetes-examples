@@ -127,8 +127,20 @@ Start a fresh probe only after this preflight on a disposable installation. Stop
 ```bash
 set -euo pipefail
 source ../core-target.sh
-original=$(api_pods)
-jq -e 'select(length >= 2)' <<<"$original"
+placed_replicas() {
+  local current node zone
+  current=$(api_pods) || return 1
+  jq -er '.[] | [.name,.uid,.node] | @tsv' <<<"$current" |
+    while read -r pod uid node; do
+      zone=$("${api[@]}" get node "${node:?}" -o json |
+        jq -er '.metadata.labels["topology.kubernetes.io/zone"] | strings | select(length>0)') || exit 1
+      printf '%s\t%s\t%s\t%s\n' "$pod" "$uid" "$node" "$zone"
+    done | sort >"$placement/current" || return 1
+  sort "$placement/core-api" | cmp - "$placement/current" || return 1
+  test "$(cut -f4 "$placement/current" | sort -u | wc -l)" -ge 2 || return 1
+  printf '%s\n' "$current"
+}
+original=$(placed_replicas) || { echo "Placement changed. Keep $placement; do not submit." >&2; exit 1; }
 job_uid=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s create -f service-continuity-check.yaml -o jsonpath='{.metadata.uid}')
 printf '%s\n' "${job_uid:?}" >"$placement/probe.uid"
 ```
@@ -149,7 +161,9 @@ sample() {
   timeout -k 5s 30s "${api[@]}" logs job/service-continuity-check | tail -1 |
     awk '/^healthy [1-9][0-9]* [1-9][0-9]*$/ {print $2, $3; ok=1} END {exit !ok}'
 }
-api_pods | jq -e --argjson old "$original" 'sort_by(.uid)==($old|sort_by(.uid))' >/dev/null
+placed_replicas | jq -e --argjson old "$original" 'sort_by(.uid)==($old|sort_by(.uid))' >/dev/null || {
+  echo "Placement inconclusive. Keep $placement; do not evict." >&2; exit 1
+}
 start=$(sample)
 read -r first first_ns <<<"$start"
 test "${first:?Wait for the first success}" -lt 300

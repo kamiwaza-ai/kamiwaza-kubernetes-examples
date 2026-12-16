@@ -82,7 +82,9 @@ collector_client=(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15
 collector_id() {
   local pod rs rs_uid uid targets
   pod=$("${collector_client[@]}" get pods -l app.kubernetes.io/name=otel-collector -o json |
-    jq -ec 'select(.items|length==1) | .items[0] | select(.metadata.deletionTimestamp==null and .status.containerStatuses[0].ready==true)') || return 1
+    jq -ec 'select(.items|length==1) | .items[0] | select(.metadata.deletionTimestamp==null and
+      any(.status.conditions[]?; .type=="Ready" and .status=="True") and
+      any(.status.containerStatuses[]?; .name=="collector" and .ready==true))') || return 1
   uid=$(jq -er .metadata.uid <<<"$pod") || return 1
   rs=$(jq -ec '.metadata.ownerReferences[] | select(.controller and .kind=="ReplicaSet")' <<<"$pod") || return 1
   rs_uid=$(jq -er .uid <<<"$rs") || return 1
@@ -100,7 +102,7 @@ collector_id() {
       include "endpoints"; (ready_targets($service; "kamiwaza-examples"; "otlp-http"; 4318) +
         ready_targets($service; "kamiwaza-examples"; "metrics"; 8888)) |
       select(all(.[]; matches_pod($pod)))') || return 1
-  jq -er --argjson targets "$targets" '[.metadata.uid,.status.containerStatuses[0].restartCount,($targets|tojson)] | @tsv' <<<"$pod"
+  jq -er --argjson targets "$targets" '[.metadata.uid,(.status.containerStatuses[] | select(.name=="collector") | .restartCount),($targets|tojson)] | @tsv' <<<"$pod"
 }
 shopt -s inherit_errexit
 NS=kamiwaza-examples
