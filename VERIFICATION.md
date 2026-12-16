@@ -23,7 +23,7 @@ Of 63 previous entries, 12 were retired, not passed:
 
 ## Independent review record
 
-On 2026-12-15 the independent reviewer declined `71f5daf`. The following corrections were included in the local `9fa7193` snapshot. A fresh review of `9fa7193` also declined it. The most recent independent decision before these edits was **not ready to ship** on `de1fdad` (2026-12-16). Later corrections do not inherit approval. No new live qualification occurred.
+On 2026-12-15 the independent reviewer declined `71f5daf`. The following corrections were included in the local `9fa7193` snapshot. A fresh review of `9fa7193` also declined it. The most recent independent decision before these edits was **not ready to ship** on `3005964` (2026-12-16). Later corrections do not inherit approval. No new live qualification occurred.
 
 | Prior finding | Correction checked offline at `9fa7193`                                           | Still needs live evidence  |
 | ------------- | --------------------------------------------------------------------------------- | -------------------------- |
@@ -43,7 +43,7 @@ On 2026-12-15 the independent reviewer declined `71f5daf`. The following correct
 
 ### Subsequent decisions
 
-Each row names the snapshot judged, not a verdict on the following changes. All findings were accepted. The corrected snapshots through `de1fdad` received another independent review. The last row describes this revision, pending independent review. The checks below used local fixtures, not new cluster operations. Earlier route, collector and Pod shell checks were one-off runs. The workstation suite now exercises those published checks.
+Each row names the snapshot judged, not a verdict on the following changes. All findings were accepted. The corrected snapshots through `3005964` received another independent review. The last row describes this revision, pending independent review. The checks below used local fixtures, not new cluster operations. Earlier route, collector and Pod shell checks were one-off runs. The workstation suite now exercises those published checks.
 
 | Reviewed snapshot | Independent decision | Corrections and offline check                                                                                                                                                       | Remaining live prerequisite                                                             |
 | ----------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
@@ -54,7 +54,26 @@ Each row names the snapshot judged, not a verdict on the following changes. All 
 | `009fbc8`         | No, 10 findings      | `ee06016`: checked route creation, collector and manager inputs, proxy keys, incident counts, renderer diagnostics and terminal Jobs. Added the secure manifest to the Job receipt. | Route exposure, collector traffic and incident capture                                  |
 | `ee06016`         | No, 11 findings      | `08d06ac`: checked service and collector identities before exposure, manager readiness, grant withdrawal, private previews and scoped telemetry.                                    | Live routing, sink activation, Loki and fresh dashboard imports                         |
 | `08d06ac`         | No, 14 findings      | `de1fdad`: pseudonymize agent labels, check route endpoints and active sinks, bind model streams to owned Pods, save partial catalog results and reject redirected health checks.   | Real routing, export, model traffic, catalog recovery and reporting database deployment |
-| `de1fdad`         | No, 11 findings      | Current changes: verify serving addresses, device requests, route status and OIDC targets; recover mixed Job logs and bound writes.                                                 | Admission of the new Job, real endpoint transitions and accelerator use                 |
+| `de1fdad`         | No, 11 findings      | `3005964`: verify serving addresses, device requests, route status and OIDC targets; recover mixed Job logs and bound writes.                                                       | Admission of the new Job, real endpoint transitions and accelerator use                 |
+| `3005964`         | No, 9 findings       | Current changes: compare live route intent, verify database, model and telemetry destinations, check policy before setup, preserve interrupted logs and label submissions.          | Live routing, reporting access, model traffic, telemetry and ambiguous writes           |
+
+### Checks for findings against `de1fdad`
+
+All eleven were accepted and addressed in `3005964`. Run `python3 -m unittest discover -s tests -p test_workstation_checks.py` for the fixtures below. The inventory command is `python3 -m unittest discover -s tests -p test_scenario_inventory.py`. Manual comparisons are not automated checks.
+
+| Finding                               | Correction and result                                                                             | Still requires             |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------- | -------------------------- |
+| F1: Envoy address drift               | Gateway, collector and Core fixture rejected different Pod addresses and families.                | Gateway traffic            |
+| F2: OIDC disclosure after replacement | Operator fixture observed zero Secret writes on changed namespace, platform, manager or revision. | Dedicated manager          |
+| F3: Mixed catalog logs                | Failed Job fixture recovered the matching URN before the traceback.                               | Live ingestion failure     |
+| F4: OTLP port drift                   | Collector fixture rejected a different resolved port.                                             | Real export                |
+| F5: Continuity evidence               | Inventory passed. Both multi-zone entries now distinguish the earlier admitted Job.               | Current Job admission      |
+| F6: Server lane mismatch              | Model fixture rejected changed images and device requests.                                        | Accelerator utilization    |
+| F7: Unrelated continuity responder    | Core fixture rejected endpoints outside the verified set.                                         | Three zones                |
+| F8: Pending parent                    | Route fixture accepted delayed current status, not stale status.                                  | Gateway controller         |
+| F9: Unbounded writes                  | Manual Bash parsing and deadline inspection passed.                                               | Interrupted cluster writes |
+| F10: Missing replay inputs            | Workstation suite passed with the published guide and jq inputs.                                  | Site-specific behavior     |
+| F11: Diagnostic success line          | Manual comparison matched the healthy external-component output.                                  | Live diagnostics           |
 
 ## Offline receipt revisions
 

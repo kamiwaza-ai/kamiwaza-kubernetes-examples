@@ -15,21 +15,21 @@ Deploy a native `Extension` with a signed receiver path. The operator verifies t
 
 ```bash
 set -euo pipefail
-kubectl --context "${EXPECTED_CONTEXT:?}" create -f namespace.yaml
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s create -f namespace.yaml
 (
   umask 077
   keyfile=$(mktemp)
   trap 'rm -f "$keyfile"' EXIT
   openssl rand -hex 32 | tr -d '\n' > "$keyfile"
-  kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook create secret generic webhook-signing \
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n kw-webhook create secret generic webhook-signing \
     --from-file=WEBHOOK_SECRET="$keyfile"
 )
 kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook annotate secret webhook-signing \
   extensions.kamiwaza.ai/bound-extension=webhook-connector \
   extensions.kamiwaza.ai/bound-package-digest=sha256:6c0cd7812c6615c780448827a0c9569dd5bdcc2bbbf87a3da97f816404c01bc1
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook create secret generic webhook-check-credential \
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n kw-webhook create secret generic webhook-check-credential \
   --from-file=token="${WEBHOOK_TOKEN_FILE:?Set the authorized lab token file}"
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook create configmap edge-ca \
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n kw-webhook create configmap edge-ca \
   --from-file=ca.crt="${EDGE_CA_FILE:?Set the approved internal edge CA file}"
 ```
 
@@ -67,11 +67,13 @@ umask 077
 checks=$(mktemp -d)
 printf 'Private Job receipts: %s\n' "$checks"
 check_delivery() {
-  local job receipt uid
-  receipt=$(kubectl --context "${EXPECTED_CONTEXT:?}" create --dry-run=client -f webhook-check.yaml -o json |
-    jq --arg phase "$1" --arg key "$2" \
-      '.spec.template.spec.containers[0].env += [{name:"CHECK_PHASE",value:$phase},{name:"EVENT_KEY",value:$key}]' |
-    kubectl --context "${EXPECTED_CONTEXT:?}" create -f - -o json | jq -e '{name:.metadata.name,uid:.metadata.uid}')
+  local job receipt uid run
+  run=$(openssl rand -hex 16)
+  printf '%s\t%s\n' "${run:?}" "$1" >>"$checks/submissions"
+  receipt=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s create --dry-run=client -f webhook-check.yaml -o json |
+    jq --arg phase "$1" --arg key "$2" --arg run "$run" \
+      '.metadata.labels["examples.kamiwaza.ai/run"]=$run | .spec.template.spec.containers[0].env += [{name:"CHECK_PHASE",value:$phase},{name:"EVENT_KEY",value:$key}]' |
+    kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s create -f - -o json | jq -e '{name:.metadata.name,uid:.metadata.uid}')
   job=$(jq -er .name <<<"$receipt")
   uid=$(jq -er .uid <<<"$receipt")
   printf '%s\n' "$receipt" >"$checks/$job.json"
@@ -87,6 +89,8 @@ check_delivery() {
 kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook rollout status deployment/webhook-receiver --timeout=5m
 check_delivery normal "$(openssl rand -hex 16)"
 ```
+
+On a write timeout, keep the receipts. Match each ID in `submissions` to Jobs in `kw-webhook` by the label `examples.kamiwaza.ai/run`. Reconcile the generated name, UID and receiver result with the administrator before retrying. A lost response does not mean delivery failed. Never delete by label.
 
 The receiver now uses a SQLite primary key on a fresh retained volume with local filesystem locking. Preserve any earlier text log separately. The concurrent retry check is offline only.
 
@@ -142,7 +146,7 @@ current=$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook get job "$name
 if [[ -n $current ]]; then
   test "$current" = "${uid:?}"
   jq -n --arg uid "$uid" '{apiVersion:"v1",kind:"DeleteOptions",propagationPolicy:"Foreground",preconditions:{uid:$uid}}' |
-    kubectl --context "${EXPECTED_CONTEXT:?}" delete --raw "/apis/batch/v1/namespaces/kw-webhook/jobs/$name" -f - >/dev/null
+    kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s delete --raw "/apis/batch/v1/namespaces/kw-webhook/jobs/$name" -f - >/dev/null
   kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook wait --for=delete "job/$name" --timeout=2m
 fi
 kubectl --context "${EXPECTED_CONTEXT:?}" -n kw-webhook get pods -l "batch.kubernetes.io/controller-uid=$uid" -o json | jq -e '.items==[]'

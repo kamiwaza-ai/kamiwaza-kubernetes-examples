@@ -121,12 +121,16 @@ Stay in the model creation shell. Do not reuse another terminal's forward. This 
     deployment=$("${client[@]}" get deployment smollm2 -o json |
       jq -er --arg uid "$MODEL_UID" 'select(any(.metadata.ownerReferences[]; .controller and .uid==$uid)) | .metadata.uid')
     target=$("${client[@]}" get endpointslices -l kubernetes.io/service-name=smollm2 -o json |
-      jq -er --argjson svc "$service" '[.items[] | select(any(.metadata.ownerReferences[]; .kind=="Service" and .uid==$svc.uid)) |
-        (.ports[] | select(.name==$svc.port) | .port) as $port | .endpoints[] |
-        select(.conditions.ready==true and .targetRef.kind=="Pod") | [.targetRef.name,.targetRef.uid,$port]] |
-        unique | select(length==1) | .[0] | @tsv')
-    read -r name uid port <<<"$target"
-    rs=$("${client[@]}" get pod "${name:?}" -o json | jq -ec --arg uid "${uid:?}" '
+      jq -L ../../networking -ec --arg ns "$NS" --argjson svc "$service" --argjson receipt "$created" '
+        include "endpoints"; select($receipt.spec.servicePort==8080 and
+          any($receipt.spec.carriedPodTemplate.spec.containers[]; .name=="server" and
+            any(.ports[]; .containerPort==8080 and (.protocol // "TCP")=="TCP"))) |
+        ready_targets($svc.uid; $ns; $svc.port; 8080) | select((map(.uid)|unique|length)==1)')
+    read -r name uid port < <(jq -er '.[0] | [.name,.uid,.port] | @tsv' <<<"$target")
+    rs=$("${client[@]}" get pod "${name:?}" -o json | jq -L ../../networking -ec --argjson targets "$target" --arg uid "${uid:?}" '
+      include "endpoints";
+      . as $pod | select(all($targets[]; matches_pod($pod)) and
+        any(.spec.containers[]; .name=="server" and any(.ports[]; .containerPort==8080 and (.protocol // "TCP")=="TCP"))) |
       select(.metadata.uid==$uid and .metadata.deletionTimestamp==null) | .metadata.ownerReferences[] | select(.controller and .kind=="ReplicaSet")')
     "${client[@]}" get replicaset "$(jq -er .name <<<"$rs")" -o json |
       jq -e --argjson rs "$rs" --arg owner "$deployment" '.metadata.uid==$rs.uid and any(.metadata.ownerReferences[]; .controller and .uid==$owner)' >/dev/null

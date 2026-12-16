@@ -34,6 +34,7 @@ REMOVE=false
 DATABASE=false
 READER=grafana_reader
 REPORTING_SQL="$(dirname "$0")/reporting.sql"
+ENDPOINTS_DIR="$(dirname "${BASH_SOURCE[0]}")/../../../networking"
 # Marks every object this script creates, and names the install it serves.
 INSTALL_LABEL=monitoring.kamiwaza.ai/extension
 SOURCE_LABEL=monitoring.kamiwaza.ai/source
@@ -98,14 +99,19 @@ running_db_pod() {
 }
 
 check_reporting_target() {
-  local target
+  local target service pod
   target=$(running_db_pod "$ext") || return 1
   [[ $target == "$db_record" ]] || return 1
-  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NAMESPACE" get endpointslices.discovery.k8s.io \
-    -l "kubernetes.io/service-name=$ext-reporting-db" -o json |
-    jq -e --arg uid "$db_uid" '[.items[].endpoints[]] |
-      length>0 and all(.targetRef.kind=="Pod" and .targetRef.uid==$uid and
-        .conditions.ready==true and .conditions.terminating!=true)' >/dev/null
+  read -r _ _ _ service <"$receipt_dir/database-service" || return 1
+  [[ $(<"$receipt_dir/database-service") == "Service $NAMESPACE $ext-reporting-db ${service:?}" ]] || return 1
+  local client=(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NAMESPACE")
+  "${client[@]}" get service "$ext-reporting-db" -o json |
+    jq -e --arg uid "$service" '.metadata.uid==$uid and .metadata.deletionTimestamp==null and
+      any(.spec.ports[]; .name=="postgres" and .port==5432 and .targetPort==5432 and .protocol=="TCP")' >/dev/null || return 1
+  pod=$("${client[@]}" get pod "$db" -o json | jq -ec --arg uid "$db_uid" 'select(.metadata.uid==$uid)') || return 1
+  "${client[@]}" get endpointslices.discovery.k8s.io -l "kubernetes.io/service-name=$ext-reporting-db" -o json |
+    jq -L "$ENDPOINTS_DIR" -e --arg service "$service" --arg ns "$NAMESPACE" --argjson pod "$pod" '
+      include "endpoints"; ready_targets($service; $ns; "postgres"; 5432) | all(.[]; matches_pod($pod))' >/dev/null
 }
 
 psql_superuser() {

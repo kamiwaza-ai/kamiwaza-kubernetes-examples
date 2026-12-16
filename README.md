@@ -21,7 +21,7 @@ Start with [verification results for 47 scenarios](VERIFICATION.md). “Native�
 
 `registry.example.invalid/` is deliberately not a pull source. For scenarios using this prefix, use a private working copy. Set `RELEASE_MIRROR` to the approved registry and repository prefix **without** a trailing slash. The mirror must preserve the relative paths and immutable digests. Compare each enabled capability, repository and SHA-256 against the signed inventory for your release. Verify access and signature policy before installing anything. Stop if a required digest is unavailable or differs. The only deliberate exception is the all-zero digest in `operator/failure-diagnosis/cases/image-pull-failure/failure.yaml`: verify the approved repository, confirm that digest is absent, and verify the signed repair image is pullable. For another release, regenerate the pins through the [reviewed image inventory](operator/reviewed-image-inventory/) and review policy allowlists separately. Do not substitute a tag.
 
-Start with the approved history-free `examples.tar` snapshot. Set `EXAMPLES_ARCHIVE` to its absolute path after verifying its checksum. In Bash with GNU sed:
+Obtain the expected SHA-256 values for `examples.tar` and `receipt-inputs-4b3fa98.tar` from the owner’s authenticated release handoff, separately from the archive download. Run `sha256sum -c SHA256SUMS` beside both files and match both hashes against that handoff. A checksum shipped beside the files alone does not establish approval. Stop if either reference is missing or differs. Set `EXAMPLES_ARCHIVE` to the absolute path of the verified history-free `examples.tar`. In Bash with GNU sed:
 
 ```bash
 set -euo pipefail

@@ -80,12 +80,18 @@ kubectl() {
                 command += '\ntest "$recipient" = "$(collector_id)"'
             listener = dict(name=name, protocol='TCP', port=port, targetPort='ingress' if name=='ingress' else port)
             service = dict(metadata=dict(uid='svc'), spec=dict(selector=dict(app='edge'), ports=[listener]))
-            for fault in ('none', 'address', 'port', 'family', 'foreign'):
+            faults = ['none', 'address', 'port', 'family', 'foreign']
+            if name == 'otlp-http':
+                service['spec']['ports'].append(dict(name='metrics', port=8888, protocol='TCP'))
+                faults.append('metrics')
+            for fault in faults:
                 endpoint = dict(conditions=dict(ready=True), addresses=['192.0.2.42' if fault=='address' else '192.0.2.41'],
                                 targetRef=dict(name='worker', kind='Pod', namespace='kamiwaza-examples', uid='foreign' if fault=='foreign' else 'pod'))
                 slices = dict(items=[dict(metadata=dict(ownerReferences=[dict(kind='Service', uid='svc')]),
                                           addressType='IPv6' if fault=='family' else 'IPv4', endpoints=[endpoint],
                                           ports=[dict(listener, port=8888 if fault=='port' else port)])])
+                if name == 'otlp-http':
+                    slices['items'][0]['ports'].append(dict(name='metrics', port=13133 if fault=='metrics' else 8888, protocol='TCP'))
                 with self.subTest(name=name, fault=fault):
                     result = self.guide(directory, clients + code + '\n' + command, RS=json.dumps(rs), POD=json.dumps(pod),
                                         SERVICE=json.dumps(service), SLICES=json.dumps(slices))
@@ -102,7 +108,7 @@ kubectl() {
     *'get modeldeployment'*) echo '{"metadata":{"uid":"model","generation":1},"spec":{"deploymentId":"one"},"status":{"conditions":[{"type":"Ready","status":"True","observedGeneration":1}]}}';;
     *'get service'*) echo '{"metadata":{"uid":"svc","ownerReferences":[{"controller":true,"uid":"model"}]},"spec":{"ports":[{"name":"http","port":8080}]}}';;
     *'get deployment'*) echo '{"metadata":{"uid":"dep","ownerReferences":[{"controller":true,"uid":"model"}]}}';;
-    *'get endpointslices'*) echo '{"items":[{"metadata":{"ownerReferences":[{"kind":"Service","uid":"svc"}]},"ports":[{"name":"http","port":8080}],"endpoints":[{"conditions":{"ready":true},"targetRef":{"kind":"Pod","name":"worker","uid":"pod"}}]}]}';;
+    *'get endpointslices'*) jq -n --arg fault "$FAULT" '{items:[{addressType:"IPv4",metadata:{ownerReferences:[{kind:"Service",uid:"svc"}]},ports:[{name:"http",protocol:"TCP",port:(if $fault=="port" then 18081 else 8080 end)}],endpoints:[{conditions:{ready:true},addresses:[(if $fault=="address" then "192.0.2.42" else "192.0.2.41" end)],targetRef:{kind:"Pod",namespace:"tenant",name:"worker",uid:"pod"}}]}]}';;
     *'get pod'*) echo "$POD";;
     *'get replicaset'*) echo '{"metadata":{"uid":"rs","ownerReferences":[{"controller":true,"uid":"dep"}]}}';;
     *) return 1;;
@@ -111,17 +117,52 @@ kubectl() {
 """
         for vendor in ('amd', 'nvidia', 'cpu'):
             count = int(vendor!='cpu')
-            spec = dict(gpuCount=count, requiredVendor=vendor, carriedPodTemplate=dict(spec=dict(containers=[dict(name='server', image='approved')])))
-            for fault in ('none', 'image', 'device'):
+            ports = [dict(containerPort=8080)]
+            spec = dict(servicePort=8080, gpuCount=count, requiredVendor=vendor, carriedPodTemplate=dict(spec=dict(containers=[dict(name='server', image='approved', ports=ports)])))
+            for fault in ('none', 'image', 'device', 'port', 'address'):
                 resources = {vendor+'.com/gpu': '1'} if count else {}
                 if fault == 'device':
                     resources = {} if count else {'amd.com/gpu': '1'}
-                server = dict(name='server', image='old' if fault=='image' else 'approved', resources=dict(requests=resources, limits=resources))
-                pod = dict(metadata=dict(uid='pod', ownerReferences=[dict(controller=True, kind='ReplicaSet', uid='rs', name='rs')]),
-                           spec=dict(containers=[dict(name='sidecar'),server]))
+                server = dict(name='server', ports=ports, image='old' if fault=='image' else 'approved', resources=dict(requests=resources, limits=resources))
+                pod = dict(metadata=dict(name='worker', uid='pod', ownerReferences=[dict(controller=True, kind='ReplicaSet', uid='rs', name='rs')]),
+                           status=dict(podIPs=[dict(ip='192.0.2.41')]),
+                           spec=dict(containers=[dict(name='sidecar', ports=[dict(containerPort=18081)]),server]))
                 with self.subTest(vendor=vendor, fault=fault):
-                    result = self.guide(directory, clients + code + '\nmodel_backend', created=json.dumps(dict(spec=spec)), POD=json.dumps(pod))
+                    result = self.guide(directory, clients + code + '\nmodel_backend', NS='tenant', FAULT=fault, created=json.dumps(dict(spec=spec)), POD=json.dumps(pod))
                     self.assertEqual(result.returncode == 0, fault=='none', result.stderr)
+                    if vendor=='cpu' and fault in ('none','port','address'):
+                        first = (ROOT/'operator/first-chat/README.md').read_text()
+                        backend = first[first.index('  model_backend() {'):first.index('  backend=$(model_backend)')]
+                        result = self.guide('operator/first-chat', clients + backend + '\nmodel_backend', NS='tenant', FAULT=fault,
+                                            created=json.dumps(dict(spec=spec)), POD=json.dumps(pod))
+                        self.assertEqual(result.returncode==0, fault=='none', result.stderr)
+
+    def test_database_rejects_unverified_forwarding_target(self):
+        source = TOMO.read_text()
+        code = source[source.index('running_db_pod() {'):source.index('psql_superuser() {')]
+        clients = r"""
+NS=tenant; NAMESPACE=tenant; DB_CONTROLLER_UID=dep; install_label=app; component_label=component; ext=test
+ENDPOINTS_DIR=../../../networking; db=db; db_uid=pod; db_record=$'db\tpod'; receipt_dir=$TMPDIR
+echo 'Service tenant test-reporting-db svc' >"$receipt_dir/database-service"
+kubectl() {
+  case "$*" in
+    *'get pods '*) printf '{"items":[%s]}' "$POD";; *'get pod '*) echo "$POD";;
+    *'get service'*) echo "$SERVICE";; *'get endpointslices'*) echo "$SLICES";; *) return 1;;
+  esac
+}
+"""
+        pod = dict(metadata=dict(name='db',uid='pod',ownerReferences=[dict(controller=True,uid='dep')]),
+                   status=dict(phase='Running',conditions=[dict(type='Ready',status='True')],podIPs=[dict(ip='192.0.2.42')]))
+        port = dict(name='postgres',port=5432,targetPort=5432,protocol='TCP')
+        for fault in ('none','service','owner','address','port'):
+            service = dict(metadata=dict(uid='other' if fault=='service' else 'svc'), spec=dict(ports=[port]))
+            target = dict(addresses=['192.0.2.41' if fault=='address' else '192.0.2.42'], conditions=dict(ready=True),
+                          targetRef=dict(kind='Pod',uid='pod',namespace='tenant',name='db'))
+            slices = dict(items=[dict(metadata=dict(ownerReferences=[] if fault=='owner' else [dict(kind='Service',uid='svc')]),
+                                      addressType='IPv4',ports=[dict(port,port=9999 if fault=='port' else 5432)],endpoints=[target])])
+            result = self.guide('monitoring/grafana-prometheus/tomo', clients+code+'\ncheck_reporting_target',
+                                POD=json.dumps(pod), SERVICE=json.dumps(service), SLICES=json.dumps(slices))
+            self.assertEqual(result.returncode==0, fault=='none', result.stderr)
 
     def test_failed_catalog_job_keeps_last_valid_checkpoint(self):
         directory = 'operator/metadata-catalog'
@@ -144,6 +185,12 @@ kubectl() {
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('HTTP Error 503', (Path(self.state)/'catalog.job1.log').read_text())
         self.assertEqual(json.loads((Path(self.state)/'catalog').read_text()), dict(run='fixture', container='urn:first'))
+
+        (Path(self.state)/'catalog').unlink()
+        broken = clients.replace('"type":"Failed"','"type":"Complete"').replace('"container":false}\';;', '"container":false}\'; return 28;;')
+        result = self.guide(directory, broken + code + '\nrun_job ingest fixture')
+        self.assertEqual(result.returncode, 28)
+        self.assertEqual(json.loads((Path(self.state)/'catalog').read_text())['container'], 'urn:first')
 
     def test_operator_changes_reject_same_revision_reinstallation(self):
         record = Path(self.state) / 'manager.json'
@@ -187,18 +234,23 @@ helm() {
         text = (ROOT / 'operator/failure-diagnosis/README.md').read_text()
         start = text.index('release_guard() {')
         create = text.index('create secret generic enterprise-oidc-client')
-        code = text[start:text.index('\n}', start)+2] + '\n' + text[text.rindex('```bash\n',0,create)+8:text.index('export POLICY_REVISION',create)]
+        code = text[start:text.index('\n}', start)+2] + '\n' + text[text.rindex('```bash\n',0,create)+8:text.index('release_guard',create)]
         clients = clients.replace('echo tenant', 'echo "$TENANT"').replace('config*)', '''*'create secret'*) echo create >>"$TMPDIR/writes"; echo uid ;;
+    *'adminPolicyRevision'*) if [[ $FAILURE == read ]]; then return 1; fi; if [[ $FAILURE != empty ]]; then echo current; fi ;;
     *'get namespace tenant'*) echo "$TENANT_NS" ;;
     config*)''').replace('helm() {', '''helm() {
+  if [[ $* == *'get values'* ]]; then
+    if [[ $FAILURE == drift ]]; then echo '{"adminPolicy":{"revision":"other"}}'; else echo '{"adminPolicy":{"revision":"current"}}'; fi
+    return
+  fi
   if [[ $* == *'-n tenant '* ]]; then
     echo '{"namespace":"tenant","name":"kamiwaza","version":1,"info":{"status":"deployed"}}'; return
   fi''')
-        for failure in ['namespace', 'platform', 'manager', 'revision', 'none']:
+        for failure in ['namespace', 'platform', 'manager', 'revision', 'read', 'empty', 'drift', 'none']:
             with self.subTest(failure=failure):
                 for name in ('platform', 'operator'):
                     (Path(self.state)/(name+'.before')).write_text('2' if failure=='revision' else '1')
-                result = self.guide('operator/failure-diagnosis', clients + code, fault=self.state, MANAGER_RECORD=str(record),
+                result = self.guide('operator/failure-diagnosis', clients + code, FAILURE=failure, fault=self.state, MANAGER_RECORD=str(record),
                                     NS='tenant', PLATFORM_NS_UID='ns', MANAGER_NS_UID='ns', PLATFORM='kamiwaza', OLD_UID='tenant',
                                     OPERATOR_NS='kamiwaza-examples-system', OPERATOR_RELEASE='kamiwaza-platform-operator',
                                     PLATFORM_RELEASE='kamiwaza', OIDC_FILE='not-read', TENANT_NS='other' if failure=='namespace' else 'ns',
@@ -210,17 +262,18 @@ helm() {
         directory = 'networking/gateway-api-external-access'
         text = (ROOT / directory / 'README.md').read_text()
         start = text.index('read -r route route_uid')
-        code = text[start:text.index('\ncheck_listener',start)]
+        code = text[text.index('approved_route() {'):text.index('check_listener() {')] + text[start:text.index('\ncheck_listener',start)]
         clients = r"""
 route_client=(kubectl); route_receipt=$TMPDIR; GATEWAY_NAME=edge; NS=tenant; GATEWAY_CONTROLLER=fixture
 printf 'test\tuid\n' >"$TMPDIR/TLSRoute.uid"
+echo '{"spec":{"hostnames":["tenant.example"],"parentRefs":[{"name":"edge","sectionName":"platform-tls"}],"rules":[{"backendRefs":[{"name":"kamiwaza-envoy","port":9443}]}]}}' >"$TMPDIR/TLSRoute.json"
 sleep(){ SECONDS=$((SECONDS+100)); }
 kubectl(){
-  if [[ ! -e $TMPDIR/pending ]]; then touch "$TMPDIR/pending"; echo '{"metadata":{"uid":"uid","generation":2}}'; return; fi
-  jq -n --arg mode "$MODE" '{metadata:{uid:(if $mode=="replacement" then "other" else "uid" end),generation:2},status:{parents:[{controllerName:"fixture",parentRef:{name:"edge",sectionName:"platform-tls"},conditions:(["Accepted","ResolvedRefs"] | map({type:.,status:"True",observedGeneration:(if $mode=="stale" then 1 else 2 end)}))}]}}'
+  if [[ ! -e $TMPDIR/pending ]]; then touch "$TMPDIR/pending"; jq '.metadata={uid:"uid",generation:2}' "$TMPDIR/TLSRoute.json"; return; fi
+  jq -n --slurpfile approved "$TMPDIR/TLSRoute.json" --arg mode "$MODE" '{spec:($approved[0].spec | if $mode=="backend" then .rules[0].backendRefs[0].name="other" else . end),metadata:{uid:(if $mode=="replacement" then "other" else "uid" end),generation:2},status:{parents:[{controllerName:"fixture",parentRef:{name:"edge",sectionName:"platform-tls"},conditions:(["Accepted","ResolvedRefs"] | map({type:.,status:"True",observedGeneration:(if $mode=="stale" then 1 else 2 end)}))}]}}'
 }
 """
-        for mode in ('ready','stale','replacement'):
+        for mode in ('ready','stale','replacement','backend'):
             result = self.guide(directory, clients + code, MODE=mode)
             self.assertEqual(result.returncode==0, mode=='ready', result.stderr)
             if mode=='stale':

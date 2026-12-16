@@ -127,12 +127,14 @@ Stay in the original shell. Resolve the recorded model's owned Ready Pod and ope
     deployment=$("${client[@]}" get deployment smollm2 -o json |
       jq -er --arg uid "$MODEL_UID" 'select(any(.metadata.ownerReferences[]; .controller and .uid==$uid)) | .metadata.uid')
     target=$("${client[@]}" get endpointslices -l kubernetes.io/service-name=smollm2 -o json |
-      jq -er --argjson svc "$service" '[.items[] | select(any(.metadata.ownerReferences[]; .kind=="Service" and .uid==$svc.uid)) |
-        (.ports[] | select(.name==$svc.port) | .port) as $port | .endpoints[] |
-        select(.conditions.ready==true and .targetRef.kind=="Pod") | [.targetRef.name,.targetRef.uid,$port]] |
-        unique | select(length==1) | .[0] | @tsv')
-    read -r name uid port <<<"$target"
-    rs=$("${client[@]}" get pod "${name:?}" -o json | jq -ec --arg uid "${uid:?}" --argjson receipt "$created" '
+      jq -L ../../networking -ec --arg ns "$NS" --argjson svc "$service" --argjson receipt "$created" '
+        include "endpoints"; select($receipt.spec.servicePort==8080 and
+          any($receipt.spec.carriedPodTemplate.spec.containers[]; .name=="server" and
+            any(.ports[]; .containerPort==8080 and (.protocol // "TCP")=="TCP"))) |
+        ready_targets($svc.uid; $ns; $svc.port; 8080) | select((map(.uid)|unique|length)==1)')
+    read -r name uid port < <(jq -er '.[0] | [.name,.uid,.port] | @tsv' <<<"$target")
+    rs=$("${client[@]}" get pod "${name:?}" -o json | jq -L ../../networking -ec --argjson targets "$target" --arg uid "${uid:?}" --argjson receipt "$created" '
+      include "endpoints";
       def server: [.containers[] | select(.name=="server")] | select(length==1) | .[0];
       def devices: (. // {}) | with_entries(select(.key=="amd.com/gpu" or .key=="nvidia.com/gpu")) | map_values(tostring);
       ($receipt.spec.carriedPodTemplate.spec | server) as $expected |
@@ -140,6 +142,8 @@ Stay in the original shell. Resolve the recorded model's owned Ready Pod and ope
       (if $count==0 then {} elif ($receipt.spec.requiredVendor | IN("amd","nvidia")) then
         {($receipt.spec.requiredVendor+".com/gpu"):($count|tostring)} else error("unknown GPU lane") end) as $devices |
       (.spec | server) as $server |
+      . as $pod | select(all($targets[]; matches_pod($pod)) and
+        any(.spec.containers[]; .name=="server" and any(.ports[]; .containerPort==8080 and (.protocol // "TCP")=="TCP"))) |
       select(.metadata.uid==$uid and .metadata.deletionTimestamp==null and $server.image==$expected.image and
         ($server.resources.limits|devices)==$devices and ($server.resources.requests|devices)==$devices) |
       .metadata.ownerReferences[] | select(.controller and .kind=="ReplicaSet")')

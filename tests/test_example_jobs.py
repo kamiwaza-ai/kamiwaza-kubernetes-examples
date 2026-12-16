@@ -198,8 +198,9 @@ helm() {
         with self.assertRaisesRegex(SystemExit, "digest-pinned"):
             run_check(job, [response(platform)])
 
-    def test_core_health_jobs_refuse_redirects(self):
-        for path in ["scheduling/multi-zone/service-continuity-check.yaml",
+    def test_health_and_metrics_jobs_refuse_redirects(self):
+        for path in ["monitoring/platform-observability/telemetry-check.yaml",
+                     "scheduling/multi-zone/service-continuity-check.yaml",
                      "scheduling/application-api-autoscaling/autoscaling.yaml"]:
             docs = yaml.safe_load_all((ROOT / path).read_text())
             job = next(doc for doc in docs if doc["kind"] == "Job")
@@ -223,7 +224,12 @@ helm() {
         job = "monitoring/platform-observability/telemetry-check.yaml"
 
         def scrape(count):
-            return io.BytesIO(f'otelcol_receiver_accepted_spans_total{{receiver="otlp"}} {count}\n'.encode())
+            stream = io.BytesIO(f'otelcol_receiver_accepted_spans_total{{receiver="otlp"}} {count}\n'.encode())
+            stream.status = 200
+            return stream
+
+        with self.assertRaisesRegex(SystemExit, "HTTP 200"):
+            run_check(job, [response({}, 204)])
 
         with self.assertRaisesRegex(SystemExit, "no new"):
             run_check(job, [scrape(9) for _ in range(61)])

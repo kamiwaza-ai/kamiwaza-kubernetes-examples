@@ -263,9 +263,12 @@ This case selects a brokered OIDC profile whose issuer host does not resolve. It
 ```bash
 release_guard "$NS" "$PLATFORM_RELEASE" "$(<"$fault/platform.before")"
 release_guard "$OPERATOR_NS" "$OPERATOR_RELEASE" "$(<"$fault/operator.before")"
+POLICY_REVISION=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$NS" get kamiwazaplatform "$PLATFORM" -o jsonpath='{.status.adminPolicyRevision}')
+test -n "$POLICY_REVISION"
+helm --kube-context "$EXPECTED_CONTEXT" -n "$OPERATOR_NS" get values "$OPERATOR_RELEASE" --all --revision "$(<"$fault/operator.before")" -o json |
+  jq -e --arg revision "$POLICY_REVISION" '.adminPolicy.revision==$revision' >/dev/null
 kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "${NS}" create secret generic enterprise-oidc-client \
   --from-file=client-secret="${OIDC_FILE:?set the approved client secret path}" -o jsonpath='{.metadata.uid}' >"$fault/secret.uid"
-export POLICY_REVISION="$(kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get kamiwazaplatform "${PLATFORM}" -o jsonpath='{.status.adminPolicyRevision}')"
 release_guard "$OPERATOR_NS" "$OPERATOR_RELEASE" "$(<"$fault/operator.before")"
 helm --kube-context "${EXPECTED_CONTEXT:?}" -n "${OPERATOR_NS}" upgrade "${OPERATOR_RELEASE}" "${OPERATOR_CHART}" --version "${OPERATOR_CHART_VERSION}" \
   --reuse-values -f cases/identity-dependency-outage/operator-values.yaml \

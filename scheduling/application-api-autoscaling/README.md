@@ -109,16 +109,21 @@ no_scaler
 floor=$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get platformscaletarget kamiwaza-application-api -o jsonpath='{.spec.minReplicas}')
 [[ $floor == 1 || $floor == 2 ]]
 export floor
-yq 'select(.kind=="HorizontalPodAutoscaler") | .spec.minReplicas=env(floor)' autoscaling.yaml |
-  kubectl --context "${EXPECTED_CONTEXT:?}" create -f - -o jsonpath='{.metadata.uid}' >"$scale_record/hpa"
-yq 'select(.kind=="Job")' autoscaling.yaml |
-  kubectl --context "${EXPECTED_CONTEXT:?}" create -f - -o jsonpath='{.metadata.uid}' >"$scale_record/job"
+run_id=$(openssl rand -hex 16)
+printf '%s\n' "${run_id:?}" >"$scale_record/run"
+export run_id
+yq 'select(.kind=="HorizontalPodAutoscaler") | .spec.minReplicas=env(floor) | .metadata.labels."examples.kamiwaza.ai/run"=strenv(run_id)' autoscaling.yaml |
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s create -f - -o jsonpath='{.metadata.uid}' >"$scale_record/hpa"
+yq 'select(.kind=="Job") | .metadata.labels."examples.kamiwaza.ai/run"=strenv(run_id)' autoscaling.yaml |
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s create -f - -o jsonpath='{.metadata.uid}' >"$scale_record/job"
 scale_snapshot() {
   kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kamiwaza-examples get \
     hpa/application-api platformscaletarget/kamiwaza-application-api deployment/core-api kamiwazaplatform/kamiwaza
 }
 scale_snapshot
 ```
+
+After a create or delete timeout, keep the receipts. Check `hpa,job` in `kamiwaza-examples` for the label `examples.kamiwaza.ai/run` matching the saved `run`. Reconcile names, UIDs and load status with the administrator. Do not retry or remove by name on an unknown outcome.
 
 Repeat `scale_snapshot` in the original shell during load and for up to 18 minutes after traffic stops. Record target and Ready replicas separately. The 300-second window is not a deadline. On timeout or lost connectivity, mark the result incomplete. Resume Cleanup from the original preview shell and its private records once connectivity returns. Never recreate the HPA to resume observation. If creation fails, stop. Remove only successfully recorded identities using Cleanup. Never adopt a pre-existing name. In a second terminal, set `scale_record` to the printed path. Verify both UIDs before interpreting results:
 
@@ -180,7 +185,7 @@ remove_created() {
   [[ -n $current ]] || return 0
   test "$current" = "${uid:?}"
   jq -n --arg uid "$uid" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
-    kubectl --context "${EXPECTED_CONTEXT:?}" delete --raw "$3" -f - >/dev/null
+    kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s delete --raw "$3" -f - >/dev/null
   kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples wait --for=delete "$2" --timeout=2m
 }
 remove_created hpa hpa/application-api /apis/autoscaling/v2/namespaces/kamiwaza-examples/horizontalpodautoscalers/application-api

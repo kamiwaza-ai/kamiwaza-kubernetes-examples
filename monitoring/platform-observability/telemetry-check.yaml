@@ -33,8 +33,18 @@ spec:
               )
 
 
+              class NoRedirect(urllib.request.HTTPRedirectHandler):
+                  def redirect_request(self, *args):
+                      return None
+
+
+              opener = urllib.request.build_opener(NoRedirect)
+
+
               def scrape():
-                  with urllib.request.urlopen("http://otel-collector:8888/metrics", timeout=5) as response:
+                  with opener.open("http://otel-collector:8888/metrics", timeout=5) as response:
+                      if response.status != 200:
+                          raise SystemExit("Expected HTTP 200 from collector")
                       text = response.read().decode()
                   if not re.search(r"^otelcol_\w+", text, re.MULTILINE):
                       raise SystemExit("Expected collector metrics")

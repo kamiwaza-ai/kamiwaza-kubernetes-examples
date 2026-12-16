@@ -92,7 +92,7 @@ run_job() {
     sleep 3
   done
   test "$uid" = "$("${k[@]}" --request-timeout=15s get job "$name" -o jsonpath='{.metadata.uid}')" || return 1
-  "${k[@]}" --request-timeout=30s logs "job/$name" >"$catalog_receipt.$name.log" || return 1
+  "${k[@]}" --request-timeout=30s logs "job/$name" >"$catalog_receipt.$name.log" || rc=$?
   if [[ $check == ingest ]]; then
     jq -Rces --arg id "$input" '
       def urn: type=="string" and startswith("urn:") and length>4;

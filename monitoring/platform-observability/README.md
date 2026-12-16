@@ -90,10 +90,14 @@ collector_id() {
     jq -e --arg rs "$rs_uid" --arg owner "${COLLECTOR_UID:?}" '
       .metadata.uid==$rs and any(.metadata.ownerReferences[]; .controller and .kind=="Deployment" and .uid==$owner)' >/dev/null || return 1
   test "$("${collector_client[@]}" get deployment otel-collector -o jsonpath='{.metadata.uid}')" = "$COLLECTOR_UID" || return 1
-  test "$("${collector_client[@]}" get service otel-collector -o jsonpath='{.metadata.uid}')" = "${SERVICE_UID:?}" || return 1
+  "${collector_client[@]}" get service otel-collector -o json |
+    jq -e --arg uid "${SERVICE_UID:?}" '.metadata.uid==$uid and .metadata.deletionTimestamp==null and
+      any(.spec.ports[]; .name=="otlp-http" and .port==4318 and (.targetPort // .port)==4318 and .protocol=="TCP") and
+      any(.spec.ports[]; .name=="metrics" and .port==8888 and (.targetPort // .port)==8888 and .protocol=="TCP")' >/dev/null || return 1
   targets=$("${collector_client[@]}" get endpointslices -l kubernetes.io/service-name=otel-collector -o json |
     jq -L ../../networking -ec --arg service "$SERVICE_UID" --argjson pod "$pod" '
-      include "endpoints"; ready_targets($service; "kamiwaza-examples"; "otlp-http"; 4318) |
+      include "endpoints"; (ready_targets($service; "kamiwaza-examples"; "otlp-http"; 4318) +
+        ready_targets($service; "kamiwaza-examples"; "metrics"; 8888)) |
       select(all(.[]; matches_pod($pod)))') || return 1
   jq -er --argjson targets "$targets" '[.metadata.uid,.status.containerStatuses[0].restartCount,($targets|tojson)] | @tsv' <<<"$pod"
 }
@@ -124,9 +128,6 @@ helm --kube-context "$EXPECTED_CONTEXT" -n "$ns" history "$operator" --max 1 -o 
 helm --kube-context "$EXPECTED_CONTEXT" -n "$ns" get values "$operator" --all --revision "$sink_revision" -o json |
   jq -e '[.adminPolicy.observability.approvedSinks[] | select(.name=="scenario-collector")] |
     length==1 and .[0].protocol=="http/protobuf" and .[0].endpoint=="http://otel-collector.kamiwaza-examples.svc.cluster.local:4318"'
-"${collector_client[@]}" get service otel-collector -o json |
-  jq -e --arg uid "$SERVICE_UID" '.metadata.uid==$uid and any(.spec.ports[];
-    .name=="otlp-http" and .port==4318 and (.targetPort // .port)==4318 and (.protocol // "TCP")=="TCP")'
 recipient=$(collector_id)
 helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade kamiwaza "${PLATFORM_CHART:?Set the installed platform chart path}" \
   --namespace kamiwaza-examples --reuse-values --values platform-values.yaml \

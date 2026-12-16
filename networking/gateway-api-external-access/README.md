@@ -111,6 +111,13 @@ done
 Use Mike Farah yq v4. For `fresh`, review both new resources. For `existing`, set `GATEWAY_NAME` and `GATEWAY_UID` from the owner's record before preview. Review **only** the new TLSRoute, including its parent name, allowed namespace, listener and hostname with the Gateway administrator. Never patch or delete that Gateway. Stop on conflict. After approval in the same shell:
 
 ```bash
+approved_route() {
+  jq -e --slurpfile approved "$route_receipt/TLSRoute.json" --arg ns "$NS" '
+    def effective:
+      .spec | .parentRefs |= map(.group |= (. // "gateway.networking.k8s.io") | .kind |= (. // "Gateway") | .namespace |= (. // $ns)) |
+      .rules |= map(.backendRefs |= map(.group |= (. // "") | .kind |= (. // "Service") | .namespace |= (. // $ns) | .weight |= (. // 1)));
+    .metadata.deletionTimestamp==null and effective==($approved[0]|effective)' >/dev/null
+}
 check_listener() {
   "${route_client[@]}" --request-timeout=15s get gateway "$GATEWAY_NAME" -o json |
     jq -e --arg uid "${GATEWAY_UID:?}" --arg host "${PLATFORM_DOMAIN:?}" '
@@ -133,7 +140,8 @@ for kind in "${resources[@]}"; do
       .namespace==null and .port==9443))' "$route_receipt/$kind.json"
   fi
   "${route_client[@]}" --request-timeout=30s create --field-manager=platform-administrator -f "$route_receipt/$kind.json" -o json |
-    jq -er '[.metadata.name,.metadata.uid] | @tsv' >"$route_receipt/$kind.uid"
+    tee "$route_receipt/$kind.created" | jq -er '[.metadata.name,.metadata.uid] | @tsv' >"$route_receipt/$kind.uid"
+  if [[ $kind == TLSRoute ]]; then approved_route <"$route_receipt/$kind.created"; fi
 done
 "${route_client[@]}" wait --for=condition=Programmed "gateway/$GATEWAY_NAME" --timeout=10m
 check_listener
@@ -142,6 +150,7 @@ printf 'Route receipts: %s\n' "$route_receipt"
 deadline=$((SECONDS + 180))
 while :; do
   current=$("${route_client[@]}" --request-timeout=15s get tlsroute "$route" -o json)
+  approved_route <<<"$current"
   jq -e --arg uid "$route_uid" '.metadata.uid==$uid and .metadata.deletionTimestamp==null' <<<"$current" >/dev/null
   if jq -e --arg name "$GATEWAY_NAME" --arg ns "$NS" --arg controller "${GATEWAY_CONTROLLER:?}" '
     .metadata.generation as $g | any(.status.parents[]?;
@@ -159,6 +168,9 @@ while :; do
 done
 check_listener
 envoy_backends | cmp - "$route_receipt/backends"
+"${route_client[@]}" --request-timeout=15s get tlsroute "$route" -o json |
+  jq -e --argjson accepted "$current" 'select(.metadata.uid==$accepted.metadata.uid and .metadata.generation==$accepted.metadata.generation)' |
+  approved_route
 ```
 
 Require `Accepted=True` and `ResolvedRefs=True` for the route at its current generation. Point DNS to the programmed address. The backend is the `ingress` port (`9443`) on `kamiwaza-envoy`. Do not route to Core or Keycloak directly. This path does not use `HTTPRoute`, `BackendTLSPolicy`, or a Gateway TLS Secret.
