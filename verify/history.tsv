@@ -328,3 +328,12 @@ ts	id	event	commit	hash	note	result
 2026-12-16T05:07:46Z	workstation	run	a212067	c4b900b86f676ec1	exit 0, 12.6 s	holds
 2026-12-16T05:07:59Z	workstation	sync	a212067	c4b900b86f676ec1	Exercise TCP Service, webhook namespace and credential boundary, bracketed progress, failed loads and direct forward lifetime	holds
 2026-12-16T05:20:55Z	workstation	mutate	a212067	c4b900b86f676ec1	killed 57, survived 0, invalid 0. 57 planted. Report in verify/mutation/workstation.txt	killed 57 of 57
+2026-12-16T05:28:43Z	inventory	run	061311e	82c9030650627694	exit 0, 0.1 s	holds
+2026-12-16T05:28:43Z	inventory	sync	061311e	82c9030650627694	Check receipt navigation and sixth-round limits	holds
+2026-12-16T05:28:46Z	inventory	mutate	061311e	82c9030650627694	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-16T05:28:46Z	webhook-recovery	run	061311e	5690c094b0c0a9f9	exit 0, 0.2 s	holds
+2026-12-16T05:28:47Z	webhook-recovery	sync	061311e	5690c094b0c0a9f9	Reject indirect receiver measurements including redirects and proxies	holds
+2026-12-16T05:28:48Z	webhook-recovery	mutate	061311e	5690c094b0c0a9f9	killed 7, survived 0, invalid 0. 7 planted. Report in verify/mutation/webhook-recovery.txt	killed 7 of 7
+2026-12-16T05:28:49Z	workstation	run	061311e	3fea547d4dc511d4	exit 0, 12.9 s	holds
+2026-12-16T05:29:02Z	workstation	sync	061311e	3fea547d4dc511d4	Test approved target resolution, current Pod readiness, chart pin and post-recovery progress	holds
+2026-12-16T05:42:39Z	workstation	mutate	061311e	3fea547d4dc511d4	killed 62, survived 0, invalid 0. 62 planted. Report in verify/mutation/workstation.txt	killed 62 of 62

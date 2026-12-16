@@ -1,21 +1,21 @@
 # made by 100x verify mutate
 # command: python3 -m unittest discover -s tests -p test_webhook_check.py
-# defect: extensions/http-webhook-connector/webhook-check.yaml:82 edit: accept stale records
+# defect: extensions/http-webhook-connector/webhook-check.yaml:92 edit: accept stale records
 # exit: 1
-# digest: e73d845cec527148
-FAIL  webhook-recovery. a planted defect made the check fail at extensions/http-webhook-connector/webhook-check.yaml:82: edit: accept stale records (exit 1)
-.E...
+# digest: 2d378d5762b738da
+FAIL  webhook-recovery. a planted defect made the check fail at extensions/http-webhook-connector/webhook-check.yaml:92: edit: accept stale records (exit 1)
+.E....
 ======================================================================
 ERROR: test_preexisting_record_cannot_pass_as_delivery (test_webhook_check.WebhookCheckTest.test_preexisting_record_cannot_pass_as_delivery)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "<project>/tests/test_webhook_check.py", line 84, in test_preexisting_record_cannot_pass_as_delivery
+  File "<project>/tests/test_webhook_check.py", line 99, in test_preexisting_record_cannot_pass_as_delivery
     self.run_phase("normal", [1], [])
     ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
-  File "<project>/tests/test_webhook_check.py", line 68, in run_phase
+  File "<project>/tests/test_webhook_check.py", line 78, in run_phase
     exec(SCRIPT, {})
     ~~~~^^^^^^^^^^^^
-  File "<string>", line 54, in <module>
+  File "<string>", line 64, in <module>
   File "<string>", line 33, in submit
   File "/usr/lib/python3.13/unittest/mock.py", line 1169, in __call__
     return self._mock_call(*args, **kwargs)
@@ -28,6 +28,6 @@ Traceback (most recent call last):
 StopIteration
 
 ----------------------------------------------------------------------
-Ran 5 tests in 0.058s
+Ran 6 tests in 0.111s
 
 FAILED (errors=1)

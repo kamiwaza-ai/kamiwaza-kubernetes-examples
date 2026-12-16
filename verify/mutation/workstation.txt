@@ -1,11 +1,11 @@
 $ python3 -m unittest discover -s tests -p test_workstation_checks.py
 mutate workstation
-files monitoring/grafana-prometheus/tomo/connect-tomo.sh, troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh, extensions/remove-check.sh, security/ldap/keycloak-federation/keycloak-declarative-common.sh, security/ldap/keycloak-federation/apply-keycloak-ldap.sh, operations/apply-overrides-reinstall/compare-release.py, operator/quickstart/verify.sh, security/certificate-lifecycle/README.md, operator/retention-recovery/README.md, operations/apply-overrides-reinstall/README.md, monitoring/grafana-prometheus/tomo/reporting.sql, operator/failure-diagnosis/README.md, networking/endpoints.jq, models/local-serving/README.md, operator/metadata-catalog/README.md, networking/gateway-api-external-access/README.md, monitoring/platform-observability/README.md, operator/first-chat/README.md, scheduling/multi-zone/README.md, operator/quickstart/README.md, extensions/http-webhook-connector/README.md, scheduling/application-api-autoscaling/README.md
-planted 57 edits from the list you wrote.
-killed    57. The check failed on a planted defect.
+files monitoring/grafana-prometheus/tomo/connect-tomo.sh, troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh, extensions/remove-check.sh, security/ldap/keycloak-federation/keycloak-declarative-common.sh, security/ldap/keycloak-federation/apply-keycloak-ldap.sh, operations/apply-overrides-reinstall/compare-release.py, operator/quickstart/verify.sh, security/certificate-lifecycle/README.md, operator/retention-recovery/README.md, operations/apply-overrides-reinstall/README.md, monitoring/grafana-prometheus/tomo/reporting.sql, operator/failure-diagnosis/README.md, networking/endpoints.jq, models/local-serving/README.md, operator/metadata-catalog/README.md, networking/gateway-api-external-access/README.md, monitoring/platform-observability/README.md, operator/first-chat/README.md, scheduling/multi-zone/README.md, operator/quickstart/README.md, extensions/http-webhook-connector/README.md, scheduling/application-api-autoscaling/README.md, scheduling/core-target.sh
+planted 62 edits from the list you wrote.
+killed    62. The check failed on a planted defect.
 survived  0. The check passed with the defect in place.
 invalid   0. The edit left code that does not parse, so it was not run.
-score     57 of 57 caught of the defects that ran, 100%.
+score     62 of 62 caught of the defects that ran, 100%.
 
 What this cannot show. A survivor is a defect the check did not notice, or an edit that changes nothing a person could see (an equivalent defect). Only a reader can tell which.
 A count is about the defects planted and says nothing about the ones that were not.
@@ -47,26 +47,31 @@ every defect
   killed    monitoring/grafana-prometheus/tomo/reporting.sql:112  edit: expose the agent label through attributed votes. exit 1
   killed    operator/failure-diagnosis/README.md:179  edit: modify a replacement manager during an OIDC outage. exit 1
   killed    troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh:95  edit: mark a healthy external component as failed. exit 1
-  killed    networking/endpoints.jq:26  edit: accept an address outside the verified Pod. exit 1
-  killed    networking/endpoints.jq:25  edit: accept an endpoint in the wrong address family. exit 1
-  killed    networking/endpoints.jq:12  edit: ignore the resolved TCP port. exit 1
+  killed    networking/endpoints.jq:32  edit: accept an address outside the verified Pod. exit 1
+  killed    networking/endpoints.jq:31  edit: accept an endpoint in the wrong address family. exit 1
+  killed    networking/endpoints.jq:18  edit: ignore the resolved TCP port. exit 1
   killed    models/local-serving/README.md:150  edit: allow an older image on the stream recipient. exit 1
   killed    operator/metadata-catalog/README.md:99  edit: lose progress when the log includes a traceback. exit 1
-  killed    networking/gateway-api-external-access/README.md:174  edit: abort on the first pending parent status. exit 1
+  killed    networking/gateway-api-external-access/README.md:175  edit: abort on the first pending parent status. exit 1
   killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:117  edit: permit a different database endpoint address. exit 1
-  killed    networking/gateway-api-external-access/README.md:119  edit: accept live TLSRoute backend drift. exit 1
+  killed    networking/gateway-api-external-access/README.md:120  edit: accept live TLSRoute backend drift. exit 1
   killed    monitoring/platform-observability/README.md:101  edit: ignore resolved collector metrics port drift. exit 1
   killed    operator/metadata-catalog/README.md:95  edit: drop checkpoint on an interrupted log read. exit 1
   killed    operator/failure-diagnosis/README.md:269  edit: derive OIDC revision from unapproved policy. exit 1
-  killed    networking/gateway-api-external-access/README.md:186  edit: publish DNS after acceptance was withdrawn. exit 1
+  killed    networking/gateway-api-external-access/README.md:187  edit: publish DNS after acceptance was withdrawn. exit 1
   killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:110  edit: accept a DNS alias instead of the approved ClusterIP Service. exit 1
   killed    operator/first-chat/README.md:143  edit: attribute First chat to the wrong server image. exit 1
-  killed    networking/gateway-api-external-access/README.md:128  edit: allow PreviouslyAccepted instead of Accepted. exit 1
-  killed    networking/gateway-api-external-access/README.md:139  edit: publish a changed DNS destination. exit 1
+  killed    networking/gateway-api-external-access/README.md:129  edit: allow PreviouslyAccepted instead of Accepted. exit 1
+  killed    networking/gateway-api-external-access/README.md:140  edit: publish a changed DNS destination. exit 1
   killed    networking/endpoints.jq:3  edit: resolve a different Service alias. exit 1
-  killed    scheduling/multi-zone/README.md:177  edit: credit a stalled probe as continuous. exit 1
+  killed    scheduling/multi-zone/README.md:180  edit: credit a stalled probe as continuous. exit 1
   killed    operator/quickstart/README.md:49  edit: allow a relative path in a fresh shell. exit 1
   killed    networking/gateway-api-external-access/README.md:71  edit: allow a UDP ingress Service. exit 1
   killed    extensions/http-webhook-connector/README.md:41  edit: create the namespace before checking the original installation. exit 1
-  killed    scheduling/multi-zone/README.md:174  edit: accept progress first observed after recovery. exit 1
+  killed    scheduling/multi-zone/README.md:177  edit: accept progress first observed after recovery. exit 1
   killed    scheduling/application-api-autoscaling/README.md:158  edit: credit redirected load to Core. exit 1
+  killed    networking/endpoints.jq:11  edit: credit an unrelated named port. exit 1
+  killed    networking/endpoints.jq:9  edit: accept a stale ready slice for an unready Envoy Pod. exit 1
+  killed    scheduling/core-target.sh:30  edit: ignore a changed Core target. exit 1
+  killed    extensions/http-webhook-connector/README.md:81  edit: drop the reviewed chart version in a fresh shell. exit 1
+  killed    scheduling/multi-zone/README.md:206  edit: accept a paused probe after recovery. exit 1
