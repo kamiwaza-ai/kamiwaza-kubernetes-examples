@@ -2,19 +2,19 @@
 # command: python3 -m unittest discover -s tests -p test_workstation_checks.py
 # defect: monitoring/grafana-prometheus/tomo/connect-tomo.sh:563 edit: ignore failed discovery
 # exit: 1
-# digest: 127c3ee80f677734
+# digest: 6bb2e52a657ecf21
 FAIL  workstation. a planted defect made the check fail at monitoring/grafana-prometheus/tomo/connect-tomo.sh:563: edit: ignore failed discovery (exit 1)
-...........F...............................
+...........F.................................
 ======================================================================
 FAIL: test_discovery_failure_never_prunes (test_workstation_checks.WorkstationChecks.test_discovery_failure_never_prunes)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "<project>/tests/test_workstation_checks.py", line 642, in test_discovery_failure_never_prunes
+  File "<project>/tests/test_workstation_checks.py", line 735, in test_discovery_failure_never_prunes
     self.assertNotEqual(result.returncode, 0)
     ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
 AssertionError: 0 == 0
 
 ----------------------------------------------------------------------
-Ran 43 tests in 14.086s
+Ran 45 tests in 12.969s
 
 FAILED (failures=1)
