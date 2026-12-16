@@ -2,7 +2,7 @@
 
 Publish the platform through an administrator-owned Gateway. The Gateway forwards TLS to the operator's Envoy edge. Envoy serves the platform certificate, routes requests, and enforces platform authorization.
 
-**Verification:** An internal Gateway passed TLS through to Envoy. Authenticated requests succeeded and anonymous requests failed. The [test](../../VERIFICATION.md#gateway-access) used a loopback forward to the Gateway, not public DNS or a public listener.
+**Verification:** An internal Gateway passed TLS through to Envoy. Authenticated requests succeeded and anonymous requests failed. A [separate test](../../VERIFICATION.md#gateway-access) verified automatic withdrawal with a patched manager. Neither test used public DNS or a public listener.
 
 ## Prerequisites
 
@@ -224,3 +224,5 @@ done
 ```
 
 Remove the source from the operator policy only if no other ingress uses it. Use a new policy revision.
+
+Verify the effective `NetworkPolicy` on `kamiwaza-envoy` after withdrawal. Compare all sources for TCP port 9443 with the approved list. Check other policies that select the same Pods for overlapping grants. A successful Helm rollback and `Ready=True` do not prove withdrawal. If the temporary source still has access, stop and notify the platform administrator.

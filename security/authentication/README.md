@@ -34,7 +34,9 @@ The operator loads all four profiles. At reconcile time it configures only `Buil
 
 Names and keys are declared in `operator-values.yaml`; values are not. Replace every `example.com` or `example.invalid` authority with reviewed infrastructure. Do not commit generated Secrets, metadata containing private endpoints, identities, certificate material, or browser session output.
 
-Built-in initialization seeds only `identity-bootstrap-admin` and `default-platform-admin`. Create routine users, groups, admission decisions, and grants through authenticated application APIs. They are application data, not Kubernetes desired state.
+Use separate passwords for the identity bootstrap account and the durable platform administrator. For the reviewed initializer, `defaultPlatformAdmin` must reference `kamiwaza-user-admin` (key `password`). The initializer looks up `kamiwaza-user-<username>` for the seeded `admin` user. A different name can leave the realm using a different password from the one you supplied.
+
+Create routine users, groups, admission decisions, and grants through authenticated application APIs. They are application data, not Kubernetes desired state.
 
 ## Prerequisites
 
@@ -42,13 +44,13 @@ Built-in initialization seeds only `identity-bootstrap-admin` and `default-platf
 - The operator chart. This scenario installs its own operator release, because the admin policy is immutable and names four watch namespaces. Do not run it against a shared operator release.
 - In each variant namespace, the Secrets and ConfigMaps that its profile names:
 
-| Variant  | Secrets                                                                                   | ConfigMaps                                       |
-| -------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| all      | `identity-bootstrap-admin`, `default-platform-admin`, `registry-pull`, `enterprise-trust` | none                                             |
-| Built-in | `builtin-keycloak-client` (key `client-secret`)                                           | none                                             |
-| OIDC     | `enterprise-oidc-client` (key `client-secret`)                                            | `enterprise-oidc-metadata` (key `metadata.json`) |
-| SAML     | `enterprise-saml-sp` (key `signing-key`)                                                  | `enterprise-saml-metadata` (key `metadata.xml`)  |
-| LDAP     | `enterprise-ldap-bind` (key `password`)                                                   | none                                             |
+| Variant  | Secrets                                                                                | ConfigMaps                                       |
+| -------- | -------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| all      | `identity-bootstrap-admin`, `kamiwaza-user-admin`, `registry-pull`, `enterprise-trust` | none                                             |
+| Built-in | `builtin-keycloak-client` (key `client-secret`)                                        | none                                             |
+| OIDC     | `enterprise-oidc-client` (key `client-secret`)                                         | `enterprise-oidc-metadata` (key `metadata.json`) |
+| SAML     | `enterprise-saml-sp` (key `signing-key`)                                               | `enterprise-saml-metadata` (key `metadata.xml`)  |
+| LDAP     | `enterprise-ldap-bind` (key `password`)                                                | none                                             |
 
 The policy also requires `kamiwaza-registry-credentials` (keys `username` and `password`) in the selected platform namespace. Supply the [registry](../../operator/registry/) and update the example registry endpoint for the intended installation.
 

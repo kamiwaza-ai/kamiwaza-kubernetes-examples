@@ -750,9 +750,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "filterFieldsByName",
+                  "kind": "Transformation",
+                  "group": "filterFieldsByName",
                   "spec": {
-                    "id": "filterFieldsByName",
                     "options": {
                       "include": {
                         "names": ["name", "type", "Value", "reason"]
@@ -761,9 +761,9 @@
                   }
                 },
                 {
-                  "kind": "organize",
+                  "kind": "Transformation",
+                  "group": "organize",
                   "spec": {
-                    "id": "organize",
                     "options": {
                       "excludeByName": {},
                       "indexByName": {
@@ -1199,9 +1199,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "configFromData",
+                  "kind": "Transformation",
+                  "group": "configFromData",
                   "spec": {
-                    "id": "configFromData",
                     "options": {
                       "configRefId": "B",
                       "applyTo": {

@@ -382,9 +382,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "configFromData",
+                  "kind": "Transformation",
+                  "group": "configFromData",
                   "spec": {
-                    "id": "configFromData",
                     "options": {
                       "configRefId": "B",
                       "applyTo": {
@@ -709,9 +709,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "joinByField",
+                  "kind": "Transformation",
+                  "group": "joinByField",
                   "spec": {
-                    "id": "joinByField",
                     "options": {
                       "byField": "name",
                       "mode": "outer"
@@ -719,9 +719,9 @@
                   }
                 },
                 {
-                  "kind": "filterFieldsByName",
+                  "kind": "Transformation",
+                  "group": "filterFieldsByName",
                   "spec": {
-                    "id": "filterFieldsByName",
                     "options": {
                       "include": {
                         "names": ["name", "Value #A", "reason", "Value #B", "Value #C"]
@@ -730,9 +730,9 @@
                   }
                 },
                 {
-                  "kind": "organize",
+                  "kind": "Transformation",
+                  "group": "organize",
                   "spec": {
-                    "id": "organize",
                     "options": {
                       "excludeByName": {},
                       "indexByName": {
@@ -1170,9 +1170,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "configFromData",
+                  "kind": "Transformation",
+                  "group": "configFromData",
                   "spec": {
-                    "id": "configFromData",
                     "options": {
                       "configRefId": "B",
                       "applyTo": {
@@ -1335,9 +1335,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "configFromData",
+                  "kind": "Transformation",
+                  "group": "configFromData",
                   "spec": {
-                    "id": "configFromData",
                     "options": {
                       "configRefId": "B",
                       "applyTo": {

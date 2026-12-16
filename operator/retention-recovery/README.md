@@ -1,6 +1,6 @@
 # Retention, deletion, and recovery
 
-> [Offline retention checks passed. Recovery still needs an isolated platform.](../../VERIFICATION.md#retention-and-recovery)
+> [RetainAll selection and rollback passed. Stateful recovery and destructive cleanup remain untested.](../../VERIFICATION.md#retention-and-recovery)
 
 ## Purpose
 
@@ -122,6 +122,10 @@ printf '%s\n' "$fixture" >"$proof/expected-workroom"
 Through the approved application UI, create the named workroom as a test member. Sign out and back in, open that workroom and record its stable ID privately. Verify the name matches the saved value. If the application is unavailable or the fixture cannot be verified, stop before uninstall.
 
 ### 3. Uninstall with orphan propagation
+
+**Stop before uninstall** unless the release administrator has approved a recovery path for every stateful child. Check the StatefulSets in `retainall-before.txt` and their controller owners. With adoption disabled, the replacement cannot claim an orphaned database StatefulSet. Step 5 permits only stateless cleanup. Do not delete a database or edit owner references to force recovery.
+
+If the recovery plan is missing, verify the original UID, revision and retained inventory. Restore the saved platform values with `helm upgrade "${platform[@]}"` after previewing the change. Record the returned revision. Require current-generation `Ready=True`, `RetainData`, no `orphan` or destructive finalizer, and the original retained identities. End the exercise here.
 
 ```bash
 approved_platform "$OLD_UID" | jq -e '.spec.deletionPolicy=="RetainAll" and (.metadata.finalizers | index("orphan") != null)'

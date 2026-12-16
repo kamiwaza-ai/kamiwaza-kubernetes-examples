@@ -129,7 +129,7 @@ Expect `HopAttestedOnly` for `DistributedComputeInternal` in every stage, and `P
 
   ```bash
   kubectl -n kamiwaza-examples get configmap kamiwaza-trust-bundle \
-    -o jsonpath='{.metadata.labels.transport\.kamiwaza\.ai/policy-revision}{"\n"}'
+    -o jsonpath='{.metadata.annotations.transport\.kamiwaza\.ai/policy-revision}{"\n"}'
   ```
 
 ## Rollback and cleanup

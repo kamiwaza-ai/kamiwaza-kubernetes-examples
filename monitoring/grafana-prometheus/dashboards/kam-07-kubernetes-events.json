@@ -1249,9 +1249,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "joinByField",
+                  "kind": "Transformation",
+                  "group": "joinByField",
                   "spec": {
-                    "id": "joinByField",
                     "options": {
                       "byField": "persistentvolumeclaim",
                       "mode": "outer"
@@ -1259,9 +1259,9 @@
                   }
                 },
                 {
-                  "kind": "filterFieldsByName",
+                  "kind": "Transformation",
+                  "group": "filterFieldsByName",
                   "spec": {
-                    "id": "filterFieldsByName",
                     "options": {
                       "include": {
                         "names": ["persistentvolumeclaim", "Value #A", "Value #B"]
@@ -1270,9 +1270,9 @@
                   }
                 },
                 {
-                  "kind": "organize",
+                  "kind": "Transformation",
+                  "group": "organize",
                   "spec": {
-                    "id": "organize",
                     "options": {
                       "excludeByName": {},
                       "indexByName": {

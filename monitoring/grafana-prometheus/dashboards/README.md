@@ -1,10 +1,12 @@
 # Kamiwaza Grafana dashboards
 
-> [The 647ddb7 receipt covers earlier dashboards. Revised bodies need import, query and visual checks.](../../../VERIFICATION.md#grafana-dashboards)
+> [Grafana 13.2.2 returned all ten specs unchanged. A live datasource query passed. Panel rendering remains unverified.](../../../VERIFICATION.md#grafana-dashboards)
 
 Ten Grafana dashboards for a platform reconciled by the Kamiwaza platform operator: eight for the platform, and two for the Tomo extension.
 
 Each file is a Grafana **v2 dashboard resource** (`apiVersion: dashboard.grafana.app/v2`), the schema behind Grafana 13's dynamic dashboards. They need **Grafana 13 or later**; kube-prometheus-stack 91.5.2 ships Grafana 13.2.2. An older Grafana rejects them.
+
+Use `kind: Transformation` and put the transformation ID in `group`. Grafana drops `spec.id` on import. If an earlier import differs, review the stored spec before updating it. Do not overwrite a dashboard on conflict.
 
 ## Dashboard inventory
 

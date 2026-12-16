@@ -98,7 +98,7 @@ spec:
       identityBootstrapAdmin:
         name: identity-bootstrap-admin
       defaultPlatformAdmin:
-        name: default-platform-admin
+        name: kamiwaza-user-admin
       identityDatabase:
         name: identity-database
       applicationDatabase:

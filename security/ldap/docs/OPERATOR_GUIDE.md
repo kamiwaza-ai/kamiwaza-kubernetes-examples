@@ -147,7 +147,7 @@ No mapper assigns a group, role, or tenant the directory does not state. A user 
 1. Keycloak: **User federation → Enterprise LDAP → Synchronize all users**.
 2. Confirm `alice`, `bob` and `carol` each belong to the new federation.
 3. Log in through Keycloak as **`alice`** with the generated `demo-user-password`.
-4. Decode the token: `realm_access.roles` should include **`user`** and **`admin`**.
+4. Inspect the access token from an approved application client that includes the `roles` scope and the realm-role mapper. Alice's `realm_access.roles` should include **`user`** and **`admin`**. Bob and Carol should have **`user`** but not **`admin`**. The administrative `admin-cli` client can omit role claims even after a successful sign-in. Do not change realm grants to compensate for missing client scopes.
 
 ```bash
 (cd keycloak-federation && bash validate-keycloak-ldap.sh)

@@ -147,6 +147,8 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get pod -l serving.kamiwaza
 
 The `PodScheduled` message contains `Insufficient nvidia.com/gpu`. If a Pod is held back by another cause, such as a taint, the reason is still `Unschedulable` but the phase stays `Pending`.
 
+On Kubernetes 1.36.1 the scheduler can append `no new claims to deallocate, preemption:` after the shortage. An operator that does not recognize that suffix can stay `Pending` even when capacity is the only blocker. Record the full scheduling reason and the operator build. Do not count `Unschedulable` alone as `NoFit`.
+
 Remove only `spec.gpuCount` and `spec.requiredVendor` from your test object. The fixture runs `sleep`, so readiness proves placement, not inference.
 
 ```bash
@@ -197,11 +199,11 @@ export OPERATOR_CHART=oci://registry.example.com/kamiwaza-platform-operator
 export OPERATOR_CHART_VERSION=0.1.0
 ```
 
-| Case                         | Fault                                                 | Expected evidence                                                                                                                                                      | Classification                                                             |
-| ---------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `storage-class-not-allowed`  | `spec.storage.statefulClassName` outside admin policy | Component `statefulStorage` has state `Blocked`, reason `StorageClassNotAllowed`, message `stateful StorageClass is outside immutable policy`. Platform `Ready=False`. | Terminal input. Only a changed class or a changed admin policy repairs it. |
-| `rejected-gateway-route`     | Test route hostname differs from the listener         | Its `TLSRoute` parent reports `Accepted=False`, reason `NoMatchingListenerHostname`.                                                                                   | Correct the route hostname.                                                |
-| `identity-dependency-outage` | Brokered OIDC profile with an unreachable issuer      | Today: component `identityAndAccess` has state `Blocked`, reason `ProviderIntentUntranslatable`. See the operator gap below.                                           | Blocked by an operator gap.                                                |
+| Case                         | Fault                                                 | Expected evidence                                                                                                            | Classification                                                             |
+| ---------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `storage-class-not-allowed`  | `spec.storage.statefulClassName` outside admin policy | Component `statefulStorage` has state `Blocked` and reason `StorageClassNotAllowed`. Platform `Ready=False`.                 | Terminal input. Only a changed class or a changed admin policy repairs it. |
+| `rejected-gateway-route`     | Test route hostname differs from the listener         | Its `TLSRoute` parent reports `Accepted=False`, reason `NoMatchingListenerHostname`.                                         | Correct the route hostname.                                                |
+| `identity-dependency-outage` | Brokered OIDC profile with an unreachable issuer      | Today: component `identityAndAccess` has state `Blocked`, reason `ProviderIntentUntranslatable`. See the operator gap below. | Blocked by an operator gap.                                                |
 
 ### storage-class-not-allowed
 
@@ -212,9 +214,16 @@ helm --kube-context "${EXPECTED_CONTEXT:?}" -n "${NS}" upgrade "${PLATFORM_RELEA
   jq -er '.version | numbers | select(.>0)' >"$fault/platform.exercise"
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait kamiwazaplatform "${PLATFORM}" \
   --for=jsonpath='{.status.components[?(@.name=="statefulStorage")].reason}'=StorageClassNotAllowed --timeout=5m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get kamiwazaplatform "${PLATFORM}" -o json |
+  jq -e --arg uid "$OLD_UID" '
+    .metadata.generation as $g |
+    .metadata.uid==$uid and .status.observedGeneration==$g and
+    .spec.storage.statefulClassName=="failure-not-approved" and
+    any(.status.components[]; .name=="statefulStorage" and .state=="Blocked" and .reason=="StorageClassNotAllowed") and
+    any(.status.conditions[]; .type=="Ready" and .status=="False" and .observedGeneration==$g)'
 ```
 
-Repair and verify:
+The message varies by validation stage. Check the reason and generation, not the message text. Run the repair in a separate step even if the check fails.
 
 ```bash
 release_guard "$NS" "$PLATFORM_RELEASE" "$(<"$fault/platform.exercise")"

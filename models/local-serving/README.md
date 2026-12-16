@@ -1,6 +1,6 @@
 # Local model-serving matrix
 
-> [Both GPU requests hit capacity limits. No model completion was measured.](../../VERIFICATION.md#local-serving)
+> [The CPU engine served verified local weights. Both GPU requests hit capacity limits.](../../VERIFICATION.md#local-serving)
 
 ## Purpose
 
@@ -172,7 +172,7 @@ Stay in the original shell. Resolve the recorded model's owned Ready Pod and ope
   test "$current" = "$backend"
   curl -q --noproxy '*' --fail --silent --show-error --connect-timeout 5 --max-time 90 \
     "http://127.0.0.1:$local_port/v1/chat/completions" -H 'Content-Type: application/json' \
-    -d '{"model":"smollm2-135m-instruct","messages":[{"role":"user","content":"Reply with ready"}],"max_tokens":32,"stream":true}' |
+    -d '{"model":"smollm2-135m-instruct","messages":[{"role":"user","content":"Reply with exactly one word: ready."}],"temperature":0,"max_tokens":128,"stream":true}' |
     jq -Rse 'split("\n") | map(sub("\r$"; "") | select(startswith("data: ")) | .[6:]) |
       .[-1] == "[DONE]" and (.[0:-1] | map(fromjson) |
         all(.[]; .model == "smollm2-135m-instruct") and

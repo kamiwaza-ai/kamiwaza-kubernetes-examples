@@ -1,12 +1,12 @@
 # Failure modes: what the platform says when something it does not own is missing
 
-> [Offline refusal checks passed. Live failures require separate administrator-managed PKI.](../../VERIFICATION.md#transport-failure-modes)
+> [Platform signer enrollment failed and recovered. Administrator-managed PKI still needs a separate test.](../../VERIFICATION.md#transport-failure-modes)
 
 **Scenario:** read the transport plane's failure surface before you meet it in production. Every dependency the platform does not own — an external PKI, a certificate controller, the signer, an enforcing proxy, a Gateway — has a named outcome, a retry class, and an owner.
 
 **Tags:** #security #transport #failure #fail-closed #reasons
 
-Three refused documents are published here alongside a loadable one, because the refusals are the part that teaches. Every value is a placeholder; no credential or certificate body appears in any file.
+The policy loader rejects two examples and accepts the administrator-supplied policy. None of the three files contains credentials or certificates.
 
 ## The two kinds of failure, and why they are not the same
 

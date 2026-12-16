@@ -1,6 +1,6 @@
 # Platform observability
 
-> [Export resumed after collector replacement. Only the earlier counter Job passed admission. The current Job has offline checks only.](../../VERIFICATION.md#platform-observability)
+> [Counter Jobs measured new telemetry before the outage and after replacement. The signed-in deployment API returned 200 during the outage in Kind.](../../VERIFICATION.md#platform-observability)
 
 Send platform OTLP telemetry to one administrator-approved sink. Chart the
 operator's own Prometheus metrics. The included collector is bounded test

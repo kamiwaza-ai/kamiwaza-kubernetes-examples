@@ -1,6 +1,6 @@
 # Metadata Catalog opt-in
 
-> [Offline controller checks passed. Live ingest and recovery need an isolated catalog.](../../VERIFICATION.md#metadata-catalog)
+> [A live installation refused the default transport before ingestion. Check both catalog hops before enabling it.](../../VERIFICATION.md#metadata-catalog)
 
 Before using these manifests, [prepare release images](../../README.md#prepare-release-images) in a private copy. Stop if any image or allowed prefix still uses `registry.example.invalid/`.
 
@@ -26,6 +26,12 @@ Use the exact approved HTTPS catalog path. Both Jobs reject redirects and use th
 - A dedicated disposable manager installed through the [operator quickstart](../quickstart/) with this scenario's `operator-values.yaml`. The values set `adminPolicy.extensions.platformNamespace` and `runtimeNamespace` to `kw-metadata-catalog`, because the chart requires the extension sandbox namespace to be a watched namespace.
 
 Replace `catalog.example.invalid` and all environment-specific names. Runtime entities, lineage, identities, and grants are application data. Do not model them as Kubernetes custom resources.
+
+### Check transport before enabling the catalog
+
+When the manager declares transport, `PlatformTLS` is not a usable default for the current provider. The metadata service has no native TLS listener. Review `CoreToCatalog` with the administrator. The protected option is `ProxyTerminated` with platform-issued workload identity.
+
+The current provider cannot protect every `CatalogInternal` connection. It requires a separately approved Full-profile plaintext exemption for that hop. Do not infer approval from this example, claim mesh protection or turn off transport checks. If the site requires encryption on every hop, leave the catalog disabled. `HopUnprotected` can block the application API, identity and web interface as well as the catalog.
 
 ## Enable and ingest
 

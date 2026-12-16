@@ -1,6 +1,6 @@
 # Rotation and drain: how a certificate change costs a restart, or does not
 
-> [Offline overlap checks passed. Live drain and rejection of the retired key remain untested.](../../VERIFICATION.md#rotation-and-drain)
+> [A corrected manager completed key replacement and both listeners rejected the old CA. Drain remains unmeasured.](../../VERIFICATION.md#rotation-and-drain)
 
 **Scenario:** rotate a platform authority without dropping a request, and know before you start which workloads restart, which reload in place, and which drain their connections. The cost is a property of the consuming workload, not of the platform, so the platform publishes the matrix rather than assuming.
 
@@ -11,7 +11,7 @@
 | Class              | Meaning                                                                 | Requirement                                                                                                                                                 |
 | ------------------ | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Reload`           | the process re-reads its certificate and trust files without restarting | must be **proven** in conformance, by rotating material and observing a successful handshake with no restart                                                |
-| `Rollout`          | the process reads material at start                                     | the platform rolls it exactly once per content digest change; an unchanged digest rolls nothing                                                             |
+| `Rollout`          | the process reads material at start                                     | roll the workload when its trust digest or required identity generation changes                                                                             |
 | `ConnectionScoped` | established connections keep the material they were established with    | the consumer enforces a maximum connection age no greater than the remaining credential lifetime, and drains or reauthenticates before expiry or revocation |
 
 The downgrade is the whole reason the classes are declared rather than inferred: **an unproven `Reload` claim is treated as `Rollout`**, and so is an unrecognised or absent one. A class the platform cannot enforce would otherwise leave a process running on retired material. Verified against the platform's own function:
@@ -50,7 +50,7 @@ Policy has to agree with itself for any of this to hold, which is why a connecti
 2. **Issue under the new key.** Leaves are reissued and consumers pick them up.
 3. **Drop the retired anchor.** Only after every consumer is _observed_ on the new generation.
 
-Phase 3 requires proof and is never run on a timer. Rotation state is derived from observed per-workload generation rather than an in-memory step counter, so a manager that restarts mid-rotation resumes from what it observes instead of restarting the protocol. While phase 3 is withheld, the reason is `AuthorityAnchorRetentionRequired` and it names the consumers that are not yet proven.
+The operator checks the observed rollout of each consumer before promoting the issuer and again before retiring the old anchor. A manager restart resumes from the recorded generation. `AuthorityAnchorRetentionRequired` identifies consumers that still need to roll. Elapsed time is not proof of adoption.
 
 **Rotation is not revocation.** A certificate issued under the retiring client authority stays valid until it expires or until phase 3 drops the anchor. Where revocation is actually required it is an authority-side action _plus_ phase 3.
 
@@ -115,6 +115,10 @@ Outside `maintenanceWindows`, the operator defers the request and reports the de
 
 ## Verification
 
+Record the original public CA before replacement. During overlap, verify the actual API and compute listeners against the published bundle using their certificate DNS names. After retirement, open fresh TLS connections to each listener. Require success with the new CA alone and certificate verification failure with the retired CA alone. A connection timeout is not evidence of rejection. Check signer rollout and new enrollment separately from `TransportReady`.
+
+Keep traffic running across the change to measure interruptions. For a `ConnectionScoped` consumer, record when existing connections drain or reauthenticate. A successful new handshake cannot prove either result.
+
 ```bash
 # The reload class and, for a connection-scoped consumer, the enforced ceiling.
 # Both are annotations on the pod template, so they are readable per workload
@@ -131,22 +135,22 @@ kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n kamiwaza-exam
 kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n kamiwaza-examples-system get configmap \
   kamiwaza-kamiwaza-examples-kamiwaza-authority-generations -o jsonpath='{.data}' | jq -r 'keys[]'
 
-# The published distribution's digest. An unchanged digest must roll nothing:
-# record it, reconcile, and compare.
+# Record the distribution digest. Issuer promotion can change identity
+# generations while the overlap bundle stays the same.
 kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n kamiwaza-examples get configmap kamiwaza-trust-bundle \
   -o jsonpath='{.metadata.labels.transport\.kamiwaza\.ai/bundle-digest}{"\t"}{.metadata.annotations.transport\.kamiwaza\.ai/policy-revision}{"\n"}'
 ```
 
 ## Failure reasons
 
-| Reason                             | Trigger                                                                 | Retry class                     |
-| ---------------------------------- | ----------------------------------------------------------------------- | ------------------------------- |
-| `AuthorityRotationPhase`           | a rotation phase is in progress; carries the phase                      | transient                       |
-| `AuthorityAnchorRetentionRequired` | phase 3 withheld because a consumer is not proven on the new generation | transient                       |
-| `ReloadUnproven`                   | an in-place reload claim has no conformance evidence                    | advisory; treated as `Rollout`  |
-| `ClientIdentityPending`            | a referenced identity is validly requested but not issued yet           | transient                       |
-| `ClientIdentityInvalid`            | material malformed, expired, revoked, or policy-incompatible            | terminal until material changes |
-| `SuppliedMaterialExpiring`         | unrenewable administrator material inside its warning window            | advisory, blocking after expiry |
+| Reason                             | Trigger                                                          | Retry class                     |
+| ---------------------------------- | ---------------------------------------------------------------- | ------------------------------- |
+| `AuthorityRotationPhase`           | a rotation phase is in progress; carries the phase               | transient                       |
+| `AuthorityAnchorRetentionRequired` | issuer promotion or anchor retirement waits for consumer rollout | transient                       |
+| `ReloadUnproven`                   | an in-place reload claim has no conformance evidence             | advisory; treated as `Rollout`  |
+| `ClientIdentityPending`            | a referenced identity is validly requested but not issued yet    | transient                       |
+| `ClientIdentityInvalid`            | material malformed, expired, revoked, or policy-incompatible     | terminal until material changes |
+| `SuppliedMaterialExpiring`         | unrenewable administrator material inside its warning window     | advisory, blocking after expiry |
 
 ## On an installation that has not migrated
 

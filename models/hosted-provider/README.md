@@ -2,7 +2,7 @@
 
 Declare one hosted `ModelDeployment` on a disposable platform. The model and its credential Secret belong in the namespace of the `KamiwazaPlatform` that serves it. Extra watch scope alone does not provide that authority.
 
-**Verification:** All five variants reported `ProviderCredentialPending` with no serving workload when the Secret was absent. An earlier lab observed `HostedByProvider` for OpenRouter with a test value. Neither [check](../../VERIFICATION.md#hosted-providers) called a provider.
+**Verification:** [All five variants](../../VERIFICATION.md#hosted-providers) reported `ProviderCredentialPending` without the Secret and `HostedByProvider` with a synthetic value. None created a serving workload or called a provider.
 
 ## Choose one variant
 
@@ -77,6 +77,6 @@ check_model HostedByProvider
 
 Require `HostedByProvider`. The controller checks the Secret key, not the provider. It creates no model-serving Pod or Service for a hosted model. Do not expect an empty workload list in a platform namespace.
 
-Current Core source can project eligible declarative deployments. Check the selected Core build and serving configuration before expecting inventory or inference. To qualify runtime behavior, verify one authorized completion, authorization denial, and withdrawal through that build. This example does not call a hosted provider.
+The reviewed Core projector skips `spec.external`. The hosted credential check does not add a model to Core inventory. Do not treat `HostedByProvider` as proof that Core can route inference. A build that supports hosted projection needs separate checks for inventory, authorized completion, denial and withdrawal. This example does not call a hosted provider.
 
 Recheck `model_target`. Remove only the `ModelDeployment` and Secret created for this run, using UID delete preconditions from `$receipt/model` and `$receipt/secret` respectively. On an unknown result, stop for reconciliation. Do not delete the platform namespace or remote provider deployment.

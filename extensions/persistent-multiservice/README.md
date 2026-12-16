@@ -1,6 +1,6 @@
 # Persistent multi-service extension
 
-> [A worker recovered its result. The previous check Job passed admission. The owner checks are offline only.](../../VERIFICATION.md#persistent-extension)
+> [The current Job verified worker ownership, replay and recovery after eviction on local-path storage.](../../VERIFICATION.md#persistent-extension)
 
 ## Purpose
 

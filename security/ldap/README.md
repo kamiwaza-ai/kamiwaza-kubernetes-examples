@@ -1,6 +1,6 @@
 # LDAP + Keycloak federation (read-only)
 
-> [The standalone reader checks passed. No realm was changed.](../../VERIFICATION.md#ldap)
+> [Reader checks, federation, sign-in and removal passed in an isolated lab.](../../VERIFICATION.md#ldap)
 
 **Scenario:** federate a directory into Kamiwaza through Keycloak, **read-only**, with a referenced bind credential and every image pinned by digest. A lab directory stands in for the customer-owned one so the federation can be exercised end to end.
 
@@ -128,5 +128,5 @@ Deleting `openldap-data` or `openldap-config` can destroy the directory. Retire 
 | `kustomization.yaml` (`openldap/`, `jobs/`)                                 | `kubectl apply -k --dry-run=server --validate=strict` with throwaway `local-secrets/` files: every object accepted.                                                                    |
 | `auth-profile-fragment.yaml` and `transport-policy-fragment.yaml`           | Merged into [../authentication/operator-values.yaml](../authentication/operator-values.yaml), rendered with `helm template`, and loaded through the manager's policy loader: accepted. |
 | Keycloak admin access (port-forward, `admin`, Secret `kamiwaza-user-admin`) | Token request and a read of the realm's user-storage components against an operator-managed Keycloak: both succeeded. No change was made.                                              |
-| `keycloak-federation/*.sh`                                                  | `bash -n` syntax check.                                                                                                                                                                |
+| `keycloak-federation/*.sh`                                                  | Applied, validated and reverted against a separate Keycloak 26.4.7 realm over verified HTTPS. All three directory users signed in. Alice also opened her account in a browser.         |
 | Operator gap                                                                | Read from the operator auth component: only `BuiltInKeycloak` methods have a configurator.                                                                                             |

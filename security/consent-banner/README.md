@@ -130,8 +130,9 @@ Only after the final comparison succeeds, retire the protected copies under your
 
 ## How this example was validated
 
-| Item                                         | Validated with                                                                                                                                                           |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Step 2, the save in step 3, and Verification | Earlier authenticated and public reads succeeded. The pinned HTTPS path is untested. The revised write and restore procedure was not run on the shared installation.     |
-| `security-config.json`                       | Field names, limits, and hex format checked against the Core `develop` request schema `SecurityConfigUpdate`, which forbids extra fields.                                |
-| Operator gap                                 | Searched the operator source, CRDs, and charts: no consent or banner setting is projected. Core `develop` reads the overrides in `kamiwaza/services/security/config.py`. |
+| Item                                | Validated with                                                                                                                                                           |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| API write, verification and restore | In Kind, the document with the example HTML matched after write. Both public flags were true, the script returned 200 and the original document matched after restore.   |
+| Browser and shared installation     | The browser flow is unverified. The shared installation remained read-only.                                                                                              |
+| `security-config.json`              | Field names, limits, and hex format checked against the Core `develop` request schema `SecurityConfigUpdate`, which forbids extra fields.                                |
+| Operator gap                        | Searched the operator source, CRDs, and charts: no consent or banner setting is projected. Core `develop` reads the overrides in `kamiwaza/services/security/config.py`. |

@@ -2,11 +2,13 @@
 
 **47 scenarios and 4 supporting guides.** These checks do not qualify a release. The native tests used a three-node development installation reporting platform version `1.3.0`, not a signed `1.5.0` installation. They do not establish FIPS compliance or cold pulls of all images.
 
-**Runtime** means an observed result. **Dry run** means the API evaluated the request without persisting it. **Native** identifies the development installation above. **Lab** identifies an earlier environment. **Offline** means a render, a focused test or a contract review.
+**Runtime** means an observed result. **Dry run** means the API evaluated the request without persisting it. **Native** identifies the development installation above. **Lab** identifies an earlier environment. **Kind** identifies an isolated Kubernetes 1.36.1 installation with synthetic data, development images and a locally built manager. **Offline** means a render, a focused test or a contract review.
 
 All 29 retained Kustomizations rendered with offline LDAP inputs. Server dry-runs accepted 25 resource instances after adapting names and namespaces: 13 model deployments, seven platforms, four extensions and one sandbox pool. These are not runtime results.
 
-**After cleanup:** The platform was Ready at its current generation. Both manager replicas, both API replicas and all 27 running Pods were ready. Both Helm values matched the restored baseline. The 10 original claims and 11 stateful Pods retained their identities.
+**Earlier cleanup:** The platform was Ready at its current generation. Both manager replicas, both API replicas and all 27 running Pods were ready. Both Helm values matched the restored baseline. The 10 original claims and 11 stateful Pods retained their identities.
+
+**2026-12-16 follow-up:** The native tests below used the development installation, not a signed release. The platform retained all ten claims. A Core tasks Pod and the etcd client check Job changed during configuration tests. Diagnostics found an existing workload failure. The independent review decisions below predate these tests.
 
 Jump to [platform](#platform-and-lifecycle), [models, extensions, scheduling and networking](#models-extensions-scheduling-and-networking), [security](#security), [operations, observability, tenancy and troubleshooting](#operations-observability-tenancy-and-troubleshooting) or [supporting guides](#supporting-guides).
 
@@ -23,7 +25,7 @@ Of 63 previous entries, 12 were retired, not passed:
 
 ## Independent review record
 
-On 2026-12-15 the independent reviewer declined `71f5daf`. The following corrections were included in the local `9fa7193` snapshot. A fresh review of `9fa7193` also declined it. The most recent independent decision before these edits was **not ready to ship** on `2bcc16c` (2026-12-16). Later corrections do not inherit approval. No new live qualification occurred.
+On 2026-12-15 the independent reviewer declined `71f5daf`. The following corrections were included in the local `9fa7193` snapshot. A fresh review of `9fa7193` also declined it. The most recent independent decision before these edits was **not ready to ship** on `2bcc16c` (2026-12-16). Later corrections do not inherit approval. The tables record the gaps at review time.
 
 | Prior finding | Correction checked offline at `9fa7193`                                           | Still needs live evidence  |
 | ------------- | --------------------------------------------------------------------------------- | -------------------------- |
@@ -90,17 +92,23 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 
 **Runtime (native):** Current-generation `Ready=True`, verifier and Helm test passed after upgrade. **Runtime (lab):** Fresh non-FIPS installation passed.
 
+**Runtime (Kind):** The fresh non-FIPS installation passed the verifier and Helm test at generation 3. This Core build required a license. The administrator Secret name also mattered; see [authentication](#authentication).
+
 **Still requires:** A fresh install needs pullable signer, agent and proxy images and nodes that can run the pinned Keycloak FIPS image. Test the signed release separately.
 
 ### [First chat](operator/first-chat/)
 
 **Dry run (native):** The CPU model passed server dry-run.
 
-**Still requires:** Approved artifact proxy, CA, current enforcement evidence, model startup and a real completion.
+**Runtime (Kind):** The pinned CPU server returned a nonempty completion with the expected model ID and a normal stop. The lab staged the approved artifact in an offline init image and verified its SHA-256 before startup. The request used the recorded Service backend, not Core inference routing.
+
+**Still requires:** In-cluster artifact download through the approved enforcing proxy with its CA and current evidence.
 
 ### [Reviewed images](operator/reviewed-image-inventory/)
 
 **Runtime (native):** Reviewed development pins matched both managers and eight running Core and frontend containers. **Offline:** Inventory selection and refusal tests.
+
+**Follow-up (native):** All 46 observed regular and init container instances across 21 platform-owned Pods matched the expected image identities. This is runtime evidence, not signature verification.
 
 **Still requires:** Signed release metadata, provenance and live use of every selected pin.
 
@@ -120,11 +128,15 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 
 **Runtime (native):** A deleted child Deployment returned with a new UID under the same model. Pause and stop conditions matched intent.
 
-**Still requires:** Real inference, matching Core inventory, authorized routing, denial and withdrawal.
+**Runtime (Kind):** Two diagnostic deployment IDs appeared in authenticated Core inventory. The placement fixture recovered after removing the GPU request. Its controller recreated a deleted child under the same model UID. Stopping the model left zero desired and observed replicas.
+
+**Still requires:** Real inference, authorized routing, denial and withdrawal of a serving endpoint.
 
 ### [Independent extensions](operator/extensions/)
 
 **Offline:** The public bundle hashes to `a683f8178baf…` and its ConfigMap and Extension pins match. Every mirror substitution changes the bytes and requires repinning. **Runtime (native):** An earlier web extension (bundle `cbdaa2abe6cc…`) reached Ready and served health 200. The protected route returned 401 without credentials and 200 with them. `DigestMismatch` cleared after restoring the package.
+
+**Follow-up (native):** With the installed development frontend and its recomputed package digest, `example-web` reached Ready, reported `DigestMismatch` on changed bytes, and recovered when the original bytes returned. Removing the root and bundle left platform generation, claims and workloads unchanged. Nested Kind could not start the user-namespace sandbox; k3s could.
 
 **Still requires:** Test the intended application image and policy at the target site.
 
@@ -132,7 +144,9 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 
 **Runtime (lab):** Frontend replacement changed its UID and restored HTTPS 200. Generation, storage, Secrets, Jobs, model roots and legacy extension roots did not change. The baseline did not include native Extension roots.
 
-**Still requires:** Repeat stateless frontend replacement on the native build. See [retention and recovery](#retention-and-recovery) for stateful data.
+**Runtime (native):** The operator replaced the deleted frontend in 33.4 seconds. HTTPS returned HTML. The platform generation, 19 Secret metadata pairs, three completed Jobs, ten claims and independent extension did not change during repair.
+
+**Scope:** This measures stateless recovery, not downtime. See [retention and recovery](#retention-and-recovery) for stateful data.
 
 ### [Adoption](operator/adoption/)
 
@@ -150,7 +164,9 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 
 **Runtime (lab):** `RetainData` preserved PVC, credential and database identities.
 
-**Still requires:** Reinstall with exact images, Ready service and successful sign-in.
+**Runtime (Kind):** After `RetainData` uninstall, the edge Pod continued draining. Once the old workloads exited, reinstalling the same chart and values gave the platform a new UID. All nine PVCs and 17 generated Secrets kept their UIDs and changed to the new owner label. No old labels remained. The independent Extension and ModelDeployment survived. Both PostgreSQL Pods changed, but both database system identifiers matched. The verifier, Helm test and administrator sign-in passed. The owner reopened the original workroom and the revoked member still received 404.
+
+**Scope:** The test covered `RetainData` with synthetic data. Eight claims were Bound and one awaited a workload. It did not simulate losing a volume.
 
 ### [Registry](operator/registry/)
 
@@ -180,17 +196,23 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 
 **Offline:** Controller convergence and withdrawal tests.
 
-**Still requires:** Isolated storage, authorized catalog client, Core ingest, disable and re-enable, then query without another ingest.
+**Runtime (Kind):** All eight catalog image pins were available. With `PlatformTLS` as the default, enabling the catalog reported `HopUnprotected` before ingestion. Identity, API and web reported `DependencyBlocked`. Withdrawal restored Ready with all nine claim and 17 Secret identities unchanged.
+
+**Still requires:** An approved catalog transport policy, authorized ingest, disable and re-enable, then a query without another ingest. Withdrawal after a policy refusal does not prove data retention.
 
 ### [Retention and recovery](operator/retention-recovery/)
 
 **Offline:** Orphaning, deletion UID gate and revoked authority tests.
 
-**Still requires:** Guarded platform deletion in isolation, preserved independent roots and usable recovered data.
+**Runtime (Kind):** `RetainAll` added the `orphan` finalizer. A member signed out, signed back in and opened the same workroom by name and ID. A separately targeted standby process restored `RetainData`. All 57 recorded object identities matched, including nine claims and 17 Secrets.
+
+**Still requires:** A supported recovery plan for four platform-owned StatefulSets before orphan uninstall. Stateless cleanup alone cannot recover them. No uninstall or `DeleteAll` authorization occurred in this exercise. The earlier [deletion](#deletion) test used `RetainData`.
 
 ### [Adoption rehearsal](operator/lifecycle-journeys/)
 
 **Runtime (lab):** The fixture demonstrated preview rejection and a PVC transfer.
+
+**Runtime (native):** The original curl image failed to pull. With the corrected digest, the published Job verified the source marker in 11 seconds. The source claim was Bound. This run stopped before preview or transfer.
 
 **Still requires:** Real service handoff. A synthetic source cannot prove a version upgrade.
 
@@ -199,9 +221,12 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 - **Dry run (native):** The API rejected `Running` and accepted `running`. Neither request changed a resource.
 - **Runtime (native):** A missing digest produced `ImagePullBackOff` and a 99-GPU request produced `NoFit`. Both reached Ready after targeted repairs without forced ownership. Neither fixture serves a model.
 - **Runtime (native):** An isolated `TLSRoute` reported `NoMatchingListenerHostname`, then `Accepted=True` and `ResolvedRefs=True` after repair.
-- **Runtime (native):** The [missing-Secret check](operator/failure-diagnosis/#missing-secret) reported `ProviderCredentialPending`. Credential repair and inference remain untested.
+- **Runtime (Kind):** The [missing-Secret check](operator/failure-diagnosis/#missing-secret) changed from `ProviderCredentialPending` to `HostedByProvider` when the test Secret appeared. The missing image produced `ImagePullBackOff`; the reviewed development image restored Ready.
+- **Runtime (Kind):** Before the scheduler fix, a 99-GPU request stayed `Pending` despite a pure capacity shortage. With the local fix, the same object reported `NoFit`, reason `insufficient_capacity`, and `requestedGPUCount: 99`. Removing only the two GPU fields restored Ready. No GPU or inference was used.
 
-**Still requires:** A disposable platform for storage policy rejection. The OIDC case requires a dedicated manager, a disposable platform and a runtime configurator. `ProviderIntentUntranslatable` blocks the outage case before issuer contact.
+- **Runtime (native):** A class outside policy produced `StorageClassNotAllowed`, `statefulStorage` was `Blocked` and `Ready=False`. All ten claims retained their UIDs. Helm rollback restored readiness.
+
+**Still requires:** The OIDC case requires a dedicated manager, a disposable platform and a runtime configurator. `ProviderIntentUntranslatable` blocks the outage case before issuer contact.
 
 ## Models, extensions, scheduling and networking
 
@@ -209,44 +234,52 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 
 **Runtime (native):** NVIDIA and AMD requests reported insufficient capacity. AMD pause scaled to zero, resume returned to `NoFit`, and stop reported `Stopped`. **Dry run (native):** CPU and GPU manifests.
 
-**Still requires:** Approved artifact access, real CPU and GPU completions, and lifecycle checks while serving.
+**Runtime (Kind):** The pinned CPU engine served the verified artifact staged offline. The original 32-token stream ended with `length` instead of `stop`. With a one-word request, greedy decoding and a 128-token limit, the stream returned content, `stop` and `[DONE]` before pause and after resume. Pause and stop scaled the Deployment to zero. The stopped model retained its Service. Deleting the model removed both children.
+
+**Still requires:** The proxy-backed artifact download and inference on real NVIDIA and AMD devices.
 
 ### [Hosted providers](models/hosted-provider/)
 
-**Runtime (native):** All five providers reported `ProviderCredentialPending` without a Secret. None created a serving workload. **Runtime (lab):** OpenRouter reached `HostedByProvider` with a test value.
+**Runtime (Kind):** Azure AI, Bedrock, Google Vertex, OpenAI-compatible and OpenRouter each changed from `ProviderCredentialPending` to `HostedByProvider` after a synthetic Secret was created. None published an in-cluster endpoint or created a serving workload.
 
-**Still requires:** Authorized credentials, provider inference, Core projection and withdrawal. Neither status proves provider access.
+**Scope:** The reviewed Core projector excludes `spec.external`. A separate hosted fixture remained absent from authenticated inventory for 61 seconds after becoming Ready. The credential checks do not establish provider authentication, inference or route withdrawal.
 
 ### [Webhook connector](extensions/http-webhook-connector/)
 
 **Runtime (native):** Missing platform authorization and invalid signature each returned 401. Two valid requests returned 202 and left one record. A second key survived receiver downtime and connector replacement, then drained once. **Offline:** After the staging fix, a local process replacement test recovered both keys, stored no extra key and drained the queue.
 **Dry run (native):** The API accepted the revised bundle reference, the earlier text-log receiver Deployment (before the SQLite change) and the four phases of the earlier `urlopen` Job in `receipt-inputs-4b3fa98.tar`. **Offline:** Concurrent submissions to the SQLite receiver stored one record.
 
-**Still requires:** Admit both the SQLite receiver and the current direct, no-redirect Job. Run both with the revised bundle on a cluster. The native result used a separate client before the staging fix.
+**Follow-up (native):** The revised connector reached Ready. All four direct Job phases passed admission. Direct requests to the SQLite receiver returned 201 then 200. One record survived Pod replacement.
+
+**Runtime (Kind):** The internal Envoy Service name verified with its cert-manager CA, not the transport Server CA. A short-lived member credential passed the identity check. The nested runtime refused the connector Pod's `sysfs` mount with `operation not permitted`.
+
+**Still requires:** Authorized delivery through the connector and queue recovery with the current Job. The receiver check did not test the protected route.
 
 ### [Tool sandbox](extensions/isolated-tool-sandbox/)
 
 **Offline:** Extension, pool and delegation contract reviewed.
 
-**Still requires:** Isolated extension-managed provider, tool execution, containment, denied traffic and teardown.
+**Runtime (Kind):** The dedicated manager selected `ExtensionManaged`. The pool reported `CapacityDelegated`, but the nested runtime refused the controller Pod's `sysfs` mount with `hostUsers: false`. The worker ServiceAccount disabled token mounting. The lab removed the pool, extension and fixture namespace.
+
+**Still requires:** Tool execution, containment, denied traffic and worker teardown on a runtime that supports the required isolation.
 
 ### [Persistent extension](extensions/persistent-multiservice/)
 
 **Runtime (native):** Worker preceded API. Repeat submissions returned 201 then 200. A replacement worker read the original result. The workflow and webhook state claims kept their UIDs after root deletion.
 
-**Dry run (native):** The API accepted the previous workflow Job. The runtime test used a separate client and UID-guarded eviction. **Offline:** The current Job checks both worker controller chains against the installation UIDs. Its new permissions and behavior still require admission and runtime verification.
+**Follow-up (native):** The current Job verified both controller chains, creation, replay and the same result after eviction. Removing the test binding produced `VerificationRejected`. Restoring it recovered the same Extension and claim.
 
-**Still requires:** Run the revised Job in a disposable namespace. Test other storage classes separately.
+**Scope:** This run used `local-path`. Test other storage classes separately.
 
 ### [API autoscaling](scheduling/application-api-autoscaling/)
 
-**Runtime (native):** 31,613 successful requests with the earlier client. Ready replicas tracked 2, 4, 3, 2, 1 without losing platform readiness in the isolated run. Fixed scale returned to two. **Offline:** The current load and multi-zone Jobs ignore environment proxies, reject redirects and require HTTP 200 or 204 from the original health endpoint. Neither revised Job has run live.
+**Runtime (native):** The earlier client completed 31,613 requests. The current Job completed 25,554. Ready replicas tracked 2, 4, 3, 2, 1. The platform stayed Ready. Stopping Metrics Server produced `FailedGetResourceMetric`. Fresh samples restored `ScalingActive` on the same HPA. Fixed scale returned to two.
 
-**Still requires:** Metrics outage and recovery. Allow time for downscale stabilization; a ten-minute run timed out.
+**Scope:** Allow time for downscale stabilization. The current run took more than ten minutes to return to one replica.
 
 ### [Multi-zone](scheduling/multi-zone/)
 
-**Dry run (native):** The API accepted the placement inputs and the earlier continuity Job using `urlopen`. **Offline:** The redirect-refusing Job reported successful samples and failed on interruption. Admission of that revision remains open.
+**Dry run (native):** The API accepted the placement inputs. **Runtime (native):** The current continuity Job recorded 300 successful samples in 303.79 seconds without disruption. **Offline:** The Job failed on interruption.
 
 **Still requires:** Three real zones, volume placement, disruption and recovery. Three unlabelled nodes are not three zones.
 
@@ -254,13 +287,19 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 
 **Runtime (native):** Internal Gateway programmed, TLSRoute accepted and references resolved. Verified TLS passthrough to 9443, discovery, authenticated 200 and anonymous 401.
 
-**Still requires:** Public DNS, external listener and browser sign-in.
+**Follow-up (native):** A separate internal Gateway returned frontend and discovery 200 and anonymous 401. After Helm rollback, the port 9443 policy still included the test namespace. Removing only that entry restored the original source list.
+
+**Patched manager (native):** Connections from a fresh namespace to port 9443 failed before approval. After approval, two requests verified TLS and received HTTP 401. After withdrawal, both connections failed again.
+
+The patched manager restored the original rules on the same NetworkPolicy without manual edits. The test then restored the original manager. That build still needs the fix.
+
+**Still requires:** Public DNS, an external listener and browser sign-in.
 
 ### [Controlled egress](networking/controlled-outbound-access/)
 
 **Offline:** Policy loaded. **Dry run (lab):** API admission.
 
-**Still requires:** Approved enforcing proxy, current conformance evidence, permitted request, denied bypasses and evidence expiry.
+**Still requires:** An approved enforcing proxy, permitted request, denied bypasses and evidence expiry. Neither installation supplied the required proxy CA and current independent conformance result.
 
 ### [Service access](networking/external-access/)
 
@@ -274,19 +313,29 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 
 **Runtime (native):** Built-in API sign-in and protected access passed.
 
-**Still requires:** Browser sign-in. The reviewed operator has no runtime configurators for the enterprise OIDC, SAML or LDAP profiles.
+**Runtime (Kind):** A custom `defaultPlatformAdmin` name left a second `kamiwaza-user-admin` Secret and the supplied password returned 401. Using `kamiwaza-user-admin` for the durable credential restored sign-in and protected reads (200). Keep the bootstrap password separate.
+
+**Runtime (Kind):** A local member signed in through Chromium over verified HTTPS, created a workroom, signed out and reopened it after signing back in.
+
+**Still requires:** Enterprise sign-in. The reviewed operator has no runtime configurators for the enterprise OIDC, SAML or LDAP profiles.
 
 ### [Certificate lifecycle](security/certificate-lifecycle/)
 
 **Runtime (lab):** Eight cert-manager Certificates reached Ready.
 
-**Still requires:** Renewal and consumer transition for each issuance mode.
+**Follow-up (native and Kind):** TLS 1.3 verified against the published trust bundle on both installations. In Kind, cert-manager reported 11 certificate expiry series. The platform deferred a Server `RenewCertificate` request to the next maintenance window. Reapplying the request left the ledger and bundle unchanged. Clearing it restored `TransportReady`. This did not rotate the independent edge certificate.
+
+**Runtime (Kind):** Inside the maintenance window, the Server CA certificate changed but its public key did not. The Client CA stayed unchanged. The existing Core API leaf verified under the renewed CA. Replay did not advance the ledger. Clearing the request restored Ready. See [rotation and drain](#rotation-and-drain) for key replacement.
+
+**Still requires:** Controller-issued and administrator-supplied renewal and consumer transition.
 
 ### [Consent banner](security/consent-banner/)
 
 **Runtime (native):** Public flags matched the administrator document, `embed.js` returned 200 and anonymous admin access returned 401. **Runtime (lab):** Settings changed and were restored.
 
-**Still requires:** Approved browser test of modal, acceptance and both banners. Shared login settings stayed unchanged.
+**Runtime (Kind):** After reinstall, the administrator wrote the complete example document with its HTML. Readback matched, both public flags were true, `embed.js` returned 200 and anonymous administrator access returned 401. Restoring the previous document produced an exact match.
+
+**Still requires:** Browser checks of the modal, acceptance and both banners. Shared login settings stayed unchanged.
 
 ### [Custom TLS trust](security/tls-trust/)
 
@@ -298,19 +347,25 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 
 **Runtime (native):** Five workroom cycles returned 404 before grant, 200 after grant and 404 after revoke. The control stayed denied and the owner retained access.
 
+**Runtime (Kind):** Three newly created users signed in. A persistent workroom returned 404, 200 and 404 to the viewer before grant, after grant and after revocation. The owner received 200 and the ungranted control received 404 throughout.
+
 **Still requires:** Cross-tenant checks and producer-owned plan, apply and removal.
 
 ### [LDAP](security/ldap/)
 
 **Runtime (native):** Reader saw three fixture users, no password attributes and LDAP write refusal 50. Checks passed after Pod replacement and repeat bootstrap. Two immediate checks could not connect; a later bind passed before reimport.
 
-**Still requires:** The [LDAP operator runbook](security/ldap/docs/OPERATOR_GUIDE.md) still needs approved Keycloak federation, sign-in and group checks. Require a successful bind, not just TCP readiness.
+**Runtime (isolated realm):** The [LDAP operator runbook](security/ldap/docs/OPERATOR_GUIDE.md) passed with a fresh directory and Keycloak 26.4.7. All three users signed in. Alice received both mapped roles. Bob and Carol received `user` but not `admin`. Alice opened the account page in a browser over verified HTTPS.
+
+**Scope:** The realm was separate from the shared platform. This checks directory federation, not application authorization or a production directory.
 
 ### [External edge mTLS](security/external-edge/)
 
 **Offline:** Policy and CA collision checks.
 
-**Still requires:** Public listener with valid, absent and untrusted client certificates.
+**Runtime (Kind):** The Envoy ingress listener on port 9443 returned HTTP 200 with a valid client certificate, rejected the missing certificate with `certificate_required` and rejected the untrusted issuer with `unknown_ca`. A second valid connection returned 200. After restoration the listener returned 200 without a client certificate.
+
+**Scope:** The test forwarded raw TLS to one recorded Envoy Pod with the platform hostname and independent client and server authorities. It did not test an external load balancer.
 
 ### [Egress classes](security/egress/)
 
@@ -322,19 +377,25 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 
 **Offline:** Plaintext and authority refusals.
 
-**Still requires:** Dependency failures and recovery with administrator-supplied PKI.
+**Runtime (Kind):** After premature anchor retirement, new identity enrollment failed and the relationship store stalled. The corrected manager rolled the signer and recovered the same platform without replacing retained data.
+
+**Still requires:** Dependency failures and recovery with administrator-supplied PKI. The signer incident used platform issuance.
 
 ### [Transport migration](security/migration/)
 
-**Offline:** All three stage policies loaded.
+**Offline:** The Full profile accepted all three stages. The Regulated rules rejected stages 1 and 3 with `HopUnprotected` and stage 2 with `PlaintextDenied`.
 
-**Still requires:** Staged runtime transition without exposure or outage.
+**Still requires:** Staged runtime transition without exposure or outage. The lab had neither independent evidence of protected Pod traffic nor an approved stage 2 plaintext exception.
 
 ### [Rotation and drain](security/rotation-drain/)
 
 **Offline:** Overlap and blocked-consumer tests.
 
-**Still requires:** Traffic across both generations, measured drain and final old-key rejection.
+**Runtime (Kind):** Before correction, trust reported `TransportReady` after key replacement, but the API and compute listeners verified only with the retired CA. The replacement CA alone failed verification on both.
+
+**Patched manager (Kind):** A second Server key replacement kept both anchors across a manager restart. Four Deployments converged. The API and compute listeners verified with TLS 1.3 during overlap, after issuer promotion, after retirement and at Ready. Both rejected the old CA alone at Ready.
+
+**Still requires:** Continuous traffic and measured connection drain. Eight successful TLS samples cannot establish uninterrupted service.
 
 ## Operations, observability, tenancy and troubleshooting
 
@@ -342,11 +403,15 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 
 **Runtime (native):** Changed and restored operator and tenant settings. Original Helm values and existing PVC identities matched afterward.
 
-**Still requires:** Data-preserving uninstall and reinstall on exact images in isolation.
+**Runtime (Kind):** The [reinstall](#deletion) used the recorded development pins and complete values. The new platform reached current-generation Ready, retained the original cluster identity and accepted the original administrator credential.
+
+**Scope:** The reinstall reused the same chart and retained storage. It did not change application versions or restore from archives.
 
 ### [Backup and restore](operations/backup-restore/)
 
 **Runtime (native):** Both logical archives passed a read-through. **Runtime (lab):** Separate restores matched 323 Core and 100 Keycloak public tables, sampled row counts and extension versions.
+
+**Runtime (Kind):** A separate, socket-only PostgreSQL instance restored both archives with matching table counts, representative rows and extension versions. A second pair restored the named synthetic workroom and three enabled users into two new databases. This was not an application cutover or a coordinated storage snapshot.
 
 **Still requires:** Writer quiescence, application recovery and independent snapshot restore.
 
@@ -354,21 +419,27 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 
 **Runtime (native):** Restricted collector accepted 126 log records. With zero endpoints, platform stayed Ready and inventory returned 200. A replacement collector received 2 spans, 86 metric points and 7 log records. Export returned to disabled.
 
-**Dry run (native):** The API accepted the earlier `urlopen` counter Job. **Offline:** The current client ignores proxy settings, refuses redirects and requires HTTP 200. The counter tests distinguish increases, resets and no change.
+**Follow-up (native):** The current counter Job measured increases before the outage and after collector replacement. With no collector endpoints, HTTPS worked and the platform stayed Ready. Export returned to disabled.
 
-**Still requires:** Admit and run the current counter Job. The test measured resumption, not lossless delivery or a remote backend.
+**Runtime (Kind):** With zero collector endpoints, the platform stayed Ready at the same generation and the signed-in deployment API returned 200. Separate counter Jobs measured new signals before the outage and on the replacement Pod. Restoring the original platform values disabled export in status and Core.
+
+**Scope:** The test measured resumption, not lossless delivery, browser rendering or a remote backend.
 
 ### [Grafana and Prometheus](monitoring/grafana-prometheus/)
 
-**Runtime (native):** Standalone Grafana accepted earlier resources (receipt recorded at `647ddb7`). The current `kam-01`, `kam-04`, `kam-05`, `kam-06`, `kam-07`, `kam-09` and `kam-10` bodies have not been imported. **Offline:** Monitoring manifests and chart values.
+**Runtime (native):** Standalone Grafana accepted all ten current [dashboards](#grafana-dashboards). The cluster lacked the APIs for five monitor resources, one Issuer and one Certificate. **Offline:** Monitoring manifests and chart values.
 
-**Still requires:** Monitoring CRDs, stack rollout, target health, TLS, RBAC and real series.
+**Runtime (Kind):** The stack provisioned all ten dashboards. The cert-manager v1.21.3 controller Service named its metrics port `http-metrics`; the old selection silently missed it. After correction, all eight independently inventoried targets had fresh healthy samples: three etcd members, two managers, authorization, compute and cert-manager. The Ready query returned 1. Metadata Catalog was disabled.
+
+**Still requires:** Sustained stability, optional exporters, logs and Tomo reporting. Grafana and Prometheus restarted during the run; the healthy interval does not establish uptime.
 
 ### [Tomo workrooms](multi-tenancy/tomo-shared-workrooms/)
 
 **Runtime (native):** Core workroom grants and revocation only.
 
-**Still requires:** Real catalog app, healthy model, three users, shared chat and cross-tenant denial.
+**Runtime (Kind):** Three authenticated members saw the same CPU deployment. All belonged to one tenant.
+
+**Still requires:** A deployed Tomo application, two distinct tenants, shared chat and cross-tenant denial.
 
 ### [Health probes](troubleshooting/healthcheck-probe/)
 
@@ -380,21 +451,29 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 
 **Runtime (native, earlier diagnostics before `a126538`):** No errors. One warning for existing sandbox controller restarts. **Offline:** The single-snapshot verifier rejected stale Ready and missing component data. **Runtime (lab):** Earlier diagnostics detected missing etcd and edge endpoints.
 
-**Still requires:** Run the revised diagnostics on the native installation. Investigate restart history separately from current readiness.
+**Follow-up (native):** The revised script exited 1. It found an existing workload readiness failure and one restart warning. Eight checks passed, including etcd, both PostgreSQL probes and the edge endpoints.
+
+**Scope:** This verifies detection, not a healthy namespace. Investigate restart history separately from current readiness.
 
 ## Supporting guides
 
 ### [Grafana dashboards](monitoring/grafana-prometheus/dashboards/)
 
-**Runtime (native):** The receipt at `647ddb7` records that Grafana 13.2.2 created and returned all ten then-tested v2 resources (201 and 200). Titles and 191 element identifiers matched. No visual, datasource or disabled-component checks. **Offline:** Current JSON parses, including revised `kam-01`, `kam-04`, `kam-05`, `kam-06`, `kam-07`, `kam-09` and `kam-10`. **Still requires:** Reimport every resource without an exact byte match to the tested import inputs, compare returned content and run the queries.
+**Runtime (native):** The earlier `647ddb7` receipt checked titles and element identifiers only. A new comparison found that Grafana dropped 52 transformation IDs across seven dashboards. With the corrected v2 fields, Grafana 13.2.2 created all ten dashboards (201) and returned matching specs (200), including all 191 elements. The guide accepted all ten on replay and refused a changed title without overwriting it.
+
+**Runtime (Kind):** The chart sidecar delivered all ten exact v2 specs (191 elements) over verified HTTPS. The dashboard Ready expression returned 1 through the Prometheus datasource.
+
+**Still requires:** Visual checks, disabled-panel behavior, logs and Tomo reporting.
 
 ### [Tomo monitoring](monitoring/grafana-prometheus/tomo/)
 
-No query against a Tomo database was recorded. Verify that a dashboard query returns the expected series through the intended reader role on an installation with the application schema and telemetry.
+Neither installation had a selected Tomo deployment. No reporting database or approved reader was available. Verify that a dashboard query returns the expected series through the intended reader role on an installation with the application schema and telemetry.
 
 ### [Keycloak LDAP federation](security/ldap/keycloak-federation/)
 
-Requires an approved realm change. The directory checks did not configure Keycloak.
+**Runtime (isolated realm):** Apply and validation passed over verified HTTPS. The scripts created the read-only provider, configured four mappers, mapped two groups and synchronized three users. The application client returned the expected realm roles. Receipt-based removal left no imported users, provider or group role grants. Both original empty groups remained.
+
+**Scope:** Tested with a dedicated Keycloak 26.4.7 instance and generated credentials. The shared realm was not changed.
 
 ### [LDAP samples](security/ldap/ldap-samples/)
 

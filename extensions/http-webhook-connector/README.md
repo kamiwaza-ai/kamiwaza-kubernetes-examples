@@ -2,13 +2,14 @@
 
 Deploy a native `Extension` with a signed receiver path. The operator verifies the bundle digest and publishes `/hooks` through the platform Envoy edge. Envoy requires platform authorization before the connector validates the webhook signature. A caller that can send only a signature cannot call this protected route.
 
-**Verification:** The [native delivery check](../../VERIFICATION.md#webhook-connector) used a separate client before the queue staging change. The revised queue recovered locally. Admission used the earlier text-log receiver and the four-phase `urlopen` Job in `receipt-inputs-4b3fa98.tar`. The SQLite receiver and direct, no-redirect Job both need admission and a cluster test with the revised bundle.
+**Verification:** The [native check](../../VERIFICATION.md#webhook-connector) confirmed SQLite persistence and admission of all four Job phases. Delivery through the protected route and queue recovery still need a test with the current Job.
 
 ## Prerequisites
 
 - A Ready [quickstart platform](../../operator/quickstart/), a working Envoy edge, and RWO storage.
 - A short-lived platform credential authorized for this lab route. Supply it from an approved local file. Do not grant an anonymous route or bypass platform authorization.
-- The CA that verifies the internal `kamiwaza-envoy` Service certificate. This credential and CA belong to this test only.
+- The CA that verifies the internal `kamiwaza-envoy` Service certificate for its Service DNS name. Check the issuer. In the lab, cert-manager issued this certificate independently of the transport Server CA.
+- A runtime that supports Pod user namespaces. If the runtime refuses the `sysfs` mount, stop. Do not disable `hostUsers: false`.
 - The reviewed Python image in this fixture is pullable by digest.
 
 ## 1. Create the test inputs

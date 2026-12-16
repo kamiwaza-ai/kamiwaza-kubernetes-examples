@@ -1,6 +1,6 @@
 # First chat quickstart
 
-> [The CPU manifest passed admission. The first completion is untested.](../../VERIFICATION.md#first-chat)
+> [The CPU engine answered with verified local weights. The in-cluster proxy download remains untested.](../../VERIFICATION.md#first-chat)
 
 Run one chat completion on a small CPU model. Use the existing platform and
 one `ModelDeployment`. Do not install a second platform.
@@ -165,8 +165,8 @@ Stay in the model creation shell. Do not reuse another terminal's forward. This 
   test "$current" = "$backend"
   answer=$(curl -q --noproxy '*' --fail --silent --show-error --max-time 60 \
     "http://127.0.0.1:$local_port/v1/chat/completions" -H 'Content-Type: application/json' \
-    -d '{"model":"smollm2-135m-instruct","messages":[{"role":"user","content":"Reply with ready"}],"max_tokens":32}' |
-    jq -er 'select(.model=="smollm2-135m-instruct") | .choices[0].message.content | select(type=="string" and test("\\S"))')
+    -d '{"model":"smollm2-135m-instruct","messages":[{"role":"user","content":"Reply with exactly one word: ready."}],"temperature":0,"max_tokens":128}' |
+    jq -er 'select(.model=="smollm2-135m-instruct" and .choices[0].finish_reason=="stop") | .choices[0].message.content | select(type=="string" and test("\\S"))')
   kill -0 "$forward"
   current=$(model_backend)
   test "$current" = "$backend"

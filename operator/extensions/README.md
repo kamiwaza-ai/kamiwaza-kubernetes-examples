@@ -1,6 +1,6 @@
 # Independent extension lifecycle
 
-> [An earlier bundle served protected requests. The repinned package has offline checks only.](../../VERIFICATION.md#independent-extensions)
+> [The repinned development frontend reached Ready and recovered from a digest mismatch on k3s.](../../VERIFICATION.md#independent-extensions)
 
 Before using these manifests, [prepare release images](../../README.md#prepare-release-images) in a private copy. Stop if any image or allowed prefix still uses `registry.example.invalid/`.
 

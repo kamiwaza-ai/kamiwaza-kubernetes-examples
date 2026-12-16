@@ -1,12 +1,14 @@
 # Isolated tool sandbox
 
-> [The contract was reviewed offline. Tool execution needs an isolated extension-managed sandbox.](../../VERIFICATION.md#tool-sandbox)
+> [The pool delegated capacity, but the nested runtime could not start the controller Pod.](../../VERIFICATION.md#tool-sandbox)
 
 ## Purpose
 
 Send one tool request to an extension. The extension's `sandbox-controller` component starts a separate worker Pod, calls the worker, returns the result, and deletes the worker. The operator admits the sandbox capacity and grants the controller its sandbox permissions. It does not own each sandbox.
 
 ## Contract
+
+Require a node runtime that supports Pod user namespaces. `CapacityDelegated` does not prove the controller started. If `FailedCreatePodSandBox` reports a refused `sysfs` mount, stop and use a compatible runtime. Keep `hostUsers: false`.
 
 The install uses the `ExtensionManaged` sandbox provider:
 

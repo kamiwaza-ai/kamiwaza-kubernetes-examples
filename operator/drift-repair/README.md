@@ -1,6 +1,6 @@
 # Managed workload drift repair
 
-> [An earlier lab recovered the frontend. Native replacement is untested.](../../VERIFICATION.md#drift-repair)
+> [The native installation replaced the frontend in 33.4 seconds. This measures recovery, not downtime.](../../VERIFICATION.md#drift-repair)
 
 Prove that the operator restores a replaceable platform Deployment after deletion. Retained Secrets must not rotate. Completed lifecycle Jobs must not run again.
 

@@ -1,6 +1,6 @@
 # Delete a platform and retain data
 
-> [An earlier lab retained data. Reinstallation and sign-in still need an isolated test.](../../VERIFICATION.md#deletion)
+> [An isolated reinstall preserved 26 retained objects, both databases, sign-in and workroom access decisions.](../../VERIFICATION.md#deletion)
 
 Uninstall the platform release with the default `RetainData` policy. Verify that PVCs, generated Secrets, database contents, and independent extension and model roots stay. Then install the release again and verify that the new platform uses the retained data.
 
@@ -109,7 +109,7 @@ diff "$baseline"/deletion-roots-before.txt "$baseline"/deletion-roots-after.txt
 kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "${NS}" get deployments -l app.kubernetes.io/managed-by=kamiwaza-platform-operator
 ```
 
-Both diffs must be empty. Stateless platform Deployments are gone or terminating. Extension children stay.
+Both diffs must be empty. The API can remove the platform before garbage collection finishes. Wait for the old platform workloads and Pods to disappear before reusing the retained volumes. Check owner UIDs, not names alone. Leave independent extension and model children in place. Do not force deletion to shorten the edge drain.
 
 ## 4. Recover
 
@@ -144,7 +144,7 @@ timeout -k 5s "${DB_DEADLINE:?}" kubectl --context "$EXPECTED_CONTEXT" --request
 Pass criteria:
 
 - Every PVC and Secret UID from `"$baseline"/deletion-retained-before.txt` now carries the new platform UID label.
-- No PVC or Secret still carries the old platform UID label. Known operator gap: the generated `kamiwaza-svc-credentials` Secret keeps the old label, because the operator's retained Secret list does not name it. Stop and report it if present. Do not relabel it or authorize destructive cleanup. A later `DeleteAll` does not select it.
+- No PVC or Secret still carries the old platform UID label. Include the generated `kamiwaza-svc-credentials` Secret in this check. Stop and report any old label. Do not relabel the object or authorize destructive cleanup. A later `DeleteAll` does not select objects labeled with the old UID.
 - Both database system identifiers are unchanged.
 - You can sign in with the same administrator credential as before.
 

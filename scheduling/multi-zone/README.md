@@ -1,6 +1,6 @@
 # Multi-zone scheduling and disruption
 
-> [The earlier Job passed admission. The redirect-refusing Job has only offline checks. Placement and recovery require three real zones.](../../VERIFICATION.md#multi-zone)
+> [The current Job recorded 300 successful samples without disruption. Placement and recovery require three real zones.](../../VERIFICATION.md#multi-zone)
 
 Claim high availability across three zones. Keep the application API healthy
 through one voluntary Pod eviction.

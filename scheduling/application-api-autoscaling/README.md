@@ -1,6 +1,6 @@
 # Application API autoscaling
 
-> [The API scaled up and down. Metrics outage recovery remains untested.](../../VERIFICATION.md#api-autoscaling)
+> [The API scaled up and down. The same HPA recovered after a Metrics Server outage.](../../VERIFICATION.md#api-autoscaling)
 
 Give the replica count of the application API to a Kubernetes
 `HorizontalPodAutoscaler`. The HPA scales the operator-owned

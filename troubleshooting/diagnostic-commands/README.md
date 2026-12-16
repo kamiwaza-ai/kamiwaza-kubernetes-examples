@@ -1,6 +1,6 @@
 # Diagnostic commands
 
-> [Earlier diagnostics found one restart warning. The revised checks have offline evidence only.](../../VERIFICATION.md#diagnostics)
+> [The revised diagnostics detected an existing readiness failure and one restart warning.](../../VERIFICATION.md#diagnostics)
 
 **Scenario:** read-only diagnostic commands for a Kamiwaza platform that the Kamiwaza Platform Operator manages. Run `kamiwaza-diagnostics.sh` for a full report, or use single commands from this reference.
 

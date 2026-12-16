@@ -1,6 +1,6 @@
 # Certificate ownership and rotation
 
-> [Eight lab Certificates reached Ready. Renewal and consumer transition remain untested.](../../VERIFICATION.md#certificate-lifecycle)
+> [Platform-issued Server renewal passed. Key replacement required a manager correction.](../../VERIFICATION.md#certificate-lifecycle)
 
 Before using these manifests, [prepare release images](../../README.md#prepare-release-images) in a private copy. Stop if any image or allowed prefix still uses `registry.example.invalid/`.
 
@@ -133,7 +133,7 @@ Read the transport state:
 kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "${NS}" get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
   -o jsonpath='{range .status.components[?(@.name=="trust")]}{.state}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
 kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "${NS}" get configmap kamiwaza-trust-bundle \
-  -o jsonpath='{.metadata.labels.transport\.kamiwaza\.ai/bundle-digest}{"\t"}{.metadata.labels.transport\.kamiwaza\.ai/policy-revision}{"\n"}'
+  -o jsonpath='{.metadata.labels.transport\.kamiwaza\.ai/bundle-digest}{"\t"}{.metadata.annotations.transport\.kamiwaza\.ai/policy-revision}{"\n"}'
 kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples-system get configmap \
   "kamiwaza-${NS}-kamiwaza-authority-generations" -o jsonpath='{.data}' | jq -r 'keys[]'
 ```

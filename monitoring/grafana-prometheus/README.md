@@ -1,6 +1,6 @@
 # Grafana + Prometheus monitoring for Kamiwaza
 
-> [The 647ddb7 receipt covers earlier dashboards. Reimport kam-01, kam-04, kam-05, kam-06, kam-07, kam-09 and kam-10. Reimport any dashboard without a byte-matched import receipt. The full stack remains untested.](../../VERIFICATION.md#grafana-and-prometheus)
+> [The isolated metrics stack provisioned all ten dashboards. Logs and Tomo reporting need separate checks.](../../VERIFICATION.md#grafana-and-prometheus)
 
 **Scenario:** deploy a Prometheus + Grafana + Loki + Alloy monitoring stack for a platform reconciled by the Kamiwaza platform operator, with scrape configuration, exporters, and 10 pre-built dashboards. Each component is independently usable.
 
@@ -30,6 +30,7 @@ Monitoring stays external: the operator never installs, upgrades, or owns any pa
 ## Prerequisites
 
 - A platform reconciled by the Kamiwaza platform operator in namespace `kamiwaza`, with cert-manager installed.
+- Check the cert-manager controller Service port name. The example selects `http-metrics` (cert-manager v1.21.3). If your Service uses another name, set `spec.endpoints[0].port` in `servicemonitors/cert-manager-servicemonitor.yaml` to that name. A mismatch silently drops the target. Omit this monitor if the cert-manager chart already supplies one.
 - `EXPECTED_CONTEXT` from the approved cluster record. Use a fresh shell, `set -euo pipefail`, and an exclusive window for installation and cleanup.
 - `helm` 3 or later.
 
