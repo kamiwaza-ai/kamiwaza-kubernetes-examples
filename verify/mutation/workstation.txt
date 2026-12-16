@@ -1,11 +1,11 @@
 $ python3 -m unittest discover -s tests -p test_workstation_checks.py
 mutate workstation
-files monitoring/grafana-prometheus/tomo/connect-tomo.sh, troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh, extensions/remove-check.sh, security/ldap/keycloak-federation/keycloak-declarative-common.sh, security/ldap/keycloak-federation/apply-keycloak-ldap.sh, operations/apply-overrides-reinstall/compare-release.py, operator/quickstart/verify.sh, security/certificate-lifecycle/README.md, operator/retention-recovery/README.md, operations/apply-overrides-reinstall/README.md, monitoring/grafana-prometheus/tomo/reporting.sql, operator/failure-diagnosis/README.md
-planted 34 edits from the list you wrote.
-killed    34. The check failed on a planted defect.
+files monitoring/grafana-prometheus/tomo/connect-tomo.sh, troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh, extensions/remove-check.sh, security/ldap/keycloak-federation/keycloak-declarative-common.sh, security/ldap/keycloak-federation/apply-keycloak-ldap.sh, operations/apply-overrides-reinstall/compare-release.py, operator/quickstart/verify.sh, security/certificate-lifecycle/README.md, operator/retention-recovery/README.md, operations/apply-overrides-reinstall/README.md, monitoring/grafana-prometheus/tomo/reporting.sql, operator/failure-diagnosis/README.md, networking/endpoints.jq, models/local-serving/README.md, operator/metadata-catalog/README.md, networking/gateway-api-external-access/README.md
+planted 40 edits from the list you wrote.
+killed    40. The check failed on a planted defect.
 survived  0. The check passed with the defect in place.
 invalid   0. The edit left code that does not parse, so it was not run.
-score     34 of 34 caught of the defects that ran, 100%.
+score     40 of 40 caught of the defects that ran, 100%.
 
 What this cannot show. A survivor is a defect the check did not notice, or an edit that changes nothing a person could see (an equivalent defect). Only a reader can tell which.
 A count is about the defects planted and says nothing about the ones that were not.
@@ -45,5 +45,11 @@ every defect
   killed    troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh:62  edit: accept stale manager status despite matched replica counts. exit 1
   killed    monitoring/grafana-prometheus/tomo/reporting.sql:61  edit: disclose a private agent label to the reporting reader. exit 1
   killed    monitoring/grafana-prometheus/tomo/reporting.sql:112  edit: expose the agent label through attributed votes. exit 1
-  killed    operator/failure-diagnosis/README.md:178  edit: modify a replacement manager during an OIDC outage. exit 1
+  killed    operator/failure-diagnosis/README.md:179  edit: modify a replacement manager during an OIDC outage. exit 1
   killed    troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh:95  edit: mark a healthy external component as failed. exit 1
+  killed    networking/endpoints.jq:20  edit: accept an address outside the verified Pod. exit 1
+  killed    networking/endpoints.jq:19  edit: accept an endpoint in the wrong address family. exit 1
+  killed    networking/endpoints.jq:6  edit: ignore the resolved TCP port. exit 1
+  killed    models/local-serving/README.md:143  edit: allow an older image on the stream recipient. exit 1
+  killed    operator/metadata-catalog/README.md:99  edit: lose progress when the log includes a traceback. exit 1
+  killed    networking/gateway-api-external-access/README.md:153  edit: abort on the first pending parent status. exit 1
