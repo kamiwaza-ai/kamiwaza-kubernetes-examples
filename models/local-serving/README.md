@@ -97,10 +97,13 @@ For `NoFit`, skip inference and proceed to Lifecycle. If a wait fails, inspect p
 ## Verification
 
 ```bash
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get modeldeployment smollm2 \
+printf 'Checking serving state. Keep %s on failure.\n' "${receipt:?}"
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get modeldeployment smollm2 \
   -o jsonpath='{.status.phase}{"\t"}{.status.conditions[?(@.type=="Ready")].reason}{"\t"}{.status.endpoint}{"\n"}'
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get deploy,svc,networkpolicy smollm2
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples logs deploy/smollm2 -c pull-model
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get deploy,svc,networkpolicy smollm2
+timeout -k 5s 30s kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples logs deploy/smollm2 -c pull-model || {
+  echo "Model log incomplete. Preserve $receipt" >&2; exit 1
+}
 ```
 
 Expected: `Ready`, reason `KubernetesWorkloadReady`, and an endpoint on the Service. The init log ends with `OK`.
@@ -155,7 +158,7 @@ Stay in the original shell. Resolve the recorded model's owned Ready Pod and ope
   backend=$(model_backend)
   read -r pod uid port rest <<<"$backend"
   log=$(mktemp)
-  kubectl --context "$EXPECTED_CONTEXT" -n "$NS" port-forward --address 127.0.0.1 "pod/$pod" ":$port" >"$log" 2>&1 &
+  command kubectl --context "$EXPECTED_CONTEXT" -n "$NS" port-forward --address 127.0.0.1 "pod/$pod" ":$port" >"$log" 2>&1 &
   forward=$!
   trap 'kill "$forward" 2>/dev/null || :; wait "$forward" || :; rm -f "$log"' EXIT
   for attempt in {1..50}; do

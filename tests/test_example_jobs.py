@@ -118,6 +118,17 @@ class JobTest(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 check()
 
+    def test_saml_reports_only_the_two_measured_refusals(self):
+        job = yaml.safe_load((ROOT / "security/authentication/variants/saml/auth-checks.yaml").read_text())
+        script = job["spec"]["template"]["spec"]["containers"][0]["args"][0]
+        errors = [urllib.error.HTTPError("https://example.invalid", code, "refused", {}, None) for code in (401, 400)]
+        with patch.dict(os.environ, PUBLIC_BASE_URL="https://example.invalid"), \
+                patch.object(urllib.request.OpenerDirector, "open", side_effect=errors) as request, \
+                patch("sys.stdout", new_callable=io.StringIO) as output:
+            exec(script, {})
+        self.assertEqual(request.call_count, 2)
+        self.assertEqual(output.getvalue().strip(), "saml fail-closed checks passed")
+
     def test_builtin_discovery_matches_the_selected_realm(self):
         job = "security/authentication/variants/built-in/auth-checks.yaml"
         base = "https://auth.example.invalid"

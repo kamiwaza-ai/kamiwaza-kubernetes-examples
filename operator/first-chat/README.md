@@ -151,7 +151,7 @@ Stay in the model creation shell. Do not reuse another terminal's forward. This 
   backend=$(model_backend)
   read -r pod uid port rest <<<"$backend"
   log=$(mktemp)
-  kubectl --context "$EXPECTED_CONTEXT" -n "$NS" port-forward --address 127.0.0.1 "pod/$pod" ":$port" >"$log" 2>&1 &
+  command kubectl --context "$EXPECTED_CONTEXT" -n "$NS" port-forward --address 127.0.0.1 "pod/$pod" ":$port" >"$log" 2>&1 &
   forward=$!
   trap 'kill "$forward" 2>/dev/null || :; wait "$forward" || :; rm -f "$log"' EXIT
   for attempt in {1..50}; do

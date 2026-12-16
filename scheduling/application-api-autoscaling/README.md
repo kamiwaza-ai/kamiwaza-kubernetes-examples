@@ -100,11 +100,15 @@ must select the `core-api` Pods.
 
 ## 2. Install the autoscaler and send load
 
+In both shells, work from `scheduling/application-api-autoscaling`. Supply `API_SELECTOR` (Service selector as JSON), `API_SERVICE_UID`, `API_DEPLOYMENT_UID` and `PLATFORM_UID` from the approved installation inventory. The [shared Core check](../core-target.sh) verifies the replica owners and every ready Service target before load and before accepting the count. A mismatch makes the result incomplete. These snapshots cannot exclude transient changes between reads.
+
 `bounded-request-load` sends HTTP requests to `core-api:7777/healthz` for 180
 seconds. Use it to check API reachability and CPU sampling. It might not
 raise CPU utilization above the HPA target. Do not count that as scale-up proof.
 
 ```bash
+source ../core-target.sh
+api_pods >"${scale_record:?}/before-hpa"
 no_scaler
 printf 'Checking scale floor. Preserve receipts: %s\n' "${scale_record:?}"
 floor=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get platformscaletarget kamiwaza-application-api -o jsonpath='{.spec.minReplicas}')
@@ -115,6 +119,7 @@ printf '%s\n' "${run_id:?}" >"$scale_record/run"
 export run_id
 yq 'select(.kind=="HorizontalPodAutoscaler") | .spec.minReplicas=env(floor) | .metadata.labels."examples.kamiwaza.ai/run"=strenv(run_id)' autoscaling.yaml |
   kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s create -f - -o jsonpath='{.metadata.uid}' >"$scale_record/hpa"
+api_pods >"$scale_record/before-load"
 yq 'select(.kind=="Job") | .metadata.labels."examples.kamiwaza.ai/run"=strenv(run_id)' autoscaling.yaml |
   kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s create -f - -o jsonpath='{.metadata.uid}' >"$scale_record/job"
 scale_snapshot() {
@@ -134,15 +139,24 @@ for object in job/bounded-request-load hpa/application-api; do
   uid=$(<"${scale_record:?}/${object%/*}")
   test "${uid:?}" = "$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get "$object" -o jsonpath='{.metadata.uid}')"
 done
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples wait --for=condition=complete \
-  job/bounded-request-load --timeout=5m
 printf 'Reading load results. Preserve receipts: %s\n' "$scale_record"
 reader=(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kamiwaza-examples)
-"${reader[@]}" logs job/bounded-request-load >"$scale_record/load.log"
+expected=$(<"$scale_record/job")
+deadline=$((SECONDS+300))
+while :; do
+  job=$("${reader[@]}" get job bounded-request-load -o json)
+  state=$(jq -er --arg uid "${expected:?}" 'select(.metadata.uid==$uid) |
+    [.status.conditions[]? | select(.status=="True" and (.type=="Failed" or .type=="Complete")) | .type][0] // "Running"' <<<"$job")
+  if [[ $state != Running || $SECONDS -ge $deadline ]]; then break; fi
+  sleep 3
+done
+jq '{uid:.metadata.uid,completion:.status.completionTime,conditions:.status.conditions}' <<<"$job" >"$scale_record/result.json"
+timeout -k 5s 30s "${reader[@]}" logs job/bounded-request-load >"$scale_record/load.log"
+test "$("${reader[@]}" get job bounded-request-load -o jsonpath='{.metadata.uid}')" = "$expected"
+if [[ $state != Complete ]]; then echo "Load $state; inspect $scale_record. No count accepted." >&2; exit 1; fi
+source ../core-target.sh
+api_pods >"$scale_record/after-load"
 grep -Ex 'completed requests [1-9][0-9]*' "$scale_record/load.log" >"$scale_record/count"
-"${reader[@]}" get job bounded-request-load -o json |
-  jq -e --arg uid "$(<"$scale_record/job")" 'select(.metadata.uid==$uid and
-    any(.status.conditions[]; .type=="Complete" and .status=="True")) | {uid:.metadata.uid,completion:.status.completionTime}' >"$scale_record/result.json"
 cat "$scale_record/count"
 kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples describe hpa/application-api
 ```

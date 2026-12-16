@@ -28,7 +28,7 @@ spec:
             - -c
           args:
             - |
-              import json, os, urllib.error, urllib.request
+              import os, urllib.error, urllib.request
 
               base = os.environ["PUBLIC_BASE_URL"]
 
@@ -50,20 +50,13 @@ spec:
                   raise AssertionError("unauthenticated request was accepted")
 
 
-              def discovery(url):
-                  with urllib.request.urlopen(url, timeout=10) as response:
-                      document = json.load(response)
-                  assert document.get("issuer") and document.get("jwks_uri")
-                  return document
-
-
               reject(base + "/api/models/", headers={"Authorization": "Bearer malformed"})
               reject(
                   base + "/realms/kamiwaza/broker/enterprise-saml/endpoint",
                   b"<invalid/>",
                   {"Content-Type": "application/xml"},
               )
-              print("saml discovery and fail-closed checks passed")
+              print("saml fail-closed checks passed")
           resources:
             requests:
               cpu: 25m

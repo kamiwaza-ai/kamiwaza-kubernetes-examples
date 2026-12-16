@@ -59,7 +59,7 @@ exposure_target() {
     jq -e --arg uid "${ENVOY_SERVICE_UID:?}" --arg p "$platform_uid" '
       .metadata.uid==$uid and .metadata.deletionTimestamp==null and
       any(.metadata.ownerReferences[]; .controller and .kind=="KamiwazaPlatform" and .uid==$p) and
-      any(.spec.ports[]; .name=="ingress" and .port==9443)' >/dev/null
+      any(.spec.ports[]; .name=="ingress" and .protocol=="TCP" and .port==9443)' >/dev/null
 }
 envoy_backends() {
   local svc slices rows pod row rs
@@ -68,7 +68,7 @@ envoy_backends() {
   jq -L ../../networking -e --arg uid "$ENVOY_SERVICE_UID" --argjson selector "${ENVOY_SELECTOR:?Approved JSON selector}" \
     --arg target "${ENVOY_TARGET:?Approved targetPort}" '
     include "endpoints"; approved_service($uid; $selector) and
-    any(.spec.ports[]; .name=="ingress" and .port==9443 and (.targetPort|tostring)==$target)' <<<"$svc" >/dev/null
+    any(.spec.ports[]; .name=="ingress" and .protocol=="TCP" and .port==9443 and (.targetPort|tostring)==$target)' <<<"$svc" >/dev/null
   "${k[@]}" get deployment "${ENVOY_DEPLOYMENT:?}" -o json |
     jq -e --arg uid "${ENVOY_DEPLOYMENT_UID:?}" --arg p "$(jq -er .platformUID "$INSTALLATION_RECORD")" '
       .metadata.uid==$uid and .metadata.deletionTimestamp==null and
@@ -80,7 +80,7 @@ envoy_backends() {
     pod=$(jq -er .name <<<"$row")
     rs=$("${k[@]}" get pod "$pod" -o json | jq -L ../../networking -ec --argjson target "$row" '
       include "endpoints"; . as $pod | select(($target | matches_pod($pod)) and
-        any(.spec.containers[].ports[]?; .containerPort==$target.port)) |
+        any(.spec.containers[].ports[]?; .containerPort==$target.port and (.protocol // "TCP")=="TCP")) |
       .metadata.ownerReferences[] | select(.controller and .kind=="ReplicaSet")')
     "${k[@]}" get replicaset "$(jq -er .name <<<"$rs")" -o json |
       jq -e --argjson rs "$rs" --arg uid "$ENVOY_DEPLOYMENT_UID" '.metadata.uid==$rs.uid and

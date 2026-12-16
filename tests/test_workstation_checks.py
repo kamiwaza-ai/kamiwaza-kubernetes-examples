@@ -53,6 +53,7 @@ helm() {
 }
 kubectl() {
   case "$*" in
+    *'get platformscaletarget'*) echo app;;
     *'get deployment manager'*) echo manager;; *'get namespace system'*) echo system;;
     *'get service otel-collector'*jsonpath*) echo svc;; *'get deployment otel-collector'*) echo dep;;
     *'get deployment'*) echo '{"metadata":{"uid":"dep","ownerReferences":[{"kind":"KamiwazaPlatform","controller":true,"uid":"platform"}]}}';;
@@ -64,7 +65,7 @@ kubectl() {
 """
         cases = [('networking/gateway-api-external-access', 'envoy_backends() {', '\nshopt', 'envoy_backends', 'ingress', 9443),
                  ('monitoring/platform-observability', 'COLLECTOR_UID=$(awk', '\nshopt', '', 'otlp-http', 4318),
-                 ('scheduling/multi-zone', 'api_pods() {', '\noriginal=', 'api_pods', 'http', 7777)]
+                 ('scheduling/multi-zone', 'source ../core-target.sh', '\noriginal=', 'api_pods', 'http', 7777)]
         rs = dict(metadata=dict(uid='rs', ownerReferences=[dict(controller=True, kind='Deployment', uid='dep')]))
         pod = dict(metadata=dict(name='worker', uid='pod', ownerReferences=[dict(controller=True, kind='ReplicaSet', name='rs', uid='rs')]),
                    spec=dict(containers=[dict(ports=[dict(containerPort=9443)])]),
@@ -82,6 +83,8 @@ kubectl() {
             selector = {'app.kubernetes.io/name':'otel-collector'} if name=='otlp-http' else dict(app='edge')
             service = dict(metadata=dict(uid='svc'), spec=dict(type='ClusterIP', clusterIP='192.0.2.1',selector=selector,ports=[listener]))
             faults = ['none', 'address', 'port', 'family', 'foreign', 'type', 'selector', 'clusterIP', 'externalName']
+            if name=='ingress':
+                faults.extend(['udp', 'pod-udp'])
             if name == 'otlp-http':
                 service['spec']['ports'].append(dict(name='metrics', port=8888, protocol='TCP'))
                 faults.append('metrics')
@@ -97,10 +100,40 @@ kubectl() {
                 for key, value in [('type','ExternalName'),('selector',{'app':'other'}),('clusterIP','None'),('externalName','other.invalid')]:
                     if fault==key:
                         live['spec'][key] = value
+                if fault=='udp':
+                    live['spec']['ports'][0]['protocol']='UDP'
+                pod['spec']['containers'][0]['ports'][0]['protocol']='UDP' if fault=='pod-udp' else 'TCP'
                 with self.subTest(name=name, fault=fault):
                     result = self.guide(directory, clients + code + '\n' + command, RS=json.dumps(rs), POD=json.dumps(pod),
                                         SERVICE=json.dumps(live), SLICES=json.dumps(slices))
                     self.assertEqual(result.returncode == 0, fault == 'none', result.stderr)
+
+            if name=='http':
+                load = (ROOT/'scheduling/application-api-autoscaling/README.md').read_text()
+                start = load.index('for object in job/bounded-request-load')
+                capture = load[start:load.index('```', start)]
+                load_clients = clients.replace('case "$*" in', '''case "$*" in
+    *'get job'*jsonpath*) echo jobuid;; *'get hpa/'*) echo hpauid;;
+    *'get job bounded-request-load'*) jq -n --arg state "$STATE" '{metadata:{uid:"jobuid"},status:{conditions:[{type:$state,status:"True"}]}}';;
+    *' logs '*) if [[ $STATE == Failed ]]; then echo failed; else echo 'completed requests 12'; fi;;
+    *' describe '*) :;;''') + '''
+timeout(){ shift 3; "$@"; }
+echo jobuid >"$scale_record/job"; echo hpauid >"$scale_record/hpa"
+'''
+                for state, drift in [('Complete',False),('Failed',False),('Complete',True)]:
+                    with tempfile.TemporaryDirectory() as folder:
+                        live = json.loads(json.dumps(service))
+                        if drift:
+                            live['spec']['selector'] = {'app':'other'}
+                        result = self.guide('scheduling/application-api-autoscaling',load_clients + capture,
+                                            STATE=state,scale_record=folder,RS=json.dumps(rs),POD=json.dumps(pod),
+                                            SERVICE=json.dumps(live),SLICES=json.dumps(slices))
+                        valid = state=='Complete' and not drift
+                        self.assertEqual(result.returncode==0,valid,result.stderr)
+                        self.assertEqual((Path(folder)/'count').exists(),valid)
+                        self.assertEqual(json.loads((Path(folder)/'result.json').read_text())['conditions'][0]['type'],state)
+                        if state=='Failed':
+                            self.assertEqual((Path(folder)/'load.log').read_text().strip(),'failed')
 
     def test_stream_uses_receipted_server_container(self):
         directory = 'models/local-serving'
@@ -305,11 +338,71 @@ kubectl(){
     def test_eviction_needs_progress_after_submission(self):
         directory = 'scheduling/multi-zone'
         text = (ROOT / directory / 'README.md').read_text()
-        start = text.index('read -r at_submit')
-        code = text[start:text.index('api_pods | jq', start)]
-        for result, valid in [('17 170',False),('18 170',False),('18 180',True),('300 3000',False)]:
-            run_result = self.guide(directory, code, first='16',first_ns='160',submitted='17 170',recovered=result,placement=self.state)
-            self.assertEqual(run_result.returncode==0, valid)
+        start = text.index('replacement_absent() {')
+        code = text[start:text.index('measurement=0',start)]
+        clients = r"""
+original='[{"uid":"old"},{"uid":"surviving"}]'; uid=old; first=16; first_ns=160; placement=$TMPDIR
+sleep(){ :; }
+owned_ready(){
+  if [[ -e $TMPDIR/advanced && $MODE == recovered ]]; then
+    echo '[{"metadata":{"uid":"surviving"}},{"metadata":{"uid":"new"}}]'
+  else
+    echo '[{"metadata":{"uid":"surviving"}}]'
+  fi
+}
+sample(){
+  if [[ -e $TMPDIR/submitted && $MODE != paused ]]; then touch "$TMPDIR/advanced"; echo '18 220'; else echo '17 170'; fi
+}
+"""
+        for mode in ('paused','recovered','during'):
+            with tempfile.TemporaryDirectory() as tmp:
+                result = self.guide(directory, clients.replace('placement=$TMPDIR','TMPDIR=$CASE; placement=$CASE') + code + '\nmeasure_gap', CASE=tmp, MODE=mode)
+                self.assertEqual(result.returncode==0, mode=='during', result.stderr)
+                self.assertEqual((Path(tmp)/'during').exists(),mode=='during')
+
+    def test_webhook_checks_target_before_writing_credentials(self):
+        directory = 'extensions/http-webhook-connector'
+        code = (ROOT/directory/'README.md').read_text().split('```bash\n',1)[1].split('```')[0]
+        clients = r"""
+INSTALLATION_RECORD=$TMPDIR/install; MANAGER_RECORD=$TMPDIR/manager
+WEBHOOK_TOKEN_FILE=unused; EDGE_CA_FILE=unused
+printf '%s' '{"context":"approved","namespace":"tenant","namespaceUID":"original","platformUID":"platform"}' >"$INSTALLATION_RECORD"
+printf '%s' '{"context":"approved","namespace":"system","namespaceUID":"system","deploymentUID":"manager"}' >"$MANAGER_RECORD"
+kubectl(){
+  case "$*" in
+    *'get namespace system'*) echo system;;
+    *'get namespace tenant'*) if [[ $MODE == tenant ]]; then echo replaced; else echo original; fi;;
+    *'get namespace kw-webhook'*) if [[ $MODE == fixture ]]; then echo replaced; else echo fixture; fi;;
+    *'get deployment'*) if [[ $MODE == manager ]]; then echo replaced; else echo manager; fi;;
+    *'get kamiwazaplatform'*) if [[ $MODE == platform ]]; then echo replaced; else echo platform; fi;;
+    *'create -f namespace.yaml'*) echo fixture; touch "$TMPDIR/$MODE.created";;
+    *'create secret'*) echo written >>"$TMPDIR/$MODE.writes";;
+    *'annotate secret'*|*'create configmap'*) :;;
+    *) return 1;;
+  esac
+}
+"""
+        for mode in ('tenant','platform','manager','fixture','approved'):
+            result = self.guide(directory,clients+code,MODE=mode)
+            self.assertEqual(result.returncode==0,mode=='approved', result.stderr)
+            self.assertEqual((Path(self.state)/(mode+'.created')).exists(),mode in ('approved','fixture'))
+            writes = Path(self.state)/(mode+'.writes')
+            self.assertEqual(writes.read_text().splitlines() if writes.exists() else [], ['written']*2 if mode=='approved' else [])
+
+    def test_model_forward_stops_on_success_and_interruption(self):
+        executable = Path(self.state)/'kubectl'
+        executable.write_text('#!/bin/sh\necho "$$" >"$TMPDIR/pid"\necho "Forwarding from 127.0.0.1:1234 -> 8080"\nexec sleep 6\n')
+        executable.chmod(0o700)
+        for directory in ('operator/first-chat','models/local-serving'):
+            guide = (ROOT/directory/'README.md').read_text()
+            start = guide.index('  log=$(mktemp)',guide.index('  model_backend() {'))
+            forward = guide[start:guide.index('  current=$(model_backend)',start)]
+            for ending in ('true','exit 130'):
+                result = self.guide(directory, 'PATH="$TMPDIR:$PATH"; NS=tenant; pod=worker; port=8080; kubectl(){ command kubectl "$@"; }\n' + forward + ending)
+                self.assertEqual(result.returncode, 0 if ending=='true' else 130, result.stderr)
+                pid = int((Path(self.state)/'pid').read_text())
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(pid, 0)
 
     def test_extraction_root_must_be_absolute_without_errexit(self):
         for name in ('quickstart','first-chat'):
