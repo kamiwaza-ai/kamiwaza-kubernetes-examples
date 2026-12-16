@@ -2,7 +2,7 @@
 # command: python3 tests/verify_dashboard_queries.py
 # defect: monitoring/grafana-prometheus/dashboards/kam-04-data-infrastructure.json:279 edit: misreport member quota
 # exit: 1
-# digest: f5ae56d00b79e18b
+# digest: 5aadf49c744bb1d2
 FAIL  dashboard-queries. a planted defect made the check fail at monitoring/grafana-prometheus/dashboards/kam-04-data-infrastructure.json:279: edit: misreport member quota (exit 1)
 Unit Testing:  queries.yaml
   FAILED:
@@ -12,10 +12,10 @@ Unit Testing:  queries.yaml
 
 
 Traceback (most recent call last):
-  File "<project>/tests/verify_dashboard_queries.py", line 100, in <module>
+  File "<project>/tests/verify_dashboard_queries.py", line 121, in <module>
     main()
     ~~~~^^
-  File "<project>/tests/verify_dashboard_queries.py", line 96, in main
+  File "<project>/tests/verify_dashboard_queries.py", line 117, in main
     subprocess.run(["promtool", "test", "rules", path.name], cwd=directory, check=True)
     ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   File "/usr/lib/python3.13/subprocess.py", line 577, in run

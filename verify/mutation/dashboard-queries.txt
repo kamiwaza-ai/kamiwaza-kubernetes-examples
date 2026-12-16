@@ -1,11 +1,11 @@
 $ python3 tests/verify_dashboard_queries.py
 mutate dashboard-queries
-files monitoring/grafana-prometheus/dashboards/kam-04-data-infrastructure.json, monitoring/grafana-prometheus/dashboards/kam-10-tomo-product.json, monitoring/grafana-prometheus/dashboards/kam-05-extensions-kaizen.json, monitoring/grafana-prometheus/dashboards/kam-07-kubernetes-events.json, monitoring/grafana-prometheus/dashboards/kam-09-tomo.json
-planted 13 edits from the list you wrote.
-killed    13. The check failed on a planted defect.
+files monitoring/grafana-prometheus/dashboards/kam-04-data-infrastructure.json, monitoring/grafana-prometheus/dashboards/kam-10-tomo-product.json, monitoring/grafana-prometheus/dashboards/kam-05-extensions-kaizen.json, monitoring/grafana-prometheus/dashboards/kam-07-kubernetes-events.json, monitoring/grafana-prometheus/dashboards/kam-09-tomo.json, monitoring/grafana-prometheus/dashboards/kam-06-auth-identity.json
+planted 16 edits from the list you wrote.
+killed    16. The check failed on a planted defect.
 survived  0. The check passed with the defect in place.
 invalid   0. The edit left code that does not parse, so it was not run.
-score     13 of 13 caught of the defects that ran, 100%.
+score     16 of 16 caught of the defects that ran, 100%.
 
 What this cannot show. A survivor is a defect the check did not notice, or an edit that changes nothing a person could see (an equivalent defect). Only a reader can tell which.
 A count is about the defects planted and says nothing about the ones that were not.
@@ -17,7 +17,7 @@ every defect
   killed    monitoring/grafana-prometheus/dashboards/kam-04-data-infrastructure.json:573  edit: misreport catalog heap. exit 1
   killed    monitoring/grafana-prometheus/dashboards/kam-10-tomo-product.json:3754  edit: show traffic as errors. exit 1
   killed    monitoring/grafana-prometheus/dashboards/kam-04-data-infrastructure.json:1332  edit: merge sizes across installations. exit 1
-  killed    monitoring/grafana-prometheus/dashboards/kam-05-extensions-kaizen.json:207  edit: list names from the platform namespace. exit 1
+  killed    monitoring/grafana-prometheus/dashboards/kam-05-extensions-kaizen.json:240  edit: list names from the platform namespace. exit 1
   killed    monitoring/grafana-prometheus/dashboards/kam-07-kubernetes-events.json:666  edit: report discovery loss as zero failures. exit 1
   killed    monitoring/grafana-prometheus/dashboards/kam-09-tomo.json:245  edit: report missing readiness as a definite state. exit 1
   killed    monitoring/grafana-prometheus/dashboards/kam-07-kubernetes-events.json:180  edit: present unknown restarts coverage as zero. exit 1
@@ -26,3 +26,6 @@ every defect
   killed    monitoring/grafana-prometheus/dashboards/kam-07-kubernetes-events.json:504  edit: present unknown failed coverage as zero. exit 1
   killed    monitoring/grafana-prometheus/dashboards/kam-07-kubernetes-events.json:261  edit: present unknown oom coverage as zero. exit 1
   killed    monitoring/grafana-prometheus/dashboards/kam-07-kubernetes-events.json:585  edit: present unknown image-pull coverage as zero. exit 1
+  killed    monitoring/grafana-prometheus/dashboards/kam-05-extensions-kaizen.json:1312  edit: merge op-leader across namespaces. exit 1
+  killed    monitoring/grafana-prometheus/dashboards/kam-05-extensions-kaizen.json:1147  edit: merge op-replicas across namespaces. exit 1
+  killed    monitoring/grafana-prometheus/dashboards/kam-06-auth-identity.json:872  edit: treat absent authorization observations as healthy. exit 1
