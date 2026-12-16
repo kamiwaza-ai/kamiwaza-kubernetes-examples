@@ -57,8 +57,8 @@ constraint that the cluster cannot satisfy keeps Pods `Pending`.
 Check the labels without changing them:
 
 ```bash
-kubectl --context "${EXPECTED_CONTEXT:?}" get nodes -L topology.kubernetes.io/zone
-kubectl --context "${EXPECTED_CONTEXT:?}" get storageclass "${KAMIWAZA_STORAGE_CLASS}" -o jsonpath='{.volumeBindingMode}{"\n"}'
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s get nodes -L topology.kubernetes.io/zone
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s get storageclass "${KAMIWAZA_STORAGE_CLASS}" -o jsonpath='{.volumeBindingMode}{"\n"}'
 ```
 
 ## Files
@@ -90,22 +90,22 @@ for name in core-api core-etcd spicedb; do
   minimum=3
   if [[ $name == core-api ]]; then
     minimum=2
-    selector=$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get platformscaletarget kamiwaza-application-api -o jsonpath='{.status.selector}')
+    selector=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get platformscaletarget kamiwaza-application-api -o jsonpath='{.status.selector}')
   fi
-  kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get pods -l "${selector:?}" -o json |
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get pods -l "${selector:?}" -o json |
     jq -r '.items[] | select(.metadata.deletionTimestamp == null and
       any(.status.conditions[]?; .type=="Ready" and .status=="True")) |
       [.metadata.name,.metadata.uid,.spec.nodeName] | @tsv' |
     while read -r pod uid node; do
-      zone=$(kubectl --context "${EXPECTED_CONTEXT:?}" get node "${node:?}" -o json | jq -er '.metadata.labels["topology.kubernetes.io/zone"] | strings | select(length>0)')
+      zone=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s get node "${node:?}" -o json | jq -er '.metadata.labels["topology.kubernetes.io/zone"] | strings | select(length>0)')
       printf '%s\t%s\t%s\t%s\n' "$pod" "$uid" "$node" "${zone:?}"
     done >"$placement/$name"
   cat "$placement/$name"
   test "$(cut -f4 "$placement/$name" | sort -u | wc -l)" -ge "$minimum"
 done
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get pdb
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get platformscaletarget
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatform kamiwaza \
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get pdb
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get platformscaletarget
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get kamiwazaplatform kamiwaza \
   -o jsonpath='{range .status.advisories[*]}{.capability}{"\t"}{.reason}{"\n"}{end}'
 ```
 
@@ -130,7 +130,7 @@ job_uid=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s create
 timeout -k 5s 10m kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples logs -f job/service-continuity-check --pod-running-timeout=2m
 ```
 
-In the first terminal, work from `scheduling/multi-zone` and supply `API_SERVICE_UID`, `API_DEPLOYMENT_UID` and `PLATFORM_UID` from the reviewed installation inventory. Record all original Pod UIDs. Verify that the selected Pod is a Ready Core API replica owned by this installation. Confirm the disruption budget permits one eviction.
+In the first terminal, work from `scheduling/multi-zone` and supply `API_SELECTOR` (approved Service selector as JSON), `API_SERVICE_UID`, `API_DEPLOYMENT_UID` and `PLATFORM_UID` from the reviewed installation inventory. Record all original Pod UIDs. Verify that the selected Pod is a Ready Core API replica owned by this installation. Confirm the disruption budget permits one eviction.
 
 ```bash
 api=(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$NS")
@@ -152,7 +152,8 @@ api_pods() {
         {metadata:{name:.metadata.name,uid:.metadata.uid},status:{podIPs:.status.podIPs},node:.spec.nodeName}
       else error("unapproved Core replica") end]') || return 1
   port_name=$("${api[@]}" get service core-api -o json |
-    jq -er --arg uid "${API_SERVICE_UID:?}" 'select(.metadata.uid==$uid and .metadata.deletionTimestamp==null) |
+    jq -L ../../networking -er --arg uid "${API_SERVICE_UID:?}" --argjson selector "${API_SELECTOR:?}" '
+      include "endpoints"; select(approved_service($uid; $selector)) |
       .spec.ports[] | select(.port==7777 and .protocol=="TCP") | .name // ""') || return 1
   "${api[@]}" get endpointslices -l kubernetes.io/service-name=core-api -o json |
     jq -L ../../networking -e --arg service "$API_SERVICE_UID" --arg name "$port_name" --arg ns "$NS" --argjson pods "$pods" '
@@ -171,26 +172,37 @@ After the first successful sample, evict the first listed replica only:
 pod=$(jq -er '.[0].name' <<<"$original")
 uid=$(jq -er '.[0].uid' <<<"$original")
 sample() {
-  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$NS" logs job/service-continuity-check | tail -1 | awk '/^healthy [0-9]+$/ {print $2}'
+  "${api[@]}" logs job/service-continuity-check | tail -1 | awk '/^healthy [0-9]+ [0-9]+$/ {print $2, $3}'
 }
 api_pods | jq -e --arg uid "$uid" 'any(.[]; .uid==$uid)' >/dev/null
 start=$(sample)
-test "${start:?Wait for the first success}" -lt 300
+read -r first first_ns <<<"$start"
+test "${first:?Wait for the first success}" -lt 300
+printf '%s\n' "$start" >"$placement/start"
 jq -n --arg name "$pod" --arg ns "$NS" --arg uid "$uid" \
   '{apiVersion:"policy/v1",kind:"Eviction",metadata:{name:$name,namespace:$ns},deleteOptions:{preconditions:{uid:$uid}}}' |
   "${api[@]}" create --raw "/api/v1/namespaces/$NS/pods/$pod/eviction" -f -
+submitted=$(sample)
+printf '%s\n' "$submitted" >"$placement/submitted"
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" wait --for=delete "pod/$pod" --timeout=2m
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" rollout status deployment/core-api --timeout=3m
+recovered=$(sample)
+printf '%s\n' "$recovered" >"$placement/recovered"
+read -r at_submit submit_ns <<<"$submitted"
+read -r last last_ns <<<"$recovered"
+if ! ((first <= at_submit && at_submit < last && last < 300 && first_ns <= submit_ns && submit_ns < last_ns)); then
+  echo "No measured progress during eviction. Keep $placement; recovery may have been too fast." >&2
+  exit 1
+fi
 api_pods | jq -e --argjson old "$original" '
   select(length >= ($old | length)) | map(select(.uid as $id | all($old[]; .uid != $id))) | select(length == 1)'
-recovered=$(sample)
-test "${recovered:?Probe already finished}" -lt 300
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" wait --for=condition=complete job/service-continuity-check --timeout=10m
-test "${job_uid:?}" = "$(kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" get job/service-continuity-check -o jsonpath='{.metadata.uid}')"
+printf 'Checking final Job identity. Keep %s if incomplete.\n' "$placement"
+test "${job_uid:?}" = "$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$NS" get job/service-continuity-check -o jsonpath='{.metadata.uid}')"
 kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$NS" logs job/service-continuity-check | tail -2
 ```
 
-Require `healthy 300` and the completion message from that same Job. Confirm the new UID and the node's zone against the placement inventory. A denied eviction or a probe that finishes too soon does not prove continuity. Reject any foreign target. The checks sample backend membership before eviction and after recovery. They cannot exclude shorter interruptions or temporary routing changes between reads. A write timeout leaves the result unknown. Retain original receipts and reconcile before retrying.
+Each `healthy` line includes the sample number and monotonic completion time in nanoseconds. Compare times only within the same Job. A read error or no sample progress between the accepted eviction and observed rollout makes the measurement incomplete. Require `healthy 300` and the completion message from that same Job. Confirm the new UID and the node's zone against the placement inventory. A denied eviction or a probe that finishes too soon does not prove continuity. Reject any foreign target. The checks sample backend membership before eviction and after recovery. They cannot exclude shorter interruptions or temporary routing changes between reads. A write timeout leaves the result unknown. Retain original receipts and reconcile before retrying.
 
 ## Insufficient zones
 

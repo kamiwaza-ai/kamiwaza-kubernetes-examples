@@ -145,6 +145,7 @@ Stay in the original shell. Resolve the recorded model's owned Ready Pod and ope
       . as $pod | select(all($targets[]; matches_pod($pod)) and
         any(.spec.containers[]; .name=="server" and any(.ports[]; .containerPort==8080 and (.protocol // "TCP")=="TCP"))) |
       select(.metadata.uid==$uid and .metadata.deletionTimestamp==null and $server.image==$expected.image and
+        any(.status.conditions[]?; .type=="Ready" and .status=="True") and
         ($server.resources.limits|devices)==$devices and ($server.resources.requests|devices)==$devices) |
       .metadata.ownerReferences[] | select(.controller and .kind=="ReplicaSet")')
     "${client[@]}" get replicaset "$(jq -er .name <<<"$rs")" -o json |

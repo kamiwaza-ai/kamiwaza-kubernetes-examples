@@ -221,8 +221,9 @@ helm() {
         job = "scheduling/multi-zone/service-continuity-check.yaml"
         with self.assertRaisesRegex(SystemExit, "sample 2: 503"):
             run_check(job, [response({}), response({}, 503)])
-        output, _ = run_check(job, [response({}, 204) for _ in range(300)])
-        self.assertEqual(output.splitlines()[:-1], [f"healthy {n}" for n in range(1, 301)])
+        with patch("time.monotonic_ns", side_effect=range(1001, 1301)):
+            output, _ = run_check(job, [response({}, 204) for _ in range(300)])
+        self.assertEqual(output.splitlines()[:-1], [f"healthy {n} {1000+n}" for n in range(1, 301)])
 
     def test_only_new_telemetry_counts(self):
         job = "monitoring/platform-observability/telemetry-check.yaml"

@@ -38,7 +38,7 @@ helm --kube-context "$EXPECTED_CONTEXT" upgrade kamiwaza-platform-operator "${CH
 
 ## 2. Publish port 9443
 
-From the approved installation record supply `ENVOY_SERVICE_UID`, `ENVOY_DEPLOYMENT`, `ENVOY_DEPLOYMENT_UID`, `ENVOY_SELECTOR` (JSON), `ENVOY_TARGET` (Service targetPort) and `ENVOY_PORT` (resolved number). Set `PLATFORM_DOMAIN` and the approved `GATEWAY_CONTROLLER` from the administrator inventory. Stop on any change during publication.
+From the approved installation record supply `ENVOY_SERVICE_UID`, `ENVOY_DEPLOYMENT`, `ENVOY_DEPLOYMENT_UID`, `ENVOY_SELECTOR` (JSON), `ENVOY_TARGET` (Service targetPort) and `ENVOY_PORT` (resolved number). Set `PLATFORM_DOMAIN` and the approved `GATEWAY_CONTROLLER` from the administrator inventory. Set `DNS_TARGET_TYPE` (`IPAddress` or `Hostname`) and `DNS_TARGET` from the independent address allocation approved by the Gateway owner. For a fresh dynamic allocation, reserve the address first or obtain approval before continuing from the saved receipts. This example requires a single published Gateway status address. Stop if the controller only reports an external record. Stop on any change during publication.
 
 Copy [gateway.yaml](gateway.yaml) to `gateway.local.yaml`. Set the GatewayClass, namespace, and hostname. The sample places both resources in the platform namespace, so a cross-namespace backend grant is not needed.
 
@@ -65,9 +65,9 @@ envoy_backends() {
   local svc slices rows pod row rs
   local k=("${route_client[@]}" --request-timeout=15s)
   svc=$("${k[@]}" get service kamiwaza-envoy -o json)
-  jq -e --arg uid "$ENVOY_SERVICE_UID" --argjson selector "${ENVOY_SELECTOR:?Approved JSON selector}" \
+  jq -L ../../networking -e --arg uid "$ENVOY_SERVICE_UID" --argjson selector "${ENVOY_SELECTOR:?Approved JSON selector}" \
     --arg target "${ENVOY_TARGET:?Approved targetPort}" '
-    .metadata.uid==$uid and .spec.selector==$selector and ($selector|length)>0 and
+    include "endpoints"; approved_service($uid; $selector) and
     any(.spec.ports[]; .name=="ingress" and .port==9443 and (.targetPort|tostring)==$target)' <<<"$svc" >/dev/null
   "${k[@]}" get deployment "${ENVOY_DEPLOYMENT:?}" -o json |
     jq -e --arg uid "${ENVOY_DEPLOYMENT_UID:?}" --arg p "$(jq -er .platformUID "$INSTALLATION_RECORD")" '
@@ -125,17 +125,22 @@ route_accepted() {
       .parentRef.sectionName=="platform-tls" and (.parentRef.kind // "Gateway")=="Gateway" and
       (.parentRef.group // "gateway.networking.k8s.io")=="gateway.networking.k8s.io" and
       (.parentRef.port // 443)==443 and
-      ([.conditions[] | select(.status=="True" and .observedGeneration==$g) | .type] | contains(["Accepted","ResolvedRefs"])))' <<<"$current" >/dev/null
+      any(.conditions[]?; .type=="Accepted" and .status=="True" and .observedGeneration==$g) and
+      any(.conditions[]?; .type=="ResolvedRefs" and .status=="True" and .observedGeneration==$g))' <<<"$current" >/dev/null
 }
 check_listener() {
   "${route_client[@]}" --request-timeout=15s get gateway "$GATEWAY_NAME" -o json |
-    jq -e --arg uid "${GATEWAY_UID:?}" --arg host "${PLATFORM_DOMAIN:?}" --arg phase "$1" '
+    jq -er --arg uid "${GATEWAY_UID:?}" --arg host "${PLATFORM_DOMAIN:?}" --arg phase "$1" \
+      --arg type "${DNS_TARGET_TYPE:?}" --arg address "${DNS_TARGET:?}" '
       .metadata.generation as $g |
       def programmed: any(.conditions[]?; .type=="Programmed" and .status=="True" and .observedGeneration==$g);
-      ($phase=="preview" or (($g|type)=="number" and (.status|programmed) and
-        any(.status.listeners[]?; .name=="platform-tls" and programmed))) and
-      .metadata.uid==$uid and .metadata.deletionTimestamp==null and any(.spec.listeners[];
-        .name=="platform-tls" and .protocol=="TLS" and .port==443 and .tls.mode=="Passthrough" and .hostname==$host)'
+      select($phase=="preview" or (($g|type)=="number" and (.status|programmed) and
+        ($type=="IPAddress" or $type=="Hostname") and (.status.addresses|length)==1 and
+        (.status.addresses[0].type // "IPAddress")==$type and .status.addresses[0].value==$address and
+        any(.status.listeners[]?; .name=="platform-tls" and programmed))) |
+      select(.metadata.uid==$uid and .metadata.deletionTimestamp==null and any(.spec.listeners[];
+        .name=="platform-tls" and .protocol=="TLS" and .port==443 and .tls.mode=="Passthrough" and .hostname==$host)) |
+      if $phase=="preview" then "Listener matched" else [.status.addresses[0] | (.type // "IPAddress"),.value] | @tsv end'
 }
 for kind in "${resources[@]}"; do
   exposure_target
@@ -173,16 +178,17 @@ while :; do
   fi
   sleep 3
 done
-check_listener programmed
+dns_target=$(check_listener programmed)
 envoy_backends | cmp - "$route_receipt/backends"
 accepted_generation=$(jq -er .metadata.generation <<<"$current")
 current=$("${route_client[@]}" --request-timeout=15s get tlsroute "$route" -o json)
 jq -e --arg uid "$route_uid" --argjson g "$accepted_generation" '.metadata.uid==$uid and .metadata.generation==$g' <<<"$current" >/dev/null
 approved_route <<<"$current"
 route_accepted
+printf 'Verified DNS target: %s\n' "$dns_target"
 ```
 
-Require `Accepted=True` and `ResolvedRefs=True` for the route at its current generation. Point DNS to the programmed address. The backend is the `ingress` port (`9443`) on `kamiwaza-envoy`. Do not route to Core or Keycloak directly. This path does not use `HTTPRoute`, `BackendTLSPolicy`, or a Gateway TLS Secret.
+Require `Accepted=True` and `ResolvedRefs=True` for the route at its current generation. Publish only the printed `Verified DNS target`. If the check stops, keep the receipts and do not change DNS. The backend is the `ingress` port (`9443`) on `kamiwaza-envoy`. Do not route to Core or Keycloak directly. This path does not use `HTTPRoute`, `BackendTLSPolicy`, or a Gateway TLS Secret.
 
 ## 3. Verify the public path
 

@@ -38,7 +38,7 @@ class WorkstationChecks(unittest.TestCase):
     def test_gateway_collector_and_core_match_the_actual_destination(self):
         clients = r"""
 NS=kamiwaza-examples; INSTALLATION_RECORD=$TMPDIR/platform; echo '{"platformUID":"platform"}' >"$INSTALLATION_RECORD"
-route_client=(kubectl); api=(kubectl); selector=app; PLATFORM_UID=platform; API_SERVICE_UID=svc; API_DEPLOYMENT_UID=dep
+route_client=(kubectl); api=(kubectl); selector=app; API_SELECTOR='{"app":"edge"}'; PLATFORM_UID=platform; API_SERVICE_UID=svc; API_DEPLOYMENT_UID=dep
 ENVOY_SERVICE_UID=svc; ENVOY_SELECTOR='{"app":"edge"}'; ENVOY_TARGET=ingress; ENVOY_PORT=9443
 ENVOY_DEPLOYMENT=edge; ENVOY_DEPLOYMENT_UID=dep
 collector_receipts=$TMPDIR/collector; printf 'Deployment otel-collector dep\nService otel-collector svc\n' >"$collector_receipts"
@@ -79,8 +79,9 @@ kubectl() {
                 command += guide[guide.index('deadline=$((SECONDS + 180))'):guide.index('recipient=$replacement')+len('recipient=$replacement')]
                 command += '\ntest "$recipient" = "$(collector_id)"'
             listener = dict(name=name, protocol='TCP', port=port, targetPort='ingress' if name=='ingress' else port)
-            service = dict(metadata=dict(uid='svc'), spec=dict(selector=dict(app='edge'), ports=[listener]))
-            faults = ['none', 'address', 'port', 'family', 'foreign']
+            selector = {'app.kubernetes.io/name':'otel-collector'} if name=='otlp-http' else dict(app='edge')
+            service = dict(metadata=dict(uid='svc'), spec=dict(type='ClusterIP', clusterIP='192.0.2.1',selector=selector,ports=[listener]))
+            faults = ['none', 'address', 'port', 'family', 'foreign', 'type', 'selector', 'clusterIP', 'externalName']
             if name == 'otlp-http':
                 service['spec']['ports'].append(dict(name='metrics', port=8888, protocol='TCP'))
                 faults.append('metrics')
@@ -92,9 +93,13 @@ kubectl() {
                                           ports=[dict(listener, port=8888 if fault=='port' else port)])])
                 if name == 'otlp-http':
                     slices['items'][0]['ports'].append(dict(name='metrics', port=13133 if fault=='metrics' else 8888, protocol='TCP'))
+                live = json.loads(json.dumps(service))
+                for key, value in [('type','ExternalName'),('selector',{'app':'other'}),('clusterIP','None'),('externalName','other.invalid')]:
+                    if fault==key:
+                        live['spec'][key] = value
                 with self.subTest(name=name, fault=fault):
                     result = self.guide(directory, clients + code + '\n' + command, RS=json.dumps(rs), POD=json.dumps(pod),
-                                        SERVICE=json.dumps(service), SLICES=json.dumps(slices))
+                                        SERVICE=json.dumps(live), SLICES=json.dumps(slices))
                     self.assertEqual(result.returncode == 0, fault == 'none', result.stderr)
 
     def test_stream_uses_receipted_server_container(self):
@@ -119,13 +124,13 @@ kubectl() {
             count = int(vendor!='cpu')
             ports = [dict(containerPort=8080)]
             spec = dict(servicePort=8080, gpuCount=count, requiredVendor=vendor, carriedPodTemplate=dict(spec=dict(containers=[dict(name='server', image='approved', ports=ports)])))
-            for fault in ('none', 'image', 'device', 'port', 'address'):
+            for fault in ('none', 'image', 'device', 'port', 'address', 'missing', 'unready'):
                 resources = {vendor+'.com/gpu': '1'} if count else {}
                 if fault == 'device':
                     resources = {} if count else {'amd.com/gpu': '1'}
                 server = dict(name='server', ports=ports, image='old' if fault=='image' else 'approved', resources=dict(requests=resources, limits=resources))
                 pod = dict(metadata=dict(name='worker', uid='pod', ownerReferences=[dict(controller=True, kind='ReplicaSet', uid='rs', name='rs')]),
-                           status=dict(podIPs=[dict(ip='192.0.2.41')]),
+                           status=dict(podIPs=[dict(ip='192.0.2.41')], conditions=[] if fault=='missing' else [dict(type='Ready',status='False' if fault=='unready' else 'True')]),
                            spec=dict(containers=[dict(name='sidecar', ports=[dict(containerPort=18081)]),server]))
                 with self.subTest(vendor=vendor, fault=fault):
                     result = self.guide(directory, clients + code + '\nmodel_backend', NS='tenant', FAULT=fault, created=json.dumps(dict(spec=spec)), POD=json.dumps(pod))
@@ -269,7 +274,7 @@ helm() {
         code = text[text.index('approved_route() {'):text.index('for kind in',text.index('check_listener() {'))] + text[start:text.index('```',start)]
         clients = r"""
 route_client=(kubectl); route_receipt=$TMPDIR; GATEWAY_NAME=edge; NS=tenant; GATEWAY_CONTROLLER=fixture
-GATEWAY_UID=gateway; PLATFORM_DOMAIN=tenant.example; touch "$TMPDIR/backends"
+GATEWAY_UID=gateway; PLATFORM_DOMAIN=tenant.example; DNS_TARGET_TYPE=IPAddress; DNS_TARGET=192.0.2.41; touch "$TMPDIR/backends"
 envoy_backends(){ :; }
 printf 'test\tuid\n' >"$TMPDIR/TLSRoute.uid"
 echo '{"spec":{"hostnames":["tenant.example"],"parentRefs":[{"name":"edge","sectionName":"platform-tls"}],"rules":[{"backendRefs":[{"name":"kamiwaza-envoy","port":9443}]}]}}' >"$TMPDIR/TLSRoute.json"
@@ -278,21 +283,42 @@ kubectl(){
   if [[ $* == *'get gateway '* ]]; then
     jq -n --arg mode "$MODE" 'def condition($lost): [{type:"Programmed",status:(if $lost then "False" else "True" end),observedGeneration:1}];
       {metadata:{uid:"gateway",generation:1},spec:{listeners:[{name:"platform-tls",protocol:"TLS",port:443,tls:{mode:"Passthrough"},hostname:"tenant.example"}]},
-       status:{conditions:condition($mode=="gateway"),listeners:[{name:"platform-tls",conditions:condition($mode=="listener")} ]}}'
+       status:{addresses:(if $mode=="empty" then [] elif $mode=="multiple" then [{value:"192.0.2.41"},{value:"192.0.2.42"}] else [{type:"IPAddress",value:(if $mode=="address" then "192.0.2.42" else "192.0.2.41" end)}] end),
+       conditions:condition($mode=="gateway"),listeners:[{name:"platform-tls",conditions:condition($mode=="listener")} ]}}'
     return
   fi
   if [[ ! -e $TMPDIR/pending ]]; then touch "$TMPDIR/pending"; jq '.metadata={uid:"uid",generation:2}' "$TMPDIR/TLSRoute.json"; return; fi
   local phase=$MODE
   if [[ $MODE == withdrawn && ! -e $TMPDIR/accepted ]]; then touch "$TMPDIR/accepted"; phase=ready; fi
-  jq -n --slurpfile approved "$TMPDIR/TLSRoute.json" --arg mode "$phase" '{spec:($approved[0].spec | if $mode=="backend" then .rules[0].backendRefs[0].name="other" else . end),metadata:{uid:(if $mode=="replacement" then "other" else "uid" end),generation:2},status:{parents:[{controllerName:"fixture",parentRef:{name:"edge",sectionName:"platform-tls"},conditions:(["Accepted","ResolvedRefs"] | map({type:.,status:(if $mode=="withdrawn" then "False" else "True" end),observedGeneration:(if $mode=="stale" then 1 else 2 end)}))}]}}'
+  jq -n --slurpfile approved "$TMPDIR/TLSRoute.json" --arg mode "$phase" '{spec:($approved[0].spec | if $mode=="backend" then .rules[0].backendRefs[0].name="other" else . end),metadata:{uid:(if $mode=="replacement" then "other" else "uid" end),generation:2},status:{parents:[{controllerName:"fixture",parentRef:{name:"edge",sectionName:"platform-tls"},conditions:(["Accepted","ResolvedRefs"] | map({type:.,status:(if $mode=="withdrawn" and .=="Accepted" then "False" else "True" end),observedGeneration:(if $mode=="stale" then 1 else 2 end)}) + [{type:"PreviouslyAccepted",status:"True",observedGeneration:2}])}]}}'
 }
 """
-        for mode in ('ready','stale','replacement','backend','withdrawn','gateway','listener'):
+        for mode in ('ready','stale','replacement','backend','withdrawn','gateway','listener','empty','multiple','address'):
             result = self.guide(directory, clients + code, MODE=mode)
             self.assertEqual(result.returncode==0, mode=='ready', result.stderr)
+            if mode=='ready':
+                self.assertIn('Verified DNS target: IPAddress\t192.0.2.41',result.stdout)
             if mode=='stale':
                 self.assertIn('ResolvedRefs',result.stderr)
                 self.assertIn(self.state,result.stderr)
+
+    def test_eviction_needs_progress_after_submission(self):
+        directory = 'scheduling/multi-zone'
+        text = (ROOT / directory / 'README.md').read_text()
+        start = text.index('read -r at_submit')
+        code = text[start:text.index('api_pods | jq', start)]
+        for result, valid in [('17 170',False),('18 170',False),('18 180',True),('300 3000',False)]:
+            run_result = self.guide(directory, code, first='16',first_ns='160',submitted='17 170',recovered=result,placement=self.state)
+            self.assertEqual(run_result.returncode==0, valid)
+
+    def test_extraction_root_must_be_absolute_without_errexit(self):
+        for name in ('quickstart','first-chat'):
+            text = (ROOT/'operator'/name/'README.md').read_text()
+            start = text.index('[[ ${private_examples:')
+            code = text[start:text.index(' || exit 1', text.index('cd "$private_examples', start))+10]
+            for path in ('.',str(ROOT)):
+                result = subprocess.run(['bash','-c',code], cwd=ROOT, env=dict(private_examples=path),timeout=3)
+                self.assertEqual(result.returncode==0,path!='.')
 
     def test_monitoring_withdrawal_requires_original_objects(self):
         for context, namespace, live in [('other', 'source', 'original'), ('approved', 'other', 'original'),

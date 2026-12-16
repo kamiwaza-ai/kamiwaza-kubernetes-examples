@@ -1,3 +1,9 @@
+def approved_service($uid; $selector):
+  .metadata.uid==$uid and .metadata.deletionTimestamp==null and
+  .spec.type=="ClusterIP" and .spec.externalName==null and
+  (.spec.clusterIP | strings | length>0) and .spec.clusterIP!="None" and
+  .spec.publishNotReadyAddresses!=true and ($selector|length)>0 and .spec.selector==$selector;
+
 # Validate the whole selected Service, not just one matching endpoint.
 def ready_targets($service; $ns; $name; $port):
   [.items[] |

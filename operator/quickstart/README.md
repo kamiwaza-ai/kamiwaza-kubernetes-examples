@@ -46,7 +46,7 @@ Set the site inputs before you select a chart source:
 
 ```bash
 # In a fresh shell set private_examples to the absolute path printed during preparation.
-[[ ${private_examples:?Set the private extraction root} == /* ]]
+[[ ${private_examples:?Set the private extraction root} == /* ]] || exit 1
 cd "$private_examples/operator/quickstart" || exit 1
 export KAMIWAZA_STORAGE_CLASS=gp3-csi
 export KAMIWAZA_DOMAIN=kamiwaza-examples.example.com

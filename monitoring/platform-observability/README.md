@@ -91,7 +91,8 @@ collector_id() {
       .metadata.uid==$rs and any(.metadata.ownerReferences[]; .controller and .kind=="Deployment" and .uid==$owner)' >/dev/null || return 1
   test "$("${collector_client[@]}" get deployment otel-collector -o jsonpath='{.metadata.uid}')" = "$COLLECTOR_UID" || return 1
   "${collector_client[@]}" get service otel-collector -o json |
-    jq -e --arg uid "${SERVICE_UID:?}" '.metadata.uid==$uid and .metadata.deletionTimestamp==null and
+    jq -L ../../networking -e --arg uid "${SERVICE_UID:?}" '
+      include "endpoints"; approved_service($uid; {"app.kubernetes.io/name":"otel-collector"}) and
       any(.spec.ports[]; .name=="otlp-http" and .port==4318 and (.targetPort // .port)==4318 and .protocol=="TCP") and
       any(.spec.ports[]; .name=="metrics" and .port==8888 and (.targetPort // .port)==8888 and .protocol=="TCP")' >/dev/null || return 1
   targets=$("${collector_client[@]}" get endpointslices -l kubernetes.io/service-name=otel-collector -o json |
@@ -167,7 +168,7 @@ jq -n --arg uid "${probe_uid:?}" '{apiVersion:"v1",kind:"DeleteOptions",precondi
 ## Verification
 
 ```bash
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatform kamiwaza \
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get kamiwazaplatform kamiwaza \
   -o jsonpath='{.status.components[?(@.name=="observability")].reason}{"\n"}'
 ```
 
@@ -201,7 +202,8 @@ kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s create --dry-run
 Before disruption, copy the approved context, Deployment UID from the creation receipt, original replica count and original Pod UID to the standby operator through the protected record. The fixture requires one available replica. Do not infer identity from a name after the interruption.
 
 ```bash
-COLLECTOR_REPLICAS=$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get deployment otel-collector -o json |
+printf 'Reading outage baseline. Keep %s if incomplete.\n' "${collector_receipts:?}"
+COLLECTOR_REPLICAS=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get deployment otel-collector -o json |
   jq -er --arg uid "${COLLECTOR_UID:?}" 'select(.metadata.uid==$uid and .spec.replicas==1 and .status.availableReplicas==1) | .spec.replicas')
 original=$(collector_id)
 ORIGINAL_POD_UID=${original%%$'\t'*}

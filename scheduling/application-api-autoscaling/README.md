@@ -126,7 +126,7 @@ scale_snapshot
 
 After a create or delete timeout, keep the receipts. Check `hpa,job` in `kamiwaza-examples` for the label `examples.kamiwaza.ai/run` matching the saved `run`. Reconcile names, UIDs and load status with the administrator. Do not retry or remove by name on an unknown outcome.
 
-Repeat `scale_snapshot` in the original shell during load and for up to 18 minutes after traffic stops. Record target and Ready replicas separately. The 300-second window is not a deadline. On timeout or lost connectivity, mark the result incomplete. Resume Cleanup from the original preview shell and its private records once connectivity returns. Never recreate the HPA to resume observation. If creation fails, stop. Remove only successfully recorded identities using Cleanup. Never adopt a pre-existing name. In a second terminal, set `scale_record` to the printed path. Verify both UIDs before interpreting results:
+Immediately after Job creation, open the second terminal. The Job expires 600 seconds after finishing. Do not wait for downscale before saving the count. Set `EXPECTED_CONTEXT` from the original record and set `scale_record` to the printed path. Verify both UIDs before interpreting results:
 
 ```bash
 set -euo pipefail
@@ -137,9 +137,17 @@ done
 kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples wait --for=condition=complete \
   job/bounded-request-load --timeout=5m
 printf 'Reading load results. Preserve receipts: %s\n' "$scale_record"
-kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples logs job/bounded-request-load
+reader=(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kamiwaza-examples)
+"${reader[@]}" logs job/bounded-request-load >"$scale_record/load.log"
+grep -Ex 'completed requests [1-9][0-9]*' "$scale_record/load.log" >"$scale_record/count"
+"${reader[@]}" get job bounded-request-load -o json |
+  jq -e --arg uid "$(<"$scale_record/job")" 'select(.metadata.uid==$uid and
+    any(.status.conditions[]; .type=="Complete" and .status=="True")) | {uid:.metadata.uid,completion:.status.completionTime}' >"$scale_record/result.json"
+cat "$scale_record/count"
 kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples describe hpa/application-api
 ```
+
+While that capture runs, repeat `scale_snapshot` in the original shell during load and for up to 18 minutes after traffic stops. Record target and Ready replicas separately. The 300-second window is not a deadline. On timeout or lost connectivity, mark the result incomplete. Resume Cleanup from the original preview shell and its private records once connectivity returns. Never recreate the HPA to resume observation. If creation fails, stop. Remove only successfully recorded identities using Cleanup. Never adopt a pre-existing name.
 
 ## Verification
 
