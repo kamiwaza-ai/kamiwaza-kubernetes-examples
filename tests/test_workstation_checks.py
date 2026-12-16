@@ -154,9 +154,9 @@ kubectl() {
         pod = dict(metadata=dict(name='db',uid='pod',ownerReferences=[dict(controller=True,uid='dep')]),
                    status=dict(phase='Running',conditions=[dict(type='Ready',status='True')],podIPs=[dict(ip='192.0.2.42')]))
         port = dict(name='postgres',port=5432,targetPort=5432,protocol='TCP')
-        for fault in ('none','service','owner','address','port','alias','external','headless','selector'):
+        for fault in ('none','service','owner','address','port','alias','external','headless','selector','public'):
             service = dict(metadata=dict(uid='other' if fault=='service' else 'svc'),
-                           spec=dict(ports=[port], type='ExternalName' if fault=='alias' else 'ClusterIP',
+                           spec=dict(ports=[port], type={'alias':'ExternalName','public':'LoadBalancer'}.get(fault,'ClusterIP'),
                                      externalName='other.invalid' if fault in ('alias','external') else None,
                                      clusterIP='None' if fault=='headless' else '192.0.2.10',
                                      selector=dict(app='other' if fault=='selector' else 'test',component='postgres')))
