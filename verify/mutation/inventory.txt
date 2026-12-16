@@ -13,21 +13,21 @@ Edits are single and come from a fixed list, so a defect that needs two is not m
 The automatic edits read JavaScript and TypeScript. --edits takes a list of edits for any other language.
 
 every defect
-  killed    VERIFICATION.md:91  edit: duplicate replacing a scenario. exit 1
-  killed    VERIFICATION.md:303  edit: omit the named runbook. exit 1
-  killed    VERIFICATION.md:395  edit: drop a supporting guide. exit 1
-  killed    VERIFICATION.md:91  edit: hide an entry. exit 1
-  killed    VERIFICATION.md:93  edit: empty evidence. exit 1
-  killed    VERIFICATION.md:198  edit: broken report anchor. exit 1
+  killed    VERIFICATION.md:92  edit: duplicate replacing a scenario. exit 1
+  killed    VERIFICATION.md:304  edit: omit the named runbook. exit 1
+  killed    VERIFICATION.md:396  edit: drop a supporting guide. exit 1
+  killed    VERIFICATION.md:92  edit: hide an entry. exit 1
+  killed    VERIFICATION.md:94  edit: empty evidence. exit 1
+  killed    VERIFICATION.md:199  edit: broken report anchor. exit 1
   killed    README.md:7  edit: broken index anchor. exit 1
   killed    operator/first-chat/README.md:3  edit: wrong direct result. exit 1
   killed    operator/README.md:45  edit: unreachable category entry. exit 1
-  killed    VERIFICATION.md:93  edit: label without evidence. exit 1
-  killed    VERIFICATION.md:155  edit: invisible prerequisite. exit 1
-  killed    VERIFICATION.md:93  edit: entity whitespace only. exit 1
-  killed    VERIFICATION.md:91  edit: hide anchor in tilde fence. exit 1
+  killed    VERIFICATION.md:94  edit: label without evidence. exit 1
+  killed    VERIFICATION.md:156  edit: invisible prerequisite. exit 1
+  killed    VERIFICATION.md:94  edit: entity whitespace only. exit 1
+  killed    VERIFICATION.md:92  edit: hide anchor in tilde fence. exit 1
   killed    operator/first-chat/README.md:3  edit: literal instead of clickable handoff. exit 1
-  killed    VERIFICATION.md:153  edit: reference definition instead of measurement. exit 1
+  killed    VERIFICATION.md:154  edit: reference definition instead of measurement. exit 1
   killed    operator/first-chat/README.md:3  edit: indented code instead of handoff. exit 1
   killed    operator/first-chat/README.md:3  edit: definition hides the link. exit 1
   killed    operator/first-chat/README.md:3  edit: quoted indented code. exit 1
