@@ -13,11 +13,10 @@ namespaces:
     name: kamiwaza-examples
     create: false
 
-# The helm test Pod pulls a reviewed image from the same private registry.
-imagePullSecrets:
-  - kamiwaza-image-pull
-
 spec:
+  images:
+    pullSecrets:
+      - name: kamiwaza-image-pull
   licenseRef:
     name: kamiwaza-license
     key: license.lic

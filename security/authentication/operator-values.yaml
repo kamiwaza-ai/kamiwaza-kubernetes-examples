@@ -44,8 +44,9 @@ adminPolicy:
     allowedRepositoryPrefixes:
       - registry.example.invalid/
       - cgr.dev/kamiwaza/
+    # Only the signer in the manager namespace uses this infrastructure credential here.
     pullSecretNames:
-      - registry-pull
+      - kamiwaza-image-pull
   modelRegistry:
     type: OCIRegistry
     endpoint: registry.kw-auth-built-in.svc.cluster.local:5000

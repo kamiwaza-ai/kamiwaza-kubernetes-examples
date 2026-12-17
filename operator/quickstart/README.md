@@ -214,9 +214,9 @@ remove `spec.licenseRef` from `platform-values.local.yaml`. Each platform
 references a Secret in its own namespace. Changing the reference does not
 require an operator upgrade.
 
-The platform resource carries no pull-secret field. The admin policy names the
-Secret in `adminPolicy.images.pullSecretNames`, so one place states credential
-ownership.
+Set `spec.images.pullSecrets` in `platform-values.local.yaml` to the references
+for this installation. The Helm test uses the same list. The manager and its
+signer use credentials provisioned separately in the manager namespace.
 
 The `kamiwaza-platform` chart can create the license and pull Secrets from
 values (`secrets.license.create`, `secrets.imagePull.create`). Helm then also

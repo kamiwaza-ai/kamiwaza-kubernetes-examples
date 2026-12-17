@@ -23,6 +23,8 @@ spec:
     metadataCatalog:
       enabled: false
   images:
+    pullSecrets:
+      - name: registry-pull
     pinned:
       - capability: durableData
         role: database

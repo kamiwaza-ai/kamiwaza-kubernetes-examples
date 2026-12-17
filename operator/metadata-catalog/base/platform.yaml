@@ -27,6 +27,8 @@ spec:
     applicationAPI: {}
     webInterface: {}
   images:
+    pullSecrets:
+      - name: registry-pull
     pinned:
       - capability: durableData
         role: database

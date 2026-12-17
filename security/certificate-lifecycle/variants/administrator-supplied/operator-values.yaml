@@ -42,6 +42,7 @@ adminPolicy:
     allowedRepositoryPrefixes:
       - registry.example.invalid/
       - cgr.dev/kamiwaza/
+    # Only the signer in the manager namespace uses this infrastructure credential here.
     pullSecretNames:
       - kamiwaza-image-pull
   extensions:

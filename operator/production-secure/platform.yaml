@@ -56,6 +56,8 @@ spec:
         maxUnavailable: 1
     webInterface: {}
   images:
+    pullSecrets:
+      - name: registry-pull
     pinned:
       - capability: durableData
         role: database

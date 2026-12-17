@@ -7,10 +7,10 @@ namespaces:
     name: kw-cert-platform
     create: false
 
-imagePullSecrets:
-  - kamiwaza-image-pull
-
 spec:
+  images:
+    pullSecrets:
+      - name: kamiwaza-image-pull
   licenseRef:
     name: kamiwaza-license
     key: license.lic
