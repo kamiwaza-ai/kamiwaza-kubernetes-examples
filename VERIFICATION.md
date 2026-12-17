@@ -194,7 +194,11 @@ Pause and stop left the same Service with zero endpoints. The route returned `40
 
 **Offline:** Conflicting scope rejected. **Runtime (lab):** Both approved namespaces had matching bundle digests and revisions, no authority Secret and no default account access to manager Secrets.
 
-**Still requires:** Repeat distribution on the native build and test cross-scope traffic enforcement.
+**Runtime (native):** The platform trust bundle matched its digest and policy revision. Two isolated namespace administrators authenticated with three effective groups each. Both used dedicated ServiceAccounts outside the trust targets.
+
+All 12 checks in their own namespaces allowed access. All 36 checks against the peer, platform and manager namespaces denied access. Eight complete rules reviews confirmed the scope. Both test namespaces were removed.
+
+**Still requires:** Native distribution to a second approved namespace and cross-scope traffic enforcement.
 
 ### [Production secure](operator/production-secure/)
 
@@ -337,13 +341,15 @@ The patched manager restored the original rules on the same NetworkPolicy withou
 
 **Runtime (native):** Loopback HTTPS verified the certificate, frontend, issuer and signing keys. Protected inventory returned 200 with valid authorization and 401 for absent or malformed authorization.
 
+**Browser (native):** Chromium trusted the listener CA in a temporary profile. The browser kept the platform hostname through a loopback forward. Sign-in and the protected inventory request both returned 200.
+
 **Still requires:** External traffic and public DNS.
 
 ## Security
 
 ### [Authentication](security/authentication/)
 
-**Runtime (native):** Built-in API sign-in and protected access passed.
+**Runtime (native):** Built-in API and browser sign-in passed after the upgrade. The browser read the protected deployment inventory. Anonymous access and a malformed bearer token each returned 401.
 
 **Runtime (Kind):** A custom `defaultPlatformAdmin` name left a second `kamiwaza-user-admin` Secret and the supplied password returned 401. Using `kamiwaza-user-admin` for the durable credential restored sign-in and protected reads (200). Keep the bootstrap password separate.
 
@@ -375,6 +381,8 @@ The complete settings document matched the original after restoration. The share
 
 **Offline:** Trust projection contract.
 
+**Runtime (native):** A client that trusted the listener CA received 200. An isolated client without the issuer rejected the certificate. The trusted client received 200 again. This did not change the site's trust distribution.
+
 **Still requires:** A real consumer connection before and after changing the site CA.
 
 ### [ReBAC](security/rebac/)
@@ -382,6 +390,8 @@ The complete settings document matched the original after restoration. The share
 **Runtime (native):** Five workroom cycles returned 404 before grant, 200 after grant and 404 after revoke. The control stayed denied and the owner retained access.
 
 **Runtime (Kind):** Three newly created users signed in. A persistent workroom returned 404, 200 and 404 to the viewer before grant, after grant and after revocation. The owner received 200 and the ungranted control received 404 throughout.
+
+**Runtime (native):** The authenticated Core OpenAPI document listed individual grants but none of the three producer operations under `/v1/grants/changes/`.
 
 **Still requires:** Cross-tenant checks and producer-owned plan, apply and removal.
 

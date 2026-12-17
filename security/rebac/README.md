@@ -25,4 +25,6 @@ Use the identity provider's approved group and claim mappings. Verify each test 
 
 On a disposable installation, use the selected release's supported product workflow to grant one test identity access to a test resource. Confirm that identity can read it and a second identity without the grant cannot. Revoke the grant and confirm access is gone. Do not widen access when the expected result is denial.
 
-The proposed producer-owned `changes:plan`, `changes:apply`, and `changes:remove` contract is **not supported** by the reviewed Core. The individual grant API is not a substitute for producer ownership, a plan, or a consistency checkpoint.
+The grant contract specifies `POST /api/v1/grants/changes/plan`, `POST /api/v1/grants/changes/apply` and `POST /api/v1/grants/changes/remove`. The reviewed Core does not expose these operations.
+
+The individual grant API is not a substitute for producer ownership, a plan or a consistency checkpoint.

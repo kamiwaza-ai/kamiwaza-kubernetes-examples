@@ -1,6 +1,6 @@
 # Enterprise authentication variants
 
-> [Built-in API sign-in passed. Browser sign-in and enterprise integrations remain untested.](../../VERIFICATION.md#authentication)
+> [Built-in API and browser sign-in passed over verified HTTPS. Enterprise profiles still lack runtime configurators.](../../VERIFICATION.md#authentication)
 
 Before using these manifests, [prepare release images](../../README.md#prepare-release-images) in a private copy. Stop if any image or allowed prefix still uses `registry.example.invalid/`.
 

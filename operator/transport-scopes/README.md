@@ -89,7 +89,9 @@ The chart refuses rather than picking one, because either choice would be an aut
 
 ## Verification
 
-Use the recorded layout, manager namespace and actual tenant administrator identity with all effective groups. An administrator authorized to impersonate that principal must run the access checks. Do not substitute a default ServiceAccount.
+Use the recorded layout and manager namespace. Run `kubectl auth whoami -o json` in the tenant administrator's authenticated context. Record the username and all effective groups privately. Do not substitute a default ServiceAccount.
+
+Return to the administrator context authorized to impersonate that principal. Set `TENANT_NS` to the namespace that the principal administers. Verify a known permission there before you count any denials. Repeat for each tenant.
 
 ```bash
 set -euo pipefail
@@ -114,8 +116,13 @@ kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$manager_ns"
 Compare every digest and revision with the approved distribution. In `same`, the authority Secrets reside alongside the platform. This layout does **not** isolate namespace administrators. Only for separate placement, set the Bash array `tenant` to `--as=USER` and one `--as-group=GROUP` per effective group, including inherited groups. Require `no` for each check. An error is not denial evidence.
 
 ```bash
+set -euo pipefail
 test "$manager_ns" != "$platform_ns"
 : "${tenant[0]:?Set the actual impersonation flags}"
+: "${TENANT_NS:?Set the namespace administered by the tenant}"
+test "$TENANT_NS" != "$manager_ns"
+control=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s auth can-i "${tenant[@]}" create deployments.apps -n "$TENANT_NS")
+test "$control" = yes
 for access in 'list secrets' 'watch secrets' 'create pods' 'create deployments.apps'   "get secrets/kamiwaza-${platform_ns}-kamiwaza-client-authority"   "get secrets/kamiwaza-${platform_ns}-kamiwaza-server-authority"; do
   read -r verb resource <<<"$access"
   rc=0
@@ -124,7 +131,9 @@ for access in 'list secrets' 'watch secrets' 'create pods' 'create deployments.a
 done
 ```
 
-Review the principal's full grants for indirect workload creation, impersonation or access to manager credentials. These spot checks alone do not establish isolation.
+Repeat the six checks against the other tenant's namespace. Use that tenant's namespace for `-n`, not for the impersonation flags. Review the full grants in each namespace for indirect workload creation, impersonation and access to manager credentials.
+
+An incomplete rules review or a failed positive control invalidates the result. These checks test Kubernetes authorization, not network traffic or application tenant membership.
 
 ## On an installation that has not migrated
 
