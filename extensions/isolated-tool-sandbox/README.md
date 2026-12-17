@@ -208,7 +208,9 @@ kubectl --context "$EXPECTED_CONTEXT" -n kw-tool-sandbox get pods -l kamiwaza.ai
 
 ## Negative checks
 
-Use a disposable cluster. In a separate run, restart the controller after the worker is created but before the 15-second cleanup. Repeat with an unschedulable worker, interrupting the controller before scheduling. In both cases record the original worker UID, wait for the replacement controller, and require the old worker to disappear within five minutes. Inspect controller logs on failure. This restart case has not run on the native installation.
+Use a disposable cluster. In a separate run, restart the controller after the worker is created but before the 15-second cleanup. Repeat with an unschedulable worker, interrupting the controller before scheduling. In both cases record the original worker UID, wait for the replacement controller, and require the old worker to disappear within five minutes. Inspect controller logs on failure.
+
+The native test used one restart with two Pods: a live tool worker and an administrator-created copy with an unmatched node selector. The replacement controller removed both within five minutes.
 
 - Remove the digest from `managedSandboxPackageDigests` and upgrade. The controller loses its sandbox account, and the tool request fails. Restore the digest. The extension converges without recreation.
 - Set `spec.sandbox.poolRef` on the Extension to a name other than `sandboxPoolRef`. Expect `Ready=False` with a message that the pool is outside administrator policy.

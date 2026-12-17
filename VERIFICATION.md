@@ -102,6 +102,8 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 
 **Runtime (Kind):** The pinned CPU server returned a nonempty completion with the expected model ID and a normal stop. The lab staged the approved artifact in an offline init image and verified its SHA-256 before startup. The request used the recorded Service backend, not Core inference routing.
 
+**Runtime (native):** The lab staged the same weights offline and verified their SHA-256 in the init container. On a Ready platform, both a member and an administrator found the deployment in Core inventory. Both received a nonempty answer with the expected model and `stop` through `/runtime/models/{deploymentId}/v1/chat/completions`. The same anonymous request returned 401.
+
 **Still requires:** In-cluster artifact download through the approved enforcing proxy with its CA and current evidence.
 
 ### [Reviewed images](operator/reviewed-image-inventory/)
@@ -252,6 +254,8 @@ Pause and stop left the same Service with zero endpoints. The route returned `40
 
 **Runtime (Kind):** The pinned CPU engine served the verified artifact staged offline. The original 32-token stream ended with `length` instead of `stop`. With a one-word request, greedy decoding and a 128-token limit, the stream returned content, `stop` and `[DONE]` before pause and after resume. Pause and stop scaled the Deployment to zero. The stopped model retained its Service. Deleting the model removed both children.
 
+**Follow-up (native):** The CPU stream returned content for the expected model, `stop` and `[DONE]`. The lab reduced CPU requests to fit the nodes. It kept the original limits and used verified offline weights. Separate NVIDIA and AMD deployments reported `NoFit` for their requested devices. The lab checked that the Deployment, Service, Pods and EndpointSlices disappeared between runs.
+
 **Still requires:** The proxy-backed artifact download and inference on real NVIDIA and AMD devices.
 
 ### [Hosted providers](models/hosted-provider/)
@@ -273,6 +277,8 @@ Pause and stop left the same Service with zero endpoints. The route returned `40
 
 With the receiver offline, the connector held one queued entry before and after Pod replacement. Both PVC identities stayed unchanged. After recovery, the queue drained. Both `after` Jobs counted two records in total, one more than `before`. The new key accounted for that record.
 
+**Repeat (native):** The platform reported Ready at the same generation before and after a second cycle. The record count increased from three to four. Both final checks agreed and the queue was empty.
+
 **Scope:** This check counts stored records, not network attempts. It tests Pod replacement on retained storage, not loss of that storage.
 
 ### [Tool sandbox](extensions/isolated-tool-sandbox/)
@@ -283,7 +289,9 @@ With the receiver offline, the connector held one queued entry before and after 
 
 **Runtime (native):** The controller reached Ready, but its first API request failed. The API server ran outside a Pod. An administrator allowed only the controller to reach the approved API backend on TCP 6443. The Job verified the echo, worker restrictions and automatic deletion. Removing that rule stopped execution before worker creation. Restoring it let a second worker run and disappear. Both workers used `hostUsers: false` without a ServiceAccount token.
 
-**Still requires:** Correlated CNI denial records for the isolated destinations and a controller restart during each cleanup case. The failed controller request does not prove worker egress isolation.
+**Restart (native):** The lab interrupted the controller before its 15-second cleanup. The original worker reached its deadline. An administrator-created copy with an unmatched node selector remained Pending. The replacement controller removed both within five minutes.
+
+**Still requires:** Isolated destinations and correlated CNI denial records for each worker. The failed controller request does not prove worker egress isolation.
 
 ### [Persistent extension](extensions/persistent-multiservice/)
 
@@ -323,7 +331,7 @@ The patched manager restored the original rules on the same NetworkPolicy withou
 
 **Offline:** Policy loaded. **Dry run (lab):** API admission.
 
-**Still requires:** An approved enforcing proxy, permitted request, denied bypasses and evidence expiry. Neither installation supplied the required proxy CA and current independent conformance result.
+**Still requires:** An approved enforcing proxy, permitted request, denied bypasses and evidence expiry. The native cluster lacked the configured proxy namespace, trust input and protected `proxy-conformance` result. The platform's own egress Service does not establish independent proxy conformance.
 
 ### [Service access](networking/external-access/)
 
