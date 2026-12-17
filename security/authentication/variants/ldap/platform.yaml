@@ -16,8 +16,36 @@ spec:
   components:
     identityAndAccess:
       enabled: true
-      profileRef:
-        name: ldap
+      identityProviders:
+        - name: enterprise-ldap
+          type: LDAP
+          ldap:
+            connectionURL: ldaps://ldap.example.com:636
+            destinationClass: enterprise-directory
+            bindDN: cn=platform-service,ou=services,dc=example,dc=com
+            bindSecretRef:
+              name: enterprise-ldap-bind
+              key: password
+            usersDN: ou=people,dc=example,dc=com
+            uniqueIDAttribute: entryUUID
+            usernameAttribute: uid
+            syncPolicy: Changed
+            mappers:
+              - name: username
+                type: UserAttribute
+                source: uid
+                target: preferred_username
+              - name: groups
+                type: GroupRole
+                source: memberOf
+                target: groups
+      jitAdmission: Allowed
+      requiredClaims: [sub, roles, tenant_id]
+      session:
+        overallTimeout: 12h
+        inactivityTimeout: 30m
+        reauthentication: StepUpForSensitiveAction
+        tokenAudience: kamiwaza-platform
       rebac:
         enabled: true
         allowCommunityFallback: false

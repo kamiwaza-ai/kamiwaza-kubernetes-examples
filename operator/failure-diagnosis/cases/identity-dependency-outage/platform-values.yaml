@@ -1,7 +1,27 @@
-# Platform release overlay for the identity dependency outage case. It selects
-# the administrator-approved "oidc" profile from operator-values.yaml.
+# Configure this provider only on a disposable installation.
 spec:
   components:
     identityAndAccess:
-      profileRef:
-        name: oidc
+      identityProviders:
+        - name: enterprise-oidc
+          type: OIDC
+          oidc:
+            issuer: https://idp-failure.example.invalid/realms/failure
+            destinationClass: enterprise-idp
+            clientID: kamiwaza
+            clientSecretRef:
+              name: enterprise-oidc-client
+              key: client-secret
+            usernameClaims:
+              - preferred_username
+            emailClaims:
+              - email
+            groupClaims:
+              - groups
+      jitAdmission: Allowed
+      requiredClaims: [sub]
+      session:
+        overallTimeout: 12h
+        inactivityTimeout: 30m
+        reauthentication: StepUpForSensitiveAction
+        tokenAudience: kamiwaza-platform

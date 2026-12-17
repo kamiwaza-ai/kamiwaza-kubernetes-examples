@@ -10,7 +10,7 @@ Declare a production-shaped platform with immutable images, existing Secret refe
 
 ## Grounded design
 
-This security contract contains no credential or certificate value. Platform owners select only administrator-approved profiles. The operator issues or references short-lived identities and never exposes key material.
+This security contract contains no credential or certificate value. The platform declares pre-admission and session requirements. Until the runtime confirms them, expect `ProviderIntentUntranslatable`, not a successful production installation. The operator issues or references short-lived identities and never exposes key material.
 
 Administrator policy lives in `operator-values.yaml`. Platform intent lives in
 `platform.yaml`. Use only the reviewed image pins for the selected build.

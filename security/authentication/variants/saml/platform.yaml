@@ -16,8 +16,30 @@ spec:
   components:
     identityAndAccess:
       enabled: true
-      profileRef:
-        name: saml
+      identityProviders:
+        - name: enterprise-saml
+          type: SAML
+          saml:
+            idpEntityID: https://idp.example.com/saml/metadata
+            metadataRef:
+              name: enterprise-saml-metadata
+              key: metadata.xml
+            spEntityID: https://kamiwaza.example.invalid/saml/sp
+            spSigningSecretRef:
+              name: enterprise-saml-sp
+              key: signing-key
+            requiredAttributes:
+              - subject
+              - roles
+              - tenant_id
+            replayWindow: 5m
+      jitAdmission: Allowed
+      requiredClaims: [sub, roles, tenant_id]
+      session:
+        overallTimeout: 12h
+        inactivityTimeout: 30m
+        reauthentication: StepUpForSensitiveAction
+        tokenAudience: kamiwaza-platform
       rebac:
         enabled: true
         allowCommunityFallback: false

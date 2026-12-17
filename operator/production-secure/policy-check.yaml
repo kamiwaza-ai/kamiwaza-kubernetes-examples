@@ -94,8 +94,12 @@ spec:
               pins = spec["images"]["pinned"]
               if not pins or not all(re.fullmatch(r".+@sha256:[0-9a-f]{64}", pin["ref"]) for pin in pins):
                   raise SystemExit("Expected digest-pinned images")
-              if spec["components"]["identityAndAccess"]["profileRef"]["name"] != "production":
-                  raise SystemExit("Expected production identity profile")
+              login = spec["components"]["identityAndAccess"]
+              if login.get("jitAdmission") != "PreAdmissionRequired" or "sub" not in login.get("requiredClaims", []):
+                  raise SystemExit("Expected prior admission and a subject claim")
+              if login.get("session") != {"overallTimeout": "8h", "inactivityTimeout": "15m",
+                                          "reauthentication": "StepUpForSensitiveAction", "tokenAudience": "kamiwaza-platform"}:
+                  raise SystemExit("Expected production session limits")
               print(
                   json.dumps(
                       {

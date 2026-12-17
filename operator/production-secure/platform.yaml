@@ -29,8 +29,13 @@ spec:
         maxUnavailable: 1
     identityAndAccess:
       enabled: true
-      profileRef:
-        name: production
+      jitAdmission: PreAdmissionRequired
+      requiredClaims: [sub]
+      session:
+        overallTimeout: 8h
+        inactivityTimeout: 15m
+        reauthentication: StepUpForSensitiveAction
+        tokenAudience: kamiwaza-platform
       rebac:
         enabled: true
         allowCommunityFallback: false

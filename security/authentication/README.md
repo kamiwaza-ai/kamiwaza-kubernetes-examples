@@ -1,16 +1,16 @@
 # Enterprise authentication variants
 
-> [Built-in API and browser sign-in passed over verified HTTPS. Enterprise profiles still lack runtime configurators.](../../VERIFICATION.md#authentication)
+> [Built-in API and browser sign-in passed over verified HTTPS. Enterprise providers still lack runtime configurators.](../../VERIFICATION.md#authentication)
 
 Before using these manifests, [prepare release images](../../README.md#prepare-release-images) in a private copy. Stop if any image or allowed prefix still uses `registry.example.invalid/`.
 
 ## Purpose
 
-Run four independent authentication profiles: built-in Keycloak, brokered OIDC, SAML, and LDAP through Keycloak. CAC/PIV certificate login is out of the operator's initial scope (operator ADR-0073), so this scenario has no CAC variant. Administrator policy in the operator chart values owns trust and provider configuration. Each `KamiwazaPlatform` selects one approved profile by name in `spec.components.identityAndAccess.profileRef`, and nothing else.
+Run one installation per variant: built-in, OIDC, SAML or LDAP. External providers supplement built-in sign-in. CAC/PIV is outside this scenario.
 
 ## Grounded design
 
-Identity-provider prerequisites stay outside application custom resources. The immutable administrator policy (`adminPolicy.authProfiles` in `operator-values.yaml`) owns issuer, destination, audience, assurance, session, and Secret or ConfigMap references. The platform resource carries only the profile name, so a platform user cannot change what a profile means.
+Set login providers and session limits in each platform YAML under `spec.components.identityAndAccess`. The trusted administrator of that namespace supplies the referenced Secrets and ConfigMaps there. Operator policy controls destinations, trust roots and assurance floors. Never place credentials in either values file.
 
 ## Current operator support
 
@@ -21,7 +21,7 @@ Identity-provider prerequisites stay outside application custom resources. The i
 | SAML     | `variants/saml`     | `SAML`                | Accepted by policy, not configured. `identityAndAccess` reports `ProviderIntentUntranslatable`.     |
 | LDAP     | `variants/ldap`     | `LDAPThroughKeycloak` | Accepted by policy, not configured by this operator. Standalone [LDAP](../ldap/) is a separate lab. |
 
-The operator loads all four profiles. At reconcile time it configures only `BuiltInKeycloak` methods. For any other enabled method type, the `identityAndAccess` capability reports `Allowed=false` with reason `ProviderIntentUntranslatable` and the message `authentication method type "<type>" has no installed runtime configurator`. The platform stays `Ready=False`. This is the expected result for the OIDC, SAML, and LDAP variants until the operator gains those configurators. Do not weaken the profile to make them pass.
+The operator validates the destination and reads local inputs. A missing Secret or ConfigMap leaves the provider pending. Invalid material blocks it. Valid input alone does not establish runtime sign-in: expect `ProviderIntentUntranslatable` until the runtime confirms configuration. Do not weaken the provider settings to make the checks pass.
 
 ## Required negative result per variant
 
@@ -32,7 +32,7 @@ The operator loads all four profiles. At reconcile time it configures only `Buil
 | SAML     | IdP metadata and SP signing Secret                         | unsigned, stale, or replayed assertion denied |
 | LDAP     | bind Secret and approved TLS directory                     | TLS, bind, or immutable-ID mismatch denied    |
 
-Names and keys are declared in `operator-values.yaml`; values are not. Replace every `example.com` or `example.invalid` authority with reviewed infrastructure. Do not commit generated Secrets, metadata containing private endpoints, identities, certificate material, or browser session output.
+Names and keys are declared in each `platform.yaml`; values are not. Replace every `example.com` or `example.invalid` authority with reviewed infrastructure. Do not commit generated Secrets, metadata containing private endpoints, identities, certificate material, or browser session output.
 
 Use separate passwords for the identity bootstrap account and the durable platform administrator. For the reviewed initializer, `defaultPlatformAdmin` must reference `kamiwaza-user-admin` (key `password`). The initializer looks up `kamiwaza-user-<username>` for the seeded `admin` user. A different name can leave the realm using a different password from the one you supplied.
 
@@ -42,12 +42,12 @@ Create routine users, groups, admission decisions, and grants through authentica
 
 - A dedicated cluster that meets the [quickstart prerequisites](../../operator/quickstart/). Use operator Envoy for public discovery. Configure DNS and a verified CA for each tested hostname.
 - The operator chart. This scenario installs its own operator release, because the admin policy is immutable and names four watch namespaces. Do not run it against a shared operator release.
-- In each variant namespace, the Secrets and ConfigMaps that its profile names:
+- In each variant namespace, the Secrets and ConfigMaps that its platform names:
 
 | Variant  | Secrets                                                                                | ConfigMaps                                       |
 | -------- | -------------------------------------------------------------------------------------- | ------------------------------------------------ |
 | all      | `identity-bootstrap-admin`, `kamiwaza-user-admin`, `registry-pull`, `enterprise-trust` | none                                             |
-| Built-in | `builtin-keycloak-client` (key `client-secret`)                                        | none                                             |
+| Built-in | none (managed initialization)                                                          | none                                             |
 | OIDC     | `enterprise-oidc-client` (key `client-secret`)                                         | `enterprise-oidc-metadata` (key `metadata.json`) |
 | SAML     | `enterprise-saml-sp` (key `signing-key`)                                               | `enterprise-saml-metadata` (key `metadata.xml`)  |
 | LDAP     | `enterprise-ldap-bind` (key `password`)                                                | none                                             |
@@ -147,19 +147,17 @@ The policy also requires `kamiwaza-registry-credentials` (keys `username` and `p
 
    ```bash
    kubectl --context "${EXPECTED_CONTEXT:?}" -n "kw-auth-${VARIANT}" wait kamiwazaplatform/kamiwaza --timeout=10m \
-     --for=jsonpath='{.status.capabilities[?(@.name=="identityAndAccess")].reason}'=ProviderIntentUntranslatable
+     --for=jsonpath='{.status.capabilities[?(@.name=="identityProvider.enterprise-'"${VARIANT}"'")].reason}'=ProviderIntentUntranslatable
    ```
 
-5. Read the selected profile from status:
+5. Read provider status, including the observed generation and policy revision:
 
    ```bash
    kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kw-auth-${VARIANT} get kamiwazaplatform kamiwaza \
-     -o jsonpath='{range .status.capabilities[?(@.name=="identityAndAccess")]}{.allowed}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
+     -o jsonpath='{range .status.capabilities[?(@.name=="identityProvider.enterprise-'"${VARIANT}"'")]}{.allowed}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
    ```
 
-   For built-in, expect `true AuthProfileSelected`. For OIDC, SAML, and LDAP, expect `false ProviderIntentUntranslatable` today (see [Current operator support](#current-operator-support)).
-
-Before you accept `Ready=True`, check that `observedGeneration` on the platform and identity conditions equals the current generation. An unknown profile name gives reason `AuthProfileUnknown` and changes nothing.
+   The built-in variant has no external provider row. Verify the platform Ready condition and the login check Job instead. For external methods, require a current generation before interpreting the result. A pending dependency is not proof of runtime activation.
 
 ## Positive and negative checks
 

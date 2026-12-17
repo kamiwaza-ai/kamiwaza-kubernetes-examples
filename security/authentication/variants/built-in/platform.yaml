@@ -16,8 +16,6 @@ spec:
   components:
     identityAndAccess:
       enabled: true
-      profileRef:
-        name: built-in
       rebac:
         enabled: true
         allowCommunityFallback: false

@@ -6,10 +6,8 @@
 # operator's own loader accepts, so it can be checked before it is merged into
 # `adminPolicy.transport` in the operator chart values.
 #
-# It is separate from auth-profile-fragment.yaml because the two merge into
-# different sections of that document. Keeping them separate is what lets each
-# be validated on its own; a single file carrying both would match no loader
-# and could only be checked by eye.
+# Apply this limit to the manager. Configure the directory separately in
+# the platform release using auth-profile-fragment.yaml.
 #
 # `issuance.mode` is present because a transport policy is validated as a
 # whole, not one section at a time. Set it to the mode your installation

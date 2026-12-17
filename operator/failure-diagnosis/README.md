@@ -203,7 +203,7 @@ export OPERATOR_CHART_VERSION=0.1.0
 | ---------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `storage-class-not-allowed`  | `spec.storage.statefulClassName` outside admin policy | Component `statefulStorage` has state `Blocked` and reason `StorageClassNotAllowed`. Platform `Ready=False`.                 | Terminal input. Only a changed class or a changed admin policy repairs it. |
 | `rejected-gateway-route`     | Test route hostname differs from the listener         | Its `TLSRoute` parent reports `Accepted=False`, reason `NoMatchingListenerHostname`.                                         | Correct the route hostname.                                                |
-| `identity-dependency-outage` | Brokered OIDC profile with an unreachable issuer      | Today: component `identityAndAccess` has state `Blocked`, reason `ProviderIntentUntranslatable`. See the operator gap below. | Blocked by an operator gap.                                                |
+| `identity-dependency-outage` | Brokered OIDC provider with an unreachable issuer     | Today: component `identityAndAccess` has state `Blocked`, reason `ProviderIntentUntranslatable`. See the operator gap below. | Blocked by an operator gap.                                                |
 
 ### storage-class-not-allowed
 
@@ -261,13 +261,13 @@ Require the same parent and a new generation. Both conditions must refer to that
 
 ### identity-dependency-outage
 
-Use only a dedicated manager and disposable platform for this case. The supplied overlay replaces authentication and egress lists and selects `PlatformIssued`. Do not use it where other profiles, destinations or an existing issuer must survive. Inspect the rendered diff and record the two previous revisions before any change.
+Use only a dedicated manager and disposable platform for this case. The supplied overlay replaces the egress list and selects `PlatformIssued`. Do not use it where other destinations or an existing issuer must survive. Inspect the rendered diff and record the two previous revisions before any change.
 
 On a write timeout, keep the receipts and inspect the original target before retrying. The server may have accepted the request.
 
-This case selects a brokered OIDC profile whose issuer host does not resolve. It needs a new admin policy revision in the operator release and a profile selection in the platform release. The overlay declares `adminPolicy.transport`, so the operator release must also set `rbac.transportManager.enabled=true`; the chart refuses to render otherwise.
+The platform overlay declares the OIDC issuer and local client Secret. The operator overlay approves the test destination and enables transport RBAC. The manager needs a new revision only for these infrastructure changes.
 
-**Operator gap.** The admin policy schema accepts `BrokeredOIDC` methods, but the identity component has no runtime configurator for them. Any enabled method other than `BuiltInKeycloak` makes `identityAndAccess` report `Blocked` with reason `ProviderIntentUntranslatable` and the message `authentication method type "BrokeredOIDC" has no installed runtime configurator`. That happens before any contact with the issuer. This is not an issuer outage test on this build. Once a configurator exists, verify that restoring the issuer clears the dependency failure without changing the platform spec. Do not infer a retry class from a missing field.
+**Operator gap.** First verify the provider reports a missing credential without the Secret. Restore the Secret and require that cause to clear at the same generation. A subsequent `ProviderIntentUntranslatable` means the runtime cannot yet confirm broker configuration. It does not prove the issuer was contacted. Do not count this as an issuer outage or sign-in recovery.
 
 ```bash
 release_guard "$NS" "$PLATFORM_RELEASE" "$(<"$fault/platform.before")"
@@ -276,8 +276,6 @@ POLICY_REVISION=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15
 test -n "$POLICY_REVISION"
 helm --kube-context "$EXPECTED_CONTEXT" -n "$OPERATOR_NS" get values "$OPERATOR_RELEASE" --all --revision "$(<"$fault/operator.before")" -o json |
   jq -e --arg revision "$POLICY_REVISION" '.adminPolicy.revision==$revision' >/dev/null
-kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "${NS}" create secret generic enterprise-oidc-client \
-  --from-file=client-secret="${OIDC_FILE:?set the approved client secret path}" -o jsonpath='{.metadata.uid}' >"$fault/secret.uid"
 release_guard "$OPERATOR_NS" "$OPERATOR_RELEASE" "$(<"$fault/operator.before")"
 helm --kube-context "${EXPECTED_CONTEXT:?}" -n "${OPERATOR_NS}" upgrade "${OPERATOR_RELEASE}" "${OPERATOR_CHART}" --version "${OPERATOR_CHART_VERSION}" \
   --reuse-values -f cases/identity-dependency-outage/operator-values.yaml \
@@ -288,8 +286,15 @@ release_guard "$NS" "$PLATFORM_RELEASE" "$(<"$fault/platform.before")"
 helm --kube-context "${EXPECTED_CONTEXT:?}" -n "${NS}" upgrade "${PLATFORM_RELEASE}" "${PLATFORM_CHART}" --version "${PLATFORM_CHART_VERSION}" \
   --reuse-values -f cases/identity-dependency-outage/platform-values.yaml -o json |
   jq -er '.version | numbers | select(.>0)' >"$fault/platform.exercise"
+provider='{.status.capabilities[?(@.name=="identityProvider.enterprise-oidc")].reason}'
+kubectl --context "$EXPECTED_CONTEXT" -n "$NS" wait "kamiwazaplatform/$PLATFORM" --timeout=10m --for="jsonpath=$provider=EgressTrustPending"
+generation=$(kubectl --context "$EXPECTED_CONTEXT" -n "$NS" --request-timeout=15s get kamiwazaplatform "$PLATFORM" -o jsonpath='{.metadata.generation}')
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "${NS}" create secret generic enterprise-oidc-client \
+  --from-file=client-secret="${OIDC_FILE:?set the approved client secret path}" -o jsonpath='{.metadata.uid}' >"$fault/secret.uid"
+kubectl --context "$EXPECTED_CONTEXT" -n "$NS" wait "kamiwazaplatform/$PLATFORM" --timeout=10m --for="jsonpath=$provider=ProviderIntentUntranslatable"
+test "$generation" = "$(kubectl --context "$EXPECTED_CONTEXT" -n "$NS" --request-timeout=15s get kamiwazaplatform "$PLATFORM" -o jsonpath='{.metadata.generation}')"
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get kamiwazaplatform "${PLATFORM}" \
-  -o jsonpath='{range .status.components[?(@.name=="identityAndAccess")]}{.state}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
+  -o jsonpath='{range .status.capabilities[?(@.name=="identityProvider.enterprise-oidc")]}{.allowed}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
 ```
 
 Recover from the private receipts even if the manager rollout timed out. A missing platform result is not proof that nothing changed. Verify the original deployed revision before manager-only recovery. If the platform revision advanced without a receipt, the operation is pending, or the manager result is unknown, stop. Reconcile the release history, rendered change and actual platform with the administrator before approving any rollback. Never infer the exercise revision from the current release.
