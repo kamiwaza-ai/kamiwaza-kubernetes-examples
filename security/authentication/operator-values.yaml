@@ -3,7 +3,6 @@ manager:
     - kw-auth-built-in
     - kw-auth-oidc
     - kw-auth-saml
-    - kw-auth-ldap
   watchAnyNamespace: false
 # The transport section below needs the transport manager's RBAC.
 rbac:
@@ -15,7 +14,6 @@ adminPolicy:
     - kw-auth-built-in
     - kw-auth-oidc
     - kw-auth-saml
-    - kw-auth-ldap
   storage:
     allowedClassNames:
       - example-rwo
@@ -51,7 +49,6 @@ adminPolicy:
     registry.kw-auth-built-in.svc.cluster.local:5000: {}
     registry.kw-auth-oidc.svc.cluster.local:5000: {}
     registry.kw-auth-saml.svc.cluster.local:5000: {}
-    registry.kw-auth-ldap.svc.cluster.local:5000: {}
   metadataCatalog:
     provider: DataHub
   observability:
@@ -95,7 +92,6 @@ adminPolicy:
       - auth-built-in.example.invalid
       - auth-oidc.example.invalid
       - auth-saml.example.invalid
-      - auth-ldap.example.invalid
     allowedSuffixes: []
   transport:
     issuance:
@@ -120,7 +116,6 @@ adminPolicy:
         - kw-auth-built-in
         - kw-auth-oidc
         - kw-auth-saml
-        - kw-auth-ldap
       additionalAuthorities:
         - name: enterprise-root-2026
           description: Retiring enterprise root, retained for the rotation overlap
@@ -184,12 +179,6 @@ adminPolicy:
         commonName: core-client
         validity: 2160h
         renewBefore: 360h
-      - name: directory-egress
-        secretRef:
-          name: kamiwaza-egress-directory
-        commonName: kamiwaza-directory-egress
-        validity: 2160h
-        renewBefore: 360h
     egress:
       deniedNetworks:
         - Loopback
@@ -210,18 +199,3 @@ adminPolicy:
           requiredAuthorities:
             - enterprise-root-2026
             - enterprise-root-2027
-        - name: enterprise-directory
-          kind: Directory
-          hosts:
-            - ldap.example.com
-          ports:
-            - 636
-          transport: MutualTLS
-          authentication:
-            type: MutualTLS
-            maxConnectionAge: 30m
-            mutualTLS:
-              clientIdentityRef: directory-egress
-          requiredAuthorities:
-            - enterprise-root-2027
-          enforcementMode: PolicyAwareDialer

@@ -6,8 +6,8 @@
 # operator's own loader accepts, so it can be checked before it is merged into
 # `adminPolicy.transport` in the operator chart values.
 #
-# Apply this limit to the manager. Configure the directory separately in
-# the platform release using auth-profile-fragment.yaml.
+# Apply this limit to the manager. Configure the directory federation itself
+# in Keycloak with keycloak-federation/.
 #
 # `issuance.mode` is present because a transport policy is validated as a
 # whole, not one section at a time. Set it to the mode your installation

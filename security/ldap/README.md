@@ -59,7 +59,6 @@ Stop here for standalone LDAP. Only with approval to change a disposable realm, 
 | ---------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
 | **Manifests**          | `kustomization.yaml`, `namespace.yaml`, `openldap/`, `jobs/` | Separate namespace creation and directory resources                                    |
 | **Federation bundle**  | `keycloak-federation/`                                       | Declarative Keycloak LDAP provider, mappers, and apply/validate/revert scripts         |
-| **Login provider**     | `auth-profile-fragment.yaml`                                 | Merge into the platform release under `spec.components.identityAndAccess`              |
 | **Egress destination** | `transport-policy-fragment.yaml`                             | Loadable `transport` fragment; merge under `adminPolicy.transport.egress.destinations` |
 | **Sample data**        | `ldap-samples/`                                              | Optional LDIF for labs, with no passwords in it                                        |
 | **Runbook**            | `docs/OPERATOR_GUIDE.md`                                     | Step-by-step operations and troubleshooting                                            |
@@ -68,9 +67,9 @@ Stop here for standalone LDAP. Only with approval to change a disposable realm, 
 
 The directory in `openldap/` serves plaintext LDAP on the cluster network. That is a teaching directory: it is enough to exercise federation, and it does **not** satisfy the transport a real federation requires.
 
-[auth-profile-fragment.yaml](auth-profile-fragment.yaml) declares platform intent for a directory you actually own: `ldaps://`, or `ldap://` with `startTLSRequired: true`, because a plaintext bind puts the credential on the network before any upgrade; a declared `Directory` egress destination the platform's policy-aware dialer reaches it through; and the same read-only edit mode, referenced bind credential, closed mapper vocabulary, and bounded synchronization this lab uses.
+A directory you actually own needs `ldaps://`, or `ldap://` with StartTLS required, because a plaintext bind puts the credential on the network before any upgrade. Keep the read-only edit mode, referenced bind credential, closed mapper vocabulary, and bounded synchronization this lab uses.
 
-The operator accepts this provider, but does not apply it yet. See [Operator gap](#operator-gap).
+The platform API declares no directory. Configure federation in Keycloak with the bundle in `keycloak-federation/`. See [Operator gap](#operator-gap).
 
 ## Verify
 
@@ -98,7 +97,7 @@ For script-based validation and troubleshooting, use `docs/OPERATOR_GUIDE.md`.
 
 ## Operator gap
 
-Configure `type: LDAP` on the platform. The operator checks destination limits and local dependencies but cannot yet confirm runtime activation. The workstation bundle in `keycloak-federation/` is an example for an approved disposable realm, not a release support claim. Only the administrator token request and component read were observed on the installation. Provider creation, synchronization, sign-in and teardown still require live verification.
+The platform brokers OIDC and SAML providers only, as deploy does. LDAP user federation stays a Keycloak component that its administrator configures. The workstation bundle in `keycloak-federation/` is an example for an approved disposable realm, not a release support claim. Only the administrator token request and component read were observed on the installation. Provider creation, synchronization, sign-in and teardown still require live verification.
 
 ## Cleanup
 
@@ -126,7 +125,7 @@ Deleting `openldap-data` or `openldap-config` can destroy the directory. Retire 
 | Item                                                                        | Validated with                                                                                                                                                                 |
 | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `kustomization.yaml` (`openldap/`, `jobs/`)                                 | `kubectl apply -k --dry-run=server --validate=strict` with throwaway `local-secrets/` files: every object accepted.                                                            |
-| `auth-profile-fragment.yaml` and `transport-policy-fragment.yaml`           | The platform and operator fragments have separate owners. Schema acceptance is not runtime evidence.                                                                           |
+| `transport-policy-fragment.yaml`                                            | Operator policy fragment. Schema acceptance is not runtime evidence.                                                                                                           |
 | Keycloak admin access (port-forward, `admin`, Secret `kamiwaza-user-admin`) | Token request and a read of the realm's user-storage components against an operator-managed Keycloak: both succeeded. No change was made.                                      |
 | `keycloak-federation/*.sh`                                                  | Applied, validated and reverted against a separate Keycloak 26.4.7 realm over verified HTTPS. All three directory users signed in. Alice also opened her account in a browser. |
-| Operator gap                                                                | Read from the operator auth component: only `BuiltInKeycloak` methods have a configurator.                                                                                     |
+| Operator gap                                                                | Read from the platform API: identity providers are `OIDC` or `SAML`; no directory type exists.                                                                                 |

@@ -100,7 +100,7 @@ Category indexes:
 | Administrator-owned Gateway in front of the platform edge | [networking/gateway-api-external-access](networking/gateway-api-external-access) | #networking #gateway-api #tls                 |
 | Controlled outbound access                                | [networking/controlled-outbound-access](networking/controlled-outbound-access)   | #networking #egress #networkpolicy            |
 | Platform observability                                    | [monitoring/platform-observability](monitoring/platform-observability)           | #monitoring #opentelemetry                    |
-| Enterprise authentication variants                        | [security/authentication](security/authentication)                               | #security #auth #oidc #saml #ldap             |
+| Enterprise authentication variants                        | [security/authentication](security/authentication)                               | #security #auth #oidc #saml                   |
 | Certificate ownership and rotation                        | [security/certificate-lifecycle](security/certificate-lifecycle)                 | #security #tls #cert-manager #rotation        |
 | Apply configuration changes, reinstall, and uninstall     | [operations/apply-overrides-reinstall](operations/apply-overrides-reinstall)     | #operations #helm #reinstall                  |
 | Healthcheck probe kills a healthy container               | [troubleshooting/healthcheck-probe](troubleshooting/healthcheck-probe)           | #troubleshooting #probes                      |

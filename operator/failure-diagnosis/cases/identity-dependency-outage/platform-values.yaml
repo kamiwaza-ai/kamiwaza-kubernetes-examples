@@ -12,16 +12,7 @@ spec:
             clientSecretRef:
               name: enterprise-oidc-client
               key: client-secret
-            usernameClaims:
-              - preferred_username
-            emailClaims:
-              - email
-            groupClaims:
-              - groups
-      jitAdmission: Allowed
-      requiredClaims: [sub]
-      session:
-        overallTimeout: 12h
-        inactivityTimeout: 30m
-        reauthentication: StepUpForSensitiveAction
-        tokenAudience: kamiwaza-platform
+            roleMappings:
+              - claim: groups
+                value: kamiwaza-users
+                role: user

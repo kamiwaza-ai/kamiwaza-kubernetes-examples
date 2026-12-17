@@ -24,4 +24,4 @@ For an older `https://localhost:8443` receipt, keep `provider` and `grants` inta
 
 The bind credential is never written into these files. `apply-keycloak-ldap.sh` reads `LDAP_BIND_PASSWORD`, and fills it from Secret `openldap-secret` key `federation-bind-password` only when `KEYCLOAK_URL=https://localhost:8443` selects the approved local forward and `kubectl` is available — the read-only federation account, never the directory manager.
 
-Treat the DNs and URLs here as a **pattern**, not a configuration: align them, the transport, and the credential storage with your own directory and identity policy. `auth-profile-fragment.yaml` in the scenario root is the shape that policy takes for an operator-managed platform.
+Treat the DNs and URLs here as a **pattern**, not a configuration: align them, the transport, and the credential storage with your own directory and identity policy.

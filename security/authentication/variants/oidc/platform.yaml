@@ -29,29 +29,26 @@ spec:
           type: OIDC
           oidc:
             issuer: https://login.example.com/realms/enterprise
-            metadataRef:
-              name: enterprise-oidc-metadata
-              key: metadata.json
             destinationClass: enterprise-idp
             clientID: kamiwaza
             clientSecretRef:
               name: enterprise-oidc-client
               key: client-secret
-            usernameClaims:
-              - preferred_username
-            emailClaims:
-              - email
-            groupClaims:
-              - groups
-            requiredACR:
-              - urn:example:acr:multifactor
-      jitAdmission: Allowed
-      requiredClaims: [sub, roles, tenant_id]
-      session:
-        overallTimeout: 12h
-        inactivityTimeout: 30m
-        reauthentication: StepUpForSensitiveAction
-        tokenAudience: kamiwaza-platform
+            mfaClaim:
+              claim: acr
+              valuePattern: urn:example:acr:multifactor
+            # A user signs in only with a mapped role. Map each upstream group
+            # to the Kamiwaza role it grants.
+            roleMappings:
+              - claim: groups
+                value: kamiwaza-admins
+                role: admin
+              - claim: groups
+                value: kamiwaza-users
+                role: user
+      sessions:
+        idleTimeoutSeconds: 1800
+        maxLifespanSeconds: 43200
       rebac:
         enabled: true
         allowCommunityFallback: false

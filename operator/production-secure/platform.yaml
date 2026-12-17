@@ -37,13 +37,12 @@ spec:
         maxUnavailable: 1
     identityAndAccess:
       enabled: true
-      jitAdmission: PreAdmissionRequired
-      requiredClaims: [sub]
-      session:
-        overallTimeout: 8h
-        inactivityTimeout: 15m
-        reauthentication: StepUpForSensitiveAction
-        tokenAudience: kamiwaza-platform
+      sessions:
+        idleTimeoutSeconds: 900
+        maxLifespanSeconds: 28800
+      sessionLimit:
+        maxSessionsPerUser: 3
+        behavior: DenyNew
       rebac:
         enabled: true
         allowCommunityFallback: false

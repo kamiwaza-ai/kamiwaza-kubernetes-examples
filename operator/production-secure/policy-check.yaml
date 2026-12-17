@@ -95,11 +95,12 @@ spec:
               if not pins or not all(re.fullmatch(r".+@sha256:[0-9a-f]{64}", pin["ref"]) for pin in pins):
                   raise SystemExit("Expected digest-pinned images")
               login = spec["components"]["identityAndAccess"]
-              if login.get("jitAdmission") != "PreAdmissionRequired" or "sub" not in login.get("requiredClaims", []):
-                  raise SystemExit("Expected prior admission and a subject claim")
-              if login.get("session") != {"overallTimeout": "8h", "inactivityTimeout": "15m",
-                                          "reauthentication": "StepUpForSensitiveAction", "tokenAudience": "kamiwaza-platform"}:
+              sessions = login.get("sessions", {})
+              if (sessions.get("idleTimeoutSeconds"), sessions.get("maxLifespanSeconds")) != (900, 28800):
                   raise SystemExit("Expected production session limits")
+              limit = login.get("sessionLimit", {})
+              if (limit.get("maxSessionsPerUser"), limit.get("behavior")) != (3, "DenyNew"):
+                  raise SystemExit("Expected a bounded session count per user")
               print(
                   json.dumps(
                       {

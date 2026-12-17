@@ -29,25 +29,26 @@ spec:
           type: SAML
           saml:
             idpEntityID: https://idp.example.com/saml/metadata
-            metadataRef:
-              name: enterprise-saml-metadata
-              key: metadata.xml
-            spEntityID: https://kamiwaza.example.invalid/saml/sp
-            spSigningSecretRef:
-              name: enterprise-saml-sp
-              key: signing-key
-            requiredAttributes:
-              - subject
-              - roles
-              - tenant_id
-            replayWindow: 5m
-      jitAdmission: Allowed
-      requiredClaims: [sub, roles, tenant_id]
-      session:
-        overallTimeout: 12h
-        inactivityTimeout: 30m
-        reauthentication: StepUpForSensitiveAction
-        tokenAudience: kamiwaza-platform
+            singleSignOnServiceURL: https://idp.example.com/saml/sso
+            # The IdP's signing certificates. List the next certificate beside
+            # the current one before the IdP rotates.
+            signingCertificateRefs:
+              - kind: ConfigMap
+                name: enterprise-saml-signing
+                key: signing.pem
+            mfaAttribute:
+              attribute: authnContextClassRef
+              valuePattern: urn:example:ac:classes:multifactor
+            roleMappings:
+              - attribute: groups
+                value: kamiwaza-admins
+                role: admin
+              - attribute: groups
+                value: kamiwaza-users
+                role: user
+      sessions:
+        idleTimeoutSeconds: 1800
+        maxLifespanSeconds: 43200
       rebac:
         enabled: true
         allowCommunityFallback: false

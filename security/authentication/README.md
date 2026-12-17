@@ -6,7 +6,7 @@ Before using these manifests, [prepare release images](../../README.md#prepare-r
 
 ## Purpose
 
-Run one installation per variant: built-in, OIDC, SAML or LDAP. External providers supplement built-in sign-in. CAC/PIV is outside this scenario.
+Run one installation per variant: built-in, OIDC or SAML. External providers supplement built-in sign-in. LDAP user federation is the separate [LDAP](../ldap/) lab, because the platform brokers no directory. CAC/PIV is outside this scenario.
 
 ## Grounded design
 
@@ -14,23 +14,21 @@ Set login providers and session limits in each platform YAML under `spec.compone
 
 ## Current operator support
 
-| Variant  | Entry point         | Method type           | Current result                                                                                      |
-| -------- | ------------------- | --------------------- | --------------------------------------------------------------------------------------------------- |
-| Built-in | `variants/built-in` | `BuiltInKeycloak`     | Implemented. Verify readiness and a real sign-in on the selected build.                             |
-| OIDC     | `variants/oidc`     | `BrokeredOIDC`        | Accepted by policy, not configured. `identityAndAccess` reports `ProviderIntentUntranslatable`.     |
-| SAML     | `variants/saml`     | `SAML`                | Accepted by policy, not configured. `identityAndAccess` reports `ProviderIntentUntranslatable`.     |
-| LDAP     | `variants/ldap`     | `LDAPThroughKeycloak` | Accepted by policy, not configured by this operator. Standalone [LDAP](../ldap/) is a separate lab. |
+| Variant  | Entry point         | Provider type | Current result                                                                                  |
+| -------- | ------------------- | ------------- | ----------------------------------------------------------------------------------------------- |
+| Built-in | `variants/built-in` | none          | Implemented. Verify readiness and a real sign-in on the selected build.                         |
+| OIDC     | `variants/oidc`     | `OIDC`        | Accepted by policy, not configured. `identityAndAccess` reports `ProviderIntentUntranslatable`. |
+| SAML     | `variants/saml`     | `SAML`        | Accepted by policy, not configured. `identityAndAccess` reports `ProviderIntentUntranslatable`. |
 
 The operator validates the destination and reads local inputs. A missing Secret or ConfigMap leaves the provider pending. Invalid material blocks it. Valid input alone does not establish runtime sign-in: expect `ProviderIntentUntranslatable` until the runtime confirms configuration. Do not weaken the provider settings to make the checks pass.
 
 ## Required negative result per variant
 
-| Variant  | External prerequisites                                     | Required negative result                      |
-| -------- | ---------------------------------------------------------- | --------------------------------------------- |
-| Built-in | bootstrap and durable-admin Secrets                        | malformed bearer denied                       |
-| OIDC     | pinned metadata, client Secret, approved HTTPS destination | issuer or signature mismatch denied           |
-| SAML     | IdP metadata and SP signing Secret                         | unsigned, stale, or replayed assertion denied |
-| LDAP     | bind Secret and approved TLS directory                     | TLS, bind, or immutable-ID mismatch denied    |
+| Variant  | External prerequisites                              | Required negative result                      |
+| -------- | --------------------------------------------------- | --------------------------------------------- |
+| Built-in | bootstrap and durable-admin Secrets                 | malformed bearer denied                       |
+| OIDC     | client Secret, approved HTTPS destination           | issuer or signature mismatch denied           |
+| SAML     | IdP signing certificate, approved HTTPS destination | unsigned, stale, or replayed assertion denied |
 
 Names and keys are declared in each `platform.yaml`; values are not. Replace every `example.com` or `example.invalid` authority with reviewed infrastructure. Do not commit generated Secrets, metadata containing private endpoints, identities, certificate material, or browser session output.
 
@@ -41,22 +39,21 @@ Create routine users, groups, admission decisions, and grants through authentica
 ## Prerequisites
 
 - A dedicated cluster that meets the [quickstart prerequisites](../../operator/quickstart/). Use operator Envoy for public discovery. Configure DNS and a verified CA for each tested hostname.
-- The operator chart. This scenario installs its own operator release, because the admin policy is immutable and names four watch namespaces. Do not run it against a shared operator release.
+- The operator chart. This scenario installs its own operator release, because the admin policy is immutable and names three watch namespaces. Do not run it against a shared operator release.
 - In each variant namespace, the Secrets and ConfigMaps that its platform names:
 
-| Variant  | Secrets                                                                                | ConfigMaps                                       |
-| -------- | -------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| all      | `identity-bootstrap-admin`, `kamiwaza-user-admin`, `registry-pull`, `enterprise-trust` | none                                             |
-| Built-in | none (managed initialization)                                                          | none                                             |
-| OIDC     | `enterprise-oidc-client` (key `client-secret`)                                         | `enterprise-oidc-metadata` (key `metadata.json`) |
-| SAML     | `enterprise-saml-sp` (key `signing-key`)                                               | `enterprise-saml-metadata` (key `metadata.xml`)  |
-| LDAP     | `enterprise-ldap-bind` (key `password`)                                                | none                                             |
+| Variant  | Secrets                                                                                | ConfigMaps                                    |
+| -------- | -------------------------------------------------------------------------------------- | --------------------------------------------- |
+| all      | `identity-bootstrap-admin`, `kamiwaza-user-admin`, `registry-pull`, `enterprise-trust` | none                                          |
+| Built-in | none (managed initialization)                                                          | none                                          |
+| OIDC     | `enterprise-oidc-client` (key `client-secret`)                                         | none                                          |
+| SAML     | none                                                                                   | `enterprise-saml-signing` (key `signing.pem`) |
 
 Each platform’s `spec.modelRegistry` also requires `kamiwaza-registry-credentials` (keys `username` and `password`) in the selected platform namespace. Supply the [registry](../../operator/registry/) and supply a separate `model-registry-reader` pull-only Docker config and trust the registry CA. The selected authority must match the administrator allowlist.
 
 ## Install and run one variant
 
-1. Create all four watched namespaces before installing the dedicated operator. Set the quickstart chart inputs and matching transport pins for a source chart before starting. Keep the same shell through installation.
+1. Create all three watched namespaces before installing the dedicated operator. Set the quickstart chart inputs and matching transport pins for a source chart before starting. Keep the same shell through installation.
 
    ```bash
    set -euo pipefail
@@ -73,7 +70,7 @@ Each platform’s `spec.modelRegistry` also requires `kamiwaza-registry-credenti
    printf 'Private installation receipts: %s\n' "$auth_record"
    helm --kube-context "$EXPECTED_CONTEXT" list -n kw-auth-system --filter '^kamiwaza-platform-operator$' -o json |
      jq -e 'type=="array" and length==0'
-   for variant in built-in oidc saml ldap; do
+   for variant in built-in oidc saml; do
      kubectl --context "$EXPECTED_CONTEXT" --request-timeout=30s create -f "variants/$variant/namespace.yaml" \
        -o jsonpath='{.metadata.uid}' >"$auth_record/$variant.namespace"
      test -s "$auth_record/$variant.namespace"
@@ -114,7 +111,7 @@ Each platform’s `spec.modelRegistry` also requires `kamiwaza-registry-credenti
 
    ```bash
    VARIANT=built-in
-   # Choose one of: built-in, oidc, saml, ldap.
+   # Choose one of: built-in, oidc, saml.
    ```
 
 3. Create only the platform. Stop if the name is already in use. Record the UID.
@@ -141,9 +138,9 @@ Each platform’s `spec.modelRegistry` also requires `kamiwaza-registry-credenti
    printf '%s\n' "$result"
    ```
 
-   All four check manifests expire after 240 seconds of active time. If the built-in wait fails, inspect the recorded Job and its events in `kw-auth-built-in` before the 600-second cleanup TTL. Verify `name` and `uid` against the creation receipt. Let the TTL remove the finished Job or delete only with the original UID precondition. Do not retry against a same-name replacement.
+   All three check manifests expire after 240 seconds of active time. If the built-in wait fails, inspect the recorded Job and its events in `kw-auth-built-in` before the 600-second cleanup TTL. Verify `name` and `uid` against the creation receipt. Let the TTL remove the finished Job or delete only with the original UID precondition. Do not retry against a same-name replacement.
 
-   For **OIDC, SAML or LDAP only**, do not create a check Job. Wait for the current refusal instead:
+   For **OIDC or SAML only**, do not create a check Job. Wait for the current refusal instead:
 
    ```bash
    kubectl --context "${EXPECTED_CONTEXT:?}" -n "kw-auth-${VARIANT}" wait kamiwazaplatform/kamiwaza --timeout=10m \
@@ -168,9 +165,8 @@ instead. Do not claim an upstream protocol test passed from this refusal.
 After a selected release implements a provider configurator, qualify that
 provider's sign-in and invalid cases in disposable infrastructure:
 
-- OIDC: wrong issuer, audience, signature, required ACR, or required AMR.
+- OIDC: wrong issuer, audience or signature, no mapped role, and missing MFA evidence while MFA is required.
 - SAML: unsigned assertion, wrong audience, expired assertion, and replay.
-- LDAP: unavailable StartTLS, invalid bind, and changed username with unchanged `entryUUID`.
 
 Every case must fail closed. Policy acceptance alone is not a passing authentication test.
 

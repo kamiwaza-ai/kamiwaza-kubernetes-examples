@@ -163,7 +163,7 @@ class JobTest(unittest.TestCase):
         files.extend((ROOT / "security/authentication/variants").glob("*/auth-checks.yaml"))
         files.extend([ROOT / "extensions/isolated-tool-sandbox/tool-check.yaml",
                       ROOT / "extensions/persistent-multiservice/workflow-check.yaml"])
-        self.assertEqual(len(files), 8)
+        self.assertEqual(len(files), 7)
         for path in files:
             with self.subTest(path=path):
                 job = next(item for item in yaml.safe_load_all(path.read_text()) if item["kind"] == "Job")
