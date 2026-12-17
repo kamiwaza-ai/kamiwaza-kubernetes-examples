@@ -188,7 +188,9 @@ Pause and stop left the same Service with zero endpoints. The route returned `40
 
 **Signed example:** The standalone registry digest matched the signed archive and the remote manifest. All five resources passed server dry-run with `100Gi`. No volume was allocated.
 
-**Still requires:** Verify the HTTPS example with 100 GiB, the approved CA, a trusted node pull, certificate rotation and authenticated platform staging.
+**HTTPS (loopback):** Core `411bd0487d` and the registry configuration from `cc270b3753` ran against Distribution 2.8.3 with temporary storage, credentials and a private test CA. The test changed the bind address and file paths. TLS 1.3 negotiated. Anonymous access returned 401. Core pushed an 8 KiB file and pulled identical bytes by manifest digest before and after replacing the server certificate and restarting the registry. Expired, wrong-host and untrusted certificates each stopped the download before it created a file.
+
+**Still requires:** Verify the signed registry image on Kubernetes with 100 GiB, site trust, a trusted node pull and authenticated platform staging. The loopback test did not exercise Kubernetes Secret rotation.
 
 ### [Transport scopes](operator/transport-scopes/)
 

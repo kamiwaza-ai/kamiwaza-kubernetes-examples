@@ -1,6 +1,6 @@
 # Administrator-owned development registry
 
-> [The earlier 1 GiB test did not qualify this HTTPS configuration.](../../VERIFICATION.md#registry)
+> [HTTPS push, pull and certificate replacement passed on loopback. Kubernetes staging remains unverified.](../../VERIFICATION.md#registry)
 
 Before using these manifests, [prepare release images](../../README.md#prepare-release-images) in a private copy. Stop if any image or allowed prefix still uses `registry.example.invalid/`.
 
