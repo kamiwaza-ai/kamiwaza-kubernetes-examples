@@ -415,7 +415,9 @@ The complete settings document matched the original after restoration. The share
 
 **Patched manager (Kind):** A second Server key replacement kept both anchors across a manager restart. Four Deployments converged. The API and compute listeners verified with TLS 1.3 during overlap, after issuer promotion, after retirement and at Ready. Both rejected the old CA alone at Ready.
 
-**Still requires:** Continuous traffic and measured connection drain. Eight successful TLS samples cannot establish uninterrupted service.
+**Phase 1 (Kind):** The API, compute head, scheduler and authorization service reported `Rollout`. No deployed workload reported `ConnectionScoped`. The host memory guard interrupted monitoring and platform workloads. The run stopped before another CA change.
+
+**Still requires:** Continuous traffic and the final old-generation Pod event during key replacement. A drain measurement needs a real `ConnectionScoped` consumer. Eight successful TLS samples cannot establish uninterrupted service.
 
 ## Operations, observability, tenancy and troubleshooting
 
@@ -451,7 +453,13 @@ The complete settings document matched the original after restoration. The share
 
 **Runtime (Kind):** The stack provisioned all ten dashboards. The cert-manager v1.21.3 controller Service named its metrics port `http-metrics`; the old selection silently missed it. After correction, all eight independently inventoried targets had fresh healthy samples: three etcd members, two managers, authorization, compute and cert-manager. The Ready query returned 1. Metadata Catalog was disabled.
 
-**Still requires:** Sustained stability, optional exporters, logs and Tomo reporting. Grafana and Prometheus restarted during the run; the healthy interval does not establish uptime.
+**Phase 1 (Kind):** Grafana 13.2.2 returned ten matching dashboard specifications with 191 elements. Chromium rendered Ready, Blocked `0` and Progressing `0` on the overview. All eight dashboard query requests returned `200`.
+
+All ten monitoring containers stayed Ready without restarts across 21 samples over 8 minutes 15 seconds. A later recovery interval produced three fresh eight-target checks over 80 seconds. Each returned Ready `1` and 12 certificate series.
+
+The Docker host's `earlyoom` journal recorded `SIGTERM` for Grafana and Prometheus during the interruptions. Both restarted again after recovery. The host memory guard stayed enabled.
+
+**Still requires:** An uninterrupted stability run with enough host memory for the stack and concurrent workloads. The checks exclude the optional database exporter, logs and Tomo reporting.
 
 ### [Tomo workrooms](multi-tenancy/tomo-shared-workrooms/)
 

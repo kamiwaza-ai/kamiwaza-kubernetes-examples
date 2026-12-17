@@ -1,6 +1,6 @@
 # Grafana + Prometheus monitoring for Kamiwaza
 
-> [The isolated metrics stack provisioned all ten dashboards. Logs and Tomo reporting need separate checks.](../../VERIFICATION.md#grafana-and-prometheus)
+> [The overview rendered live metrics. Host memory pressure interrupted the stability run.](../../VERIFICATION.md#grafana-and-prometheus)
 
 **Scenario:** deploy a Prometheus + Grafana + Loki + Alloy monitoring stack for a platform reconciled by the Kamiwaza platform operator, with scrape configuration, exporters, and 10 pre-built dashboards. Each component is independently usable.
 
@@ -246,6 +246,8 @@ The earlier stack targeted a different platform. The `keycloak` and `core-rayclu
 
 ## Verification
 
+Use the **final** scrape address for each expected instance. For the authorization PodMonitor, select the Pod through `grpc` but use its IPv4 address and port `9090`. The relabeling rule replaces the declared gRPC port.
+
 Use Bash, jq and curl. Set `PLATFORM_NS` and `PLATFORM_NAME` from the approved installation. Prepare `EXPECTED_TARGETS` independently from the approved scrape plan and Pod inventory: one tab-separated namespace, job and instance per target, including every expected replica. Do not generate it from Prometheus. Set `STACK_MODE=fresh` for the full stack. For an existing stack set `STACK_MODE=existing`, `PROMETHEUS_NS`, `PROMETHEUS_SERVICE` and `PROMETHEUS_PORT` from the approved scrape plan. Set `DASHBOARD_SELECTION` to the path of a reviewed file with one dashboard name per line (for example `kam-01`), or explicitly to `none` for metrics only. When checking dashboards, set `GRAFANA_URL` to this stack's approved HTTPS origin and `GRAFANA_NETRC` to a protected, host-specific read-only credential file. If either API is unavailable, leave verification incomplete.
 
 ```bash
@@ -318,7 +320,33 @@ Use Bash, jq and curl. Set `PLATFORM_NS` and `PLATFORM_NAME` from the approved i
 )
 ```
 
-This checks the selected Ready series, the reviewed target list and dashboard resources. It does not test panel rendering or optional log delivery.
+This checks the selected Ready series, the reviewed target list and dashboard resources at one point in time. It does not test uptime, panel rendering or optional log delivery.
+
+### Check stability
+
+Use a quiet interval after the last rollout. Set `STACK_NS` to the dedicated monitoring namespace. Run this check before and after the interval. Keep both results in the protected evidence directory.
+
+```bash
+set -euo pipefail
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "${STACK_NS:?}" get pods -o json |
+  jq -e '
+    [.items[] | select(.status.phase != "Succeeded")] |
+    select(length > 0 and all(.[];
+      .metadata.deletionTimestamp == null and
+      any(.status.conditions[]?; .type == "Ready" and .status == "True") and
+      (.spec.containers | length) == (.status.containerStatuses | length))) |
+    [.[] | .metadata.uid as $uid | .status.containerStatuses[] |
+      {uid: $uid, container: .name, restarts: .restartCount, ready: .ready}] |
+    select(all(.[]; .ready == true)) | sort_by(.uid, .container)'
+```
+
+Repeat the target and Ready queries throughout the interval. Record the duration, sample count and any request failures. Compare Pod UIDs and restart counts. A replacement Pod can report zero restarts after an outage.
+
+Open **kam-01** in Grafana. Select the platform and namespace. Compare the rendered Ready, Blocked and Progressing values with the current platform conditions.
+
+If a container restarts, compare its termination time with Pod events and the node and host journals. In Kind, check the Docker host too. A host memory guard can send `SIGTERM` without a Kubernetes `OOMKilled` event.
+
+If the host lacks headroom, use a larger or less busy host. Do not disable memory protection. Start a new observation interval after recovery and report the interruption separately.
 
 The chart stores the generated Grafana admin password in `Secret/monitoring/kube-prometheus-stack-grafana`. Read it only into a protected local credential flow; do not print it into terminal logs or automation output.
 

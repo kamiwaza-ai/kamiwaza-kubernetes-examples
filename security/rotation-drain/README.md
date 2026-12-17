@@ -117,7 +117,13 @@ Outside `maintenanceWindows`, the operator defers the request and reports the de
 
 Record the original public CA before replacement. During overlap, verify the actual API and compute listeners against the published bundle using their certificate DNS names. After retirement, open fresh TLS connections to each listener. Require success with the new CA alone and certificate verification failure with the retired CA alone. A connection timeout is not evidence of rejection. Check signer rollout and new enrollment separately from `TransportReady`.
 
-Keep traffic running across the change to measure interruptions. For a `ConnectionScoped` consumer, record when existing connections drain or reauthenticate. A successful new handshake cannot prove either result.
+Start authenticated traffic before the request. Continue through retirement and the final Ready check. Record request times, response codes, latency and the longest sampling gap. Verify each response body. Count timeouts and errors without retrying them away.
+
+Watch the authority ledger and consumer Pods during the same interval. Record the Pod UID, `transport.kamiwaza.ai/authority-generations`, readiness, deletion timestamp and final deletion event. Keep the event times from one clock.
+
+Check when the last replica with an old leaf stopped serving. Report final Pod deletion separately. A terminating Pod can remain visible after it stops receiving new connections. Do not infer either time from Deployment availability alone.
+
+For `ConnectionScoped`, keep a connection open across the change. Record when that connection drains or reauthenticates. A fresh handshake does not test this. If no workload declares this class, report the drain as untested.
 
 ```bash
 # The reload class and, for a connection-scoped consumer, the enforced ceiling.
