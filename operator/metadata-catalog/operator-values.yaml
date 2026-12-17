@@ -53,7 +53,6 @@ adminPolicy:
   operations:
     adoptionAllowed: false
     deleteAllAllowed: false
-    genericSecretRotationAllowed: false
   extensions:
     enabled: true
     allowedNamespaces:

@@ -55,4 +55,3 @@ adminPolicy:
   operations:
     adoptionAllowed: false
     deleteAllAllowed: false
-    genericSecretRotationAllowed: false

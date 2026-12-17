@@ -61,7 +61,6 @@ adminPolicy:
   operations:
     adoptionAllowed: false
     deleteAllAllowed: false
-    genericSecretRotationAllowed: false
   extensions:
     # The sandbox provider runs in the runtime namespace, so that namespace
     # must be one the manager watches.

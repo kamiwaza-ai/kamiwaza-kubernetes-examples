@@ -17,4 +17,3 @@ adminPolicy:
     # every operations key from the quickstart values.
     adoptionAllowed: false
     deleteAllAllowed: true
-    genericSecretRotationAllowed: false
