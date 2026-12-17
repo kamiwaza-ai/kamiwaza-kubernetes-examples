@@ -210,7 +210,9 @@ kubectl -n kamiwaza-examples create secret generic kamiwaza-license \
 
 Do not commit the generated Secrets or the Docker configuration. If your
 application build does not enforce a license, skip the license Secret and
-remove the `adminPolicy.license` block from `operator-values.local.yaml`.
+remove `spec.licenseRef` from `platform-values.local.yaml`. Each platform
+references a Secret in its own namespace. Changing the reference does not
+require an operator upgrade.
 
 The platform resource carries no pull-secret field. The admin policy names the
 Secret in `adminPolicy.images.pullSecretNames`, so one place states credential

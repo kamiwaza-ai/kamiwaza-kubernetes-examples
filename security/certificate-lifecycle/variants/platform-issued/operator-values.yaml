@@ -44,9 +44,6 @@ adminPolicy:
       - cgr.dev/kamiwaza/
     pullSecretNames:
       - kamiwaza-image-pull
-  license:
-    secretName: kamiwaza-license
-    fileKey: license.lic
   extensions:
     platformNamespace: kw-cert-platform
     runtimeNamespace: kw-cert-platform

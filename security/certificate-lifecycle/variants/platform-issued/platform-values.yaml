@@ -11,6 +11,9 @@ imagePullSecrets:
   - kamiwaza-image-pull
 
 spec:
+  licenseRef:
+    name: kamiwaza-license
+    key: license.lic
   clusterID: kw-cert-platform
   profile: Full
   domain: cert-platform.example.invalid
