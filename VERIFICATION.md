@@ -277,7 +277,9 @@ Pause and stop left the same Service with zero endpoints. The route returned `40
 
 **Runtime (Kind):** The dedicated manager selected `ExtensionManaged`. The pool reported `CapacityDelegated`, but the nested runtime refused the controller Pod's `sysfs` mount with `hostUsers: false`. The worker ServiceAccount disabled token mounting. The lab removed the pool, extension and fixture namespace.
 
-**Still requires:** Tool execution, containment, denied traffic and worker teardown on a runtime that supports the required isolation.
+**Runtime (native):** The controller reached Ready, but its first API request failed. The API server ran outside a Pod. An administrator allowed only the controller to reach the approved API backend on TCP 6443. The Job verified the echo, worker restrictions and automatic deletion. Removing that rule stopped execution before worker creation. Restoring it let a second worker run and disappear. Both workers used `hostUsers: false` without a ServiceAccount token.
+
+**Still requires:** Correlated CNI denial records for the isolated destinations and a controller restart during each cleanup case. The failed controller request does not prove worker egress isolation.
 
 ### [Persistent extension](extensions/persistent-multiservice/)
 

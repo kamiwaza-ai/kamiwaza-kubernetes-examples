@@ -1,6 +1,6 @@
 # Isolated tool sandbox
 
-> [The pool delegated capacity, but the nested runtime could not start the controller Pod.](../../VERIFICATION.md#tool-sandbox)
+> [The native controller ran two isolated workers and removed both. Check API access before invoking the tool.](../../VERIFICATION.md#tool-sandbox)
 
 ## Purpose
 
@@ -28,11 +28,11 @@ The install uses the `ExtensionManaged` sandbox provider:
   - It admits traffic between the extension Pods and worker Pods labeled `kamiwaza.io/sandbox: "true"` and `kamiwaza.io/parent-extension: <deployment id>`. The deployment ID is the Extension name unless an annotation overrides it.
 - `SandboxPool` has one field, `workerImage`, which must be pinned by digest. `spec.sandbox.poolRef` on the Extension must equal `adminPolicy.extensions.sandboxPoolRef`. The default is `kamiwaza-sandbox`. Under `ExtensionManaged`, the pool reports `Available=True` with reason `CapacityDelegated`.
 
-The bundle in `extension.yaml` is `extension-bundle-1dd9ad90738c`. Its bytes hash to `sha256:1dd9ad90738c8fe4264efc572306b5513f3b209bb6716a1e0a55a37020a4ff02`. The same digest is in `operator-values.yaml`. If you change one byte, update the ConfigMap name, `spec.package.digest`, and the approved digest.
+The bundle in `extension.yaml` is `extension-bundle-525b75355d7d`. Its bytes hash to `sha256:525b75355d7d9b04d06f2a6782fa1c9a27e88155fa649929c63e36c7ca7b215c`. The same digest is in `operator-values.yaml`. If you change one byte, update the ConfigMap name, `spec.package.digest`, and the approved digest.
 
 The example controller sets the isolation of each worker itself:
 
-- Non-root user and the RuntimeDefault seccomp profile.
+- A separate user namespace (`hostUsers: false`), a non-root user and the RuntimeDefault seccomp profile.
 - No privilege escalation, no capabilities, and a read-only root.
 - No token.
 - `activeDeadlineSeconds: 120`.
@@ -44,6 +44,7 @@ The controller requests deletion after 15 seconds. On restart and every 15 secon
 - A [quickstart](../../operator/quickstart/) installation is dedicated to this test. Never change the sandbox provider on a shared manager.
 - No other extension in the install uses the `ExtensionManaged` provider. `sandboxNamespace` is one namespace for the whole install.
 - Nodes can pull `docker.io/library/python` by digest.
+- The controller can reach the Kubernetes API. Check where the CNI applies policy relative to Service address translation. The operator allows the API Service on TCP 443 and `component=kube-apiserver` Pods in `kube-system` on TCP 6443. A host process does not match that Pod selector.
 
 ## Steps
 
@@ -133,6 +134,25 @@ The controller requests deletion after 15 seconds. On restart and every 15 secon
    kubectl --context "$EXPECTED_CONTEXT" -n kw-tool-sandbox wait --for=condition=Ready extension/isolated-tool --timeout=10m
    ```
 
+   **Host-based API server only:** If the CNI checks the translated destination, the administrator must approve the exact API backend. The following example supports one IPv4 backend on TCP 6443. Set `APPROVED_API_CIDR` from the administrator's approved API peer list, not from discovery. Stop on a mismatch. Never allow a node subnet or grant this access to workers.
+
+   ```bash
+   check_target
+   kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n default get endpointslices \
+     -l kubernetes.io/service-name=kubernetes -o json |
+     jq -e --arg cidr "${APPROVED_API_CIDR:?Set the approved IPv4 /32}" '
+       [.items[] | select(.addressType=="IPv4" and any(.ports[]; .port==6443 and .protocol=="TCP"))
+         | .endpoints[] | select(.conditions.ready!=false) | .addresses[] + "/32"] | unique == [$cidr]' >/dev/null
+   jq -n --arg cidr "$APPROVED_API_CIDR" '{
+     apiVersion:"networking.k8s.io/v1",kind:"NetworkPolicy",
+     metadata:{name:"sandbox-controller-api-backend",namespace:"kw-tool-sandbox"},
+     spec:{podSelector:{matchLabels:{"kamiwaza.ai/extension":"isolated-tool","kamiwaza.ai/component":"sandbox-controller"}},
+       policyTypes:["Egress"],egress:[{to:[{ipBlock:{cidr:$cidr}}],ports:[{protocol:"TCP",port:6443}]}]}}' |
+     kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kw-tool-sandbox create -f - \
+       -o jsonpath='{.metadata.uid}' >"$check_dir/api-policy.uid"
+   test -s "$check_dir/api-policy.uid"
+   ```
+
 5. Create the check resources. On failure, keep the file and compare each successful UID before removing that resource. Do not run whole-file cleanup after partial creation. Before repeating, remove only the previous check resources after matching their creation receipts.
 
    ```bash
@@ -211,6 +231,14 @@ set -euo pipefail
 export EXPECTED_CONTEXT
 bash ../remove-check.sh kw-tool-sandbox "${receipt:?Set the original check receipt}"
 bash ../remove-check.sh kw-tool-sandbox "${check_dir:?Set the original directory}/application"
+if [[ -f $check_dir/api-policy.uid ]]; then
+  check_target
+  uid=$(<"$check_dir/api-policy.uid")
+  jq -n --arg uid "${uid:?Reconcile the missing policy receipt}" \
+    '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
+    kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kw-tool-sandbox \
+      delete --raw /apis/networking.k8s.io/v1/namespaces/kw-tool-sandbox/networkpolicies/sandbox-controller-api-backend -f - >/dev/null
+fi
 ```
 
 The rollback removes the chart-owned sandbox Role and ServiceAccount. Keep the namespace. Delete only a pool created for this isolated test, never a shared pool.

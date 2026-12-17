@@ -115,6 +115,7 @@ spec:
               assert labels.get("kamiwaza.io/sandbox") == "true"
               assert labels.get("kamiwaza.io/parent-extension") == "isolated-tool"
               assert spec["serviceAccountName"] == "sandbox-runner"
+              assert spec.get("hostUsers") is False
               assert spec.get("automountServiceAccountToken") is False
               assert 0 < spec.get("activeDeadlineSeconds", 0) <= 120
               assert not any(spec.get(key, False) for key in ("hostNetwork", "hostPID", "hostIPC"))

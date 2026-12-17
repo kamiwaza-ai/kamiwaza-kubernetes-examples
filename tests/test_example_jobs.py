@@ -103,7 +103,7 @@ class JobTest(unittest.TestCase):
         labels = {"kamiwaza.io/sandbox": "true", "kamiwaza.io/parent-extension": "isolated-tool"}
         context = dict(runAsNonRoot=True, runAsUser=65532, seccompProfile=dict(type="RuntimeDefault"))
         restrictions = dict(readOnlyRootFilesystem=True, allowPrivilegeEscalation=False, capabilities=dict(drop=["ALL"]))
-        spec = dict(serviceAccountName="sandbox-runner", automountServiceAccountToken=False,
+        spec = dict(serviceAccountName="sandbox-runner", hostUsers=False, automountServiceAccountToken=False,
                     activeDeadlineSeconds=120, securityContext=context, containers=[dict(securityContext=restrictions)])
 
         def check():
@@ -112,6 +112,14 @@ class JobTest(unittest.TestCase):
                                    urllib.error.HTTPError("", 404, "gone", {}, None)])
 
         self.assertIn("teardown verified", check()[0])
+        for host_users in (True, None):
+            with self.subTest(hostUsers=host_users), self.assertRaises(AssertionError):
+                if host_users is None:
+                    del spec["hostUsers"]
+                else:
+                    spec["hostUsers"] = host_users
+                check()
+        spec["hostUsers"] = False
         for change in (dict(readOnlyRootFilesystem=False), dict(runAsUser=0), dict(capabilities=dict(add=["ALL"])),
                        dict(seccompProfile=dict(type="Unconfined")), dict(allowPrivilegeEscalation=True)):
             spec["initContainers"] = [dict(securityContext=restrictions | change)]
