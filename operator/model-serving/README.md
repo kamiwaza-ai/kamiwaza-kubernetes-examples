@@ -1,6 +1,6 @@
 # Declarative model serving
 
-> [The controller recreated a deleted workload. Inference remains untested.](../../VERIFICATION.md#declarative-serving)
+> [A member received a CPU completion. Anonymous access failed. Stop withdrew the route and endpoints.](../../VERIFICATION.md#declarative-serving)
 
 Observe how a served model is deployed in this release, and prove that the serving controller restores its own desired state after a child object is deleted.
 
@@ -163,13 +163,36 @@ jq -e --arg uid "${MODEL_UID:?}" --arg id "${MODEL_ID:?}" '
 transition stopped running Ready
 ```
 
-Require the same UID, current `Ready=False` with reason `Stopped` and a current owned Deployment with zero desired and observed replicas. Only after that transition succeeds, resume:
+Require the same UID, current `Ready=False` with reason `Stopped` and a current owned Deployment with zero desired and observed replicas. Check the retained Service and its EndpointSlices before you resume:
+
+```bash
+check_endpoints() {
+  local expected=$1 service_uid
+  service_uid=$("${client[@]}" --request-timeout=15s get service "$MODEL_DEPLOYMENT" -o json |
+    jq -er --arg uid "$MODEL_UID" 'select(any(.metadata.ownerReferences[]; .controller and .uid == $uid)) | .metadata.uid') || return 1
+  "${client[@]}" --request-timeout=15s get endpointslices.discovery.k8s.io \
+    -l "kubernetes.io/service-name=$MODEL_DEPLOYMENT" -o json |
+    jq -e --arg uid "${service_uid:?}" --arg expected "$expected" '
+      all(.items[]; any(.metadata.ownerReferences[]; .controller and .uid == $uid)) and
+      (if $expected == "stopped" then
+         all(.items[]; (.endpoints | length) == 0)
+       else
+         any(.items[].endpoints[]?; .conditions.ready == true and .conditions.terminating != true)
+       end)'
+}
+model_target
+check_model
+check_endpoints stopped
+```
+
+Endpoint withdrawal can lag the Deployment. If any endpoint remains, wait for removal and repeat the check. A terminating endpoint is not proof of withdrawal. Only then resume:
 
 ```bash
 transition running stopped inactive
+check_endpoints running
 ```
 
-Require current `Ready=True` and repeat the [first chat request](../first-chat/#3-send-one-request).
+Require current `Ready=True` and repeat the [first chat request](../first-chat/#3-send-one-request). A port-forward tests the engine, not route authorization.
 
 Deleting the `ModelDeployment` removes the deployment. That is a separate decision from stopping it. Where the application created the object, the application makes that decision.
 
@@ -177,5 +200,9 @@ Deleting the `ModelDeployment` removes the deployment. That is a separate decisi
 
 Core versions differ. Current Core source can project eligible declarations into
 inventory. An authorized inference route also depends on the routing provider.
-On the exact running build, verify inventory, an allowed request, a denied
-request, and withdrawal. A `ModelDeployment` or Service response is not proof.
+On the exact running build, match `spec.deploymentId` in the authenticated
+`/api/serving/deployments` response. Use the approved HTTPS origin for
+`POST /runtime/models/{deploymentId}/v1/chat/completions`. Send the same
+request as an authorized member and without credentials.
+
+Require a nonempty completion for the member and an explicit denial for the anonymous request. After stop, wait for the authenticated route to return `404`. A timeout or `503` does not prove withdrawal. After resume, require a fresh completion.

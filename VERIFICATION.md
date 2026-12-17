@@ -138,7 +138,11 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 
 **Runtime (Kind):** Two diagnostic deployment IDs appeared in authenticated Core inventory. The placement fixture recovered after removing the GPU request. Its controller recreated a deleted child under the same model UID. Stopping the model left zero desired and observed replicas.
 
-**Still requires:** Real inference, authorized routing, denial and withdrawal of a serving endpoint.
+**Runtime (Kind):** Core listed the exact deployment ID. A signed-in member and an administrator each received a nonempty completion through the HTTPS route. The same anonymous request returned `401`.
+
+Pause and stop left the same Service with zero endpoints. The route returned `404` after stop. Each resume restored a ready endpoint and a member completion. Deleting the model removed its Deployment, Service and EndpointSlices.
+
+**Scope:** The CPU engine used checksum-verified offline weights. This checks inference and route authorization, not an external model download or cross-tenant isolation.
 
 ### [Independent extensions](operator/extensions/)
 
