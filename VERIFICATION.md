@@ -120,7 +120,9 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 
 **Runtime (native):** Manager could read in scope. Node reads, namespace creation, Pod exec and out-of-scope Deployment and Secret access were denied.
 
-**Still requires:** A disposable manager for same-namespace placement and watch changes on this build.
+**Runtime (Kind):** The manager and platform shared a namespace. The same release switched to all-namespace watch with two targets, then returned to one. Both replicas and the platform reached Ready under each policy revision.
+
+**Scope:** Each mode passed 23 authorization checks. The broad watch could read platform and model resources outside the allowlist. It could not read, list or create Secrets there or patch Deployments there. Restoration removed the additional grants.
 
 ### [Chart upgrades](operator/chart-upgrades/)
 
