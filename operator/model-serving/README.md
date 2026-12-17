@@ -67,7 +67,7 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples wait --for=condit
 The platform applies hardening to the request itself, not to a copy:
 
 ```bash
-MODEL_DEPLOYMENT=<name-from-the-previous-command>
+: "${MODEL_DEPLOYMENT:?Set the model name from the preceding list}"
 
 # Hardened Pod security context on the engine-authored template.
 kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get modeldeployments.serving.kamiwaza.io "${MODEL_DEPLOYMENT}" \
