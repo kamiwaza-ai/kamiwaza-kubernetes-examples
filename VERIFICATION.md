@@ -190,7 +190,9 @@ Pause and stop left the same Service with zero endpoints. The route returned `40
 
 **HTTPS (loopback):** Core `411bd0487d` and the registry configuration from `cc270b3753` ran against Distribution 2.8.3 with temporary storage, credentials and a private test CA. The test changed the bind address and file paths. TLS 1.3 negotiated. Anonymous access returned 401. Core pushed an 8 KiB file and pulled identical bytes by manifest digest before and after replacing the server certificate and restarting the registry. Expired, wrong-host and untrusted certificates each stopped the download before it created a file.
 
-**Still requires:** Verify the signed registry image on Kubernetes with 100 GiB, site trust, a trusted node pull and authenticated platform staging. The loopback test did not exercise Kubernetes Secret rotation.
+**Model staging (loopback):** Core `43479d0d89` ran both staging scripts with upstream `crane` 0.22.1 and a temporary Docker configuration. A private mount namespace resolved the registry Service name to loopback. Both scripts retrieved the expected bytes. The single-file script rejected expired, wrong-host and untrusted certificates. After password rotation, it refused the old credential. Core and staging succeeded with the replacement. Against an HTTP-only server, Core and both scripts failed without sending an HTTP GET. Both scripts recovered after HTTPS returned.
+
+**Still requires:** Verify that staging rejects redirects to HTTP. Exercise the signed registry and model-fetch images on Kubernetes with 100 GiB, site trust, a trusted node pull, repository-scoped authorization and Secret rotation. The loopback test did not use those images or Kubernetes.
 
 ### [Transport scopes](operator/transport-scopes/)
 

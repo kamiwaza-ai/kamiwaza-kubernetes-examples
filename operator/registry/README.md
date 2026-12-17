@@ -289,4 +289,4 @@ registry_delete ConfigMap registry-config /api/v1/namespaces/kamiwaza-examples/c
 registry_delete ServiceAccount registry /api/v1/namespaces/kamiwaza-examples/serviceaccounts
 ```
 
-Review and delete `registry-data`, `registry-htpasswd`, and `kamiwaza-registry-credentials` only under the approved data-retention procedure.
+Review `registry-data`, `registry-htpasswd`, `kamiwaza-registry-credentials`, `registry-tls` and `model-registry-reader` separately. Delete only resources that belong to this installation and only under the approved retention procedure.
