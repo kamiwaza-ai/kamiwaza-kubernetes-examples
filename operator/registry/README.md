@@ -1,10 +1,10 @@
 # Administrator-owned development registry
 
-> [Content survived replacement on 1 GiB. The 100 GiB setup and trusted node pull remain untested.](../../VERIFICATION.md#registry)
+> [The earlier 1 GiB test did not qualify this HTTPS configuration.](../../VERIFICATION.md#registry)
 
 Before using these manifests, [prepare release images](../../README.md#prepare-release-images) in a private copy. Stop if any image or allowed prefix still uses `registry.example.invalid/`.
 
-Deploy a small authenticated OCI registry for isolated development clusters.
+Deploy a small authenticated HTTPS OCI registry for isolated development clusters.
 
 **Tags:** #operator #registry #development #storage
 
@@ -19,6 +19,7 @@ This registry is external substrate. It has no `KamiwazaPlatform` owner referenc
   `dist/examples/registry.yaml` in the signed operator archive, not in
   `compatibility.json` under `reviewedImages`. Verify the archive, image
   digest and registry trust policy separately.
+- A namespace-local TLS Secret named `registry-tls` with keys `tls.crt` and `tls.key`. The server chain must cover `registry.kamiwaza-examples.svc.cluster.local`. Provide the issuing CA through the approved platform trust bundle. Set `REGISTRY_CA` to the local CA file. Do not use a signing key as the server key.
 - `htpasswd` for the lab credential procedure below.
 
 This path creates a new registry only. For any existing resource, stop before creating credentials. Use a separately approved integration with the existing registry instead. Set `REGISTRY_NS_UID` from the approved installation record. Set `REGISTRY_IMAGE` to the independently approved full reference at the mirror. In the private copy, confirm the image substitution and replace `example-rwo` with the approved StorageClass:
@@ -83,7 +84,7 @@ trap - EXIT
 
 On any failure stop. Preserve successful receipts. Review only the recorded UIDs with the administrator before retrying. Do not rotate or replace existing credentials.
 
-The first Secret configures the registry. The second is the target-local credential reference named by immutable admin policy. The operator references it but never owns or mutates its data.
+The first Secret configures the registry. The second is the local publisher credential named in platform YAML. The operator references it but never owns or mutates its data.
 
 ## Preview and create
 
@@ -152,7 +153,7 @@ verify_forward() {
   current=$(registry_pod)
   test "$current" = "$backend"
   kill -0 "$forward"
-  code=$(curl -q --noproxy '*' --connect-timeout 5 --max-time 15 -sS -o /dev/null -w '%{http_code}' "http://$REGISTRY_ADDRESS/v2/")
+  code=$(curl -q --noproxy '*' --connect-timeout 5 --max-time 15 -sS -o /dev/null -w '%{http_code}' --cacert "${REGISTRY_CA:?}" --tlsv1.3 --connect-to "$REGISTRY_ADDRESS:127.0.0.1:$port" "https://$REGISTRY_ADDRESS/v2/")
   test "$code" = 401
   kill -0 "$forward"
 }
@@ -170,13 +171,13 @@ start_registry() {
     sleep 0.2
   done
   [[ $port =~ ^[0-9]+$ ]]
-  REGISTRY_ADDRESS=127.0.0.1:$port
+  REGISTRY_ADDRESS=registry.kamiwaza-examples.svc.cluster.local:5000
   verify_forward
 }
 start_registry
 ```
 
-Run `verify_forward` immediately before each operation in this shell. Use the exact `"$REGISTRY_ADDRESS"` with an approved local OCI client, a dedicated credential store and a password prompt. Never pass the password in an argument. Stop on failure. A 401 proves refusal, not a successful login.
+Run `verify_forward` immediately before each operation in this shell. Use the exact `"$REGISTRY_ADDRESS"` with an approved OCI client, a dedicated credential store and a password prompt. For ORAS, use `--resolve "$REGISTRY_ADDRESS:127.0.0.1:$port" --ca-file "$REGISTRY_CA"` for login and every transfer. Do not substitute the loopback IP for the certificate name or disable verification. Never pass the password in an argument. Stop on failure. A 401 proves refusal, not a successful login.
 
 ### Persistence on a disposable registry
 
@@ -205,24 +206,12 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n "$ns" rollout status deployment/reg
 
 Repeat the inventory. Require a different Ready Pod UID and unchanged Deployment and bound claim UIDs. Run `start_registry` again. Require the new `REGISTRY_POD_UID` and run `verify_forward` before using the new `"$REGISTRY_ADDRESS"`. Repeat the authenticated fetch by digest into an empty client cache. Compare the raw manifest and blob to the originals with `sha256sum` and `cmp`. Fail on any mismatch. Run `stop_registry` when done. This verifies persistence, not a trusted node pull or model integration.
 
-## Connect the admin policy
+## Authorize the registry destination
 
-The chart default selects no model artifact store. The overlay
-[operator-values.yaml](operator-values.yaml) selects this registry:
-
-```yaml
-adminPolicy:
-  revision: examples-registry-r1
-  modelRegistry:
-    type: OCIRegistry
-    endpoint: registry.kamiwaza-examples.svc.cluster.local:5000
-    credentialSecretName: kamiwaza-registry-credentials
-    usernameKey: username
-    passwordKey: password
-```
+[operator-values.yaml](operator-values.yaml) grants the exact HTTPS authority. It does not select a registry or credential. Skip the manager upgrade if the installed policy already permits this authority.
 
 The admin policy is immutable. A changed policy needs a new `revision`.
-Record the installed revision and verify its chart and namespace. Build a private overlay with only the approved `adminPolicy.modelRegistry` settings and a new revision. Review the rendered change against the installed values, including image pins, pull Secrets and watch lists. Stop if another revision intervenes or an existing artifact store would be displaced.
+Record the installed revision and verify its chart and namespace. Build a private overlay with only the approved `adminPolicy.allowedModelRegistries` settings and a new revision. Review the rendered change against the installed values, including image pins, pull Secrets and watch lists. Stop if another revision intervenes or an existing artifact store would be displaced.
 
 ```bash
 set -euo pipefail
@@ -242,13 +231,32 @@ helm --kube-context "$EXPECTED_CONTEXT" upgrade kamiwaza-platform-operator "${OP
   --rollback-on-failure --timeout=10m
 ```
 
-The operator gives Core the endpoint and the credential Secret. Core waits
-until `kamiwaza-registry-credentials` exists. Keep the endpoint and the Secret
-local to the platform namespace. Do not embed credentials in the endpoint,
-chart values, custom resource, or repository.
+## Select the registry on the platform
+
+Use [platform-values.yaml](platform-values.yaml) with the matching quickstart platform chart. Supply a separate pull-only Docker configuration Secret named `model-registry-reader` in the platform namespace. Its `.dockerconfigjson` must cover the exact registry authority. The lab's htpasswd backend authenticates users but does not enforce read-only permissions. Use a registry with repository authorization for model staging. Never reuse publisher credentials for that purpose.
+
+Verify the platform identity against the quickstart receipt. Review both overlays privately. Stop on any intervening release change. Do not replace an existing registry.
+
+```bash
+set -euo pipefail
+registry_target
+ns=kamiwaza-examples
+release=kamiwaza
+site=(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$ns")
+recorded=$(jq -ec --arg c "$EXPECTED_CONTEXT" --arg ns "$ns" --arg uid "$REGISTRY_NS_UID" '
+  select(.context==$c and .namespace==$ns and .namespaceUID==$uid and .release=="kamiwaza")' "${INSTALLATION_RECORD:?}")
+"${site[@]}" get kamiwazaplatform "$release" -o json | jq -e --argjson r "$recorded" '
+  .metadata.uid==$r.platformUID and .spec.clusterID==$r.clusterID and .metadata.deletionTimestamp==null and
+  .metadata.annotations["meta.helm.sh/release-name"]==$r.release and .spec.modelRegistry==null' >/dev/null
+helm --kube-context "$EXPECTED_CONTEXT" -n "$ns" history "$release" --max 1 -o json |
+  jq -e --argjson r "$recorded" 'length==1 and .[0].status=="deployed" and (.[0].revision|tostring)==($r.revision|tostring)' >/dev/null
+helm --kube-context "$EXPECTED_CONTEXT" -n "$ns" upgrade "$release" "${PLATFORM_CHART:?Use the exact installed platform chart}" \
+  --reuse-values --values platform-values.yaml --rollback-on-failure --timeout=10m
+"${site[@]}" wait --for=condition=Ready kamiwazaplatform/"$release" --timeout=10m
+```
 
 The `modelArtifacts` platform component reports the store. The operator
-continuity probe needs a reviewed artifact, which the chart does not select, so
+continuity probe needs a reviewed artifact, which this allowlist entry does not pin, so
 the component reports `DisabledByPlan` with reason `ModelArtifactReviewUnset`.
 That is the expected result for this lab:
 
@@ -263,7 +271,7 @@ On a write timeout keep the original UID receipt. Inspect the result before retr
 
 ## Cleanup
 
-Review the latest release values. Remove only this run's registry settings from that full configuration and upgrade with a new revision. Omitting an overlay under `--reuse-values` does not remove existing settings. Verify no consumer uses the registry before removing its owned
+Review the latest release values. Remove this run’s `spec.modelRegistry` from the platform first. After consumer withdrawal, remove only this run’s authority grant from the manager policy with a new revision. Omitting an overlay under `--reuse-values` does not remove existing settings. Verify no consumer uses the registry before removing its owned
 Deployment, Service, ConfigMap, and ServiceAccount. PVC and Secret deletion are
 separate administrator decisions:
 

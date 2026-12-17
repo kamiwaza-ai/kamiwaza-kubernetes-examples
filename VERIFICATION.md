@@ -184,11 +184,11 @@ Pause and stop left the same Service with zero endpoints. The route returned `40
 
 ### [Registry](operator/registry/)
 
-**Runtime (native):** A restricted 1 GiB fixture refused anonymous access (401). Authenticated push and pull succeeded. Manifest and blob bytes matched by digest after Pod replacement.
+**Runtime (native, before the HTTPS change):** A restricted 1 GiB fixture refused anonymous access (401). Authenticated push and pull succeeded. Manifest and blob bytes matched by digest after Pod replacement.
 
 **Signed example:** The standalone registry digest matched the signed archive and the remote manifest. All five resources passed server dry-run with `100Gi`. No volume was allocated.
 
-**Still requires:** Documented 100 GiB capacity, trusted node pull and platform model-registry integration.
+**Still requires:** Verify the HTTPS example with 100 GiB, the approved CA, a trusted node pull, certificate rotation and authenticated platform staging.
 
 ### [Transport scopes](operator/transport-scopes/)
 

@@ -4,6 +4,14 @@ metadata:
   name: kamiwaza
   namespace: kw-auth-oidc
 spec:
+  modelRegistry:
+    endpoint: registry.kw-auth-oidc.svc.cluster.local:5000
+    credentialsRef:
+      name: kamiwaza-registry-credentials
+      usernameKey: username
+      passwordKey: password
+    stagingPullSecretRef:
+      name: model-registry-reader
   version: 1.3.0
   clusterID: kw-auth-oidc
   displayName: kw-auth-oidc

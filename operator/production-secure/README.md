@@ -31,7 +31,7 @@ Use the installation commands only for fresh creation. For an existing platform 
 - The Prometheus Operator CRDs, because `adminPolicy.observability.monitoring.enabled` is `true`.
 - Nodes that carry the label `topology.kubernetes.io/zone`.
 - A StorageClass. Replace `example-rwo` in both files.
-- Access to provision every exact-name Secret in `platform.yaml` under `spec.secrets.existing`, plus `registry-pull` and `kamiwaza-registry-credentials`, from your secret-management system.
+- Access to provision every exact-name Secret in `platform.yaml` under `spec.secrets.existing`, plus `registry-pull`, `kamiwaza-registry-credentials` and a pull-only `model-registry-reader` Docker config. Trust the selected HTTPS registry through the approved CA bundle.
 - For source charts, add all three matching `platformTransport` pins from the quickstart. Stop if one is missing, all zero, or not pullable.
 
 Replace all `example.invalid` values. Keep administrator values in a separately protected source. Tenant users receive only namespaced custom-resource permissions.

@@ -1,0 +1,10 @@
+# Apply only after provisioning verified TLS, publisher and pull-only credentials.
+spec:
+  modelRegistry:
+    endpoint: registry.kamiwaza-examples.svc.cluster.local:5000
+    credentialsRef:
+      name: kamiwaza-registry-credentials
+      usernameKey: username
+      passwordKey: password
+    stagingPullSecretRef:
+      name: model-registry-reader

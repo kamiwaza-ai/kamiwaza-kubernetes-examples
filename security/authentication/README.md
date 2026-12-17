@@ -52,7 +52,7 @@ Create routine users, groups, admission decisions, and grants through authentica
 | SAML     | `enterprise-saml-sp` (key `signing-key`)                                               | `enterprise-saml-metadata` (key `metadata.xml`)  |
 | LDAP     | `enterprise-ldap-bind` (key `password`)                                                | none                                             |
 
-The policy also requires `kamiwaza-registry-credentials` (keys `username` and `password`) in the selected platform namespace. Supply the [registry](../../operator/registry/) and update the example registry endpoint for the intended installation.
+Each platform’s `spec.modelRegistry` also requires `kamiwaza-registry-credentials` (keys `username` and `password`) in the selected platform namespace. Supply the [registry](../../operator/registry/) and supply a separate `model-registry-reader` pull-only Docker config and trust the registry CA. The selected authority must match the administrator allowlist.
 
 ## Install and run one variant
 

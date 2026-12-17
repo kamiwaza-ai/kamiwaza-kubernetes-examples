@@ -39,12 +39,8 @@ adminPolicy:
     # Only the signer in the manager namespace uses this infrastructure credential here.
     pullSecretNames:
       - kamiwaza-image-pull
-  modelRegistry:
-    type: OCIRegistry
-    endpoint: registry.kw-metadata-catalog.svc.cluster.local:5000
-    credentialSecretName: kamiwaza-registry-credentials
-    usernameKey: username
-    passwordKey: password
+  allowedModelRegistries:
+    registry.kw-metadata-catalog.svc.cluster.local:5000: {}
   metadataCatalog:
     provider: DataHub
   observability:
