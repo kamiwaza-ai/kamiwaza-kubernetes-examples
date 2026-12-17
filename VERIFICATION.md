@@ -349,7 +349,9 @@ The patched manager restored the original rules on the same NetworkPolicy withou
 
 **Runtime (Kind):** After reinstall, the administrator wrote the complete example document with its HTML. Readback matched, both public flags were true, `embed.js` returned 200 and anonymous administrator access returned 401. Restoring the previous document produced an exact match.
 
-**Still requires:** Browser checks of the modal, acceptance and both banners. Shared login settings stayed unchanged.
+**Scope:** In a fresh Chromium session, the agreement appeared before login. After acceptance, both `DEMO` banners appeared on the login page and on Home. Logout showed the agreement again. A second acceptance returned to Login.
+
+The complete settings document matched the original after restoration. The shared login settings did not change.
 
 ### [Custom TLS trust](security/tls-trust/)
 

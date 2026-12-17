@@ -1,6 +1,6 @@
 # Consent banner and pre-login consent gate
 
-> [The shared installation was read only. Changing the login page needs explicit approval.](../../VERIFICATION.md#consent-banner)
+> [A private browser showed the agreement and both banners. The original settings matched after restoration.](../../VERIFICATION.md#consent-banner)
 
 **Scenario:** turn on the pre-login consent gate and the top and bottom handling banners on an operator-managed platform. Core stores this configuration in its database, and an administrator sets it through the Core security API.
 
@@ -104,7 +104,12 @@ request "${API}/security/public/config" | jq '{consent_enabled, consent_button_l
 request -o /dev/null -w '%{http_code}\n' "${API}/security/embed.js"
 ```
 
-Expected: `consent_enabled` and `banner_enabled` are `true`, and `embed.js` returns `200`. Open the platform in a private browser window. The consent modal shows before the login page, and the banners show on every page.
+Expect `consent_enabled` and `banner_enabled` to be `true` and `embed.js` to return `200`. These checks do not test the browser.
+
+1. Open the platform in a new private browser window. Require **System Access Agreement** before sign-in.
+2. Select **Accept**. Check for **DEMO** at both the top and bottom of the page.
+3. Sign in with a test account. Check both banners again on **Home**.
+4. Select **Logout** from the account menu. If the agreement reappears, select **Accept** again before checking for **Login**.
 
 ## Operator gap
 
@@ -133,6 +138,6 @@ Only after the final comparison succeeds, retire the protected copies under your
 | Item                                | Validated with                                                                                                                                                           |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | API write, verification and restore | In Kind, the document with the example HTML matched after write. Both public flags were true, the script returned 200 and the original document matched after restore.   |
-| Browser and shared installation     | The browser flow is unverified. The shared installation remained read-only.                                                                                              |
+| Browser and shared installation     | Chromium showed the agreement before login and again after logout. Both banners appeared before and after sign-in. The shared installation remained read-only.           |
 | `security-config.json`              | Field names, limits, and hex format checked against the Core `develop` request schema `SecurityConfigUpdate`, which forbids extra fields.                                |
 | Operator gap                        | Searched the operator source, CRDs, and charts: no consent or banner setting is projected. Core `develop` reads the overrides in `kamiwaza/services/security/config.py`. |
