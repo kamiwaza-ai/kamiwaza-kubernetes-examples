@@ -107,6 +107,7 @@ spec:
         ref: registry.example.invalid/valkey-fips@sha256:bc0bd8954ccbb8a6650a61ce705c271a71fab877c5cb55dfe7e0823aa83cf1e9
   observability:
     mode: Disabled
+    metricsDiscovery: Enabled
   adoption:
     mode: Disabled
   deletionPolicy: RetainData

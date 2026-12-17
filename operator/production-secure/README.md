@@ -28,7 +28,7 @@ Use the installation commands only for fresh creation. For an existing platform 
 
 - Use the Kubernetes version, certificates, and release inputs from the [quickstart](../quickstart/).
 - For external access, use an [administrator-owned front door](../../networking/gateway-api-external-access/) to the owned Envoy edge.
-- The Prometheus Operator CRDs, because `adminPolicy.observability.monitoring.enabled` is `true`.
+- The Prometheus Operator CRDs, because `platform.yaml` requests `spec.observability.metricsDiscovery: Enabled` and `adminPolicy.observability.monitoring.allowed` is `true`.
 - Nodes that carry the label `topology.kubernetes.io/zone`.
 - A StorageClass. Replace `example-rwo` in both files.
 - Access to provision every exact-name Secret in `platform.yaml` under `spec.secrets.existing`, plus `registry-pull`, `kamiwaza-registry-credentials` and a pull-only `model-registry-reader` Docker config. Trust the selected HTTPS registry through the approved CA bundle.

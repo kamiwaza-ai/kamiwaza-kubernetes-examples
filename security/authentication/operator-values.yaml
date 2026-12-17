@@ -56,7 +56,7 @@ adminPolicy:
       - Disabled
     approvedSinks: []
     monitoring:
-      enabled: false
+      allowed: false
       provider: PrometheusOperator
   operations:
     adoptionAllowed: false
