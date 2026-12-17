@@ -269,7 +269,11 @@ Pause and stop left the same Service with zero endpoints. The route returned `40
 
 **Runtime (Kind):** The internal Envoy Service name verified with its cert-manager CA, not the transport Server CA. A short-lived member credential passed the identity check. The nested runtime refused the connector Pod's `sysfs` mount with `operation not permitted`.
 
-**Still requires:** Authorized delivery through the connector and queue recovery with the current Job. The receiver check did not test the protected route.
+**Runtime (native, current Job):** The edge refused anonymous requests. An invalid signature with a member credential returned 401. Two valid submissions returned 202 and produced one SQLite record.
+
+With the receiver offline, the connector held one queued entry before and after Pod replacement. Both PVC identities stayed unchanged. After recovery, the queue drained. Both `after` Jobs counted two records in total, one more than `before`. The new key accounted for that record.
+
+**Scope:** This check counts stored records, not network attempts. It tests Pod replacement on retained storage, not loss of that storage.
 
 ### [Tool sandbox](extensions/isolated-tool-sandbox/)
 

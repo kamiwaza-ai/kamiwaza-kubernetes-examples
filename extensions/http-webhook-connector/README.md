@@ -2,7 +2,7 @@
 
 Deploy a native `Extension` with a signed receiver path. The operator verifies the bundle digest and publishes `/hooks` through the platform Envoy edge. Envoy requires platform authorization before the connector validates the webhook signature. A caller that can send only a signature cannot call this protected route.
 
-**Verification:** The [native check](../../VERIFICATION.md#webhook-connector) confirmed SQLite persistence and admission of all four Job phases. Delivery through the protected route and queue recovery still need a test with the current Job.
+**Verification:** The [native check](../../VERIFICATION.md#webhook-connector) confirmed authorized delivery and recovery after connector replacement. The receiver stored one record per key.
 
 ## Prerequisites
 
@@ -144,6 +144,11 @@ receiver_replicas() {
     [{op:"test",path:"/metadata/uid",value:$uid},{op:"replace",path:"/spec/replicas",value:$replicas}]')
   kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kw-webhook patch deployment webhook-receiver --type=json -p "$patch"
   kubectl --context "$EXPECTED_CONTEXT" -n kw-webhook rollout status deployment/webhook-receiver --timeout=5m
+  if [[ $1 == 0 ]]; then
+    # A completed scale-down can still have terminating Pods.
+    kubectl --context "$EXPECTED_CONTEXT" -n kw-webhook wait --for=delete pods \
+      -l app.kubernetes.io/name=webhook-receiver --timeout=2m
+  fi
   test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kw-webhook get deployment webhook-receiver -o jsonpath='{.metadata.uid}')" = "$RECEIVER_UID"
 }
 test "$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kw-webhook get deployment webhook-receiver -o jsonpath='{.metadata.uid}')" = "${RECEIVER_UID:?}"
