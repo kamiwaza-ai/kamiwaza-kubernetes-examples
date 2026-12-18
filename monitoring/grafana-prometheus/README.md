@@ -188,6 +188,7 @@ The operator chart creates its own ServiceMonitor and PrometheusRule in the oper
 First complete the [Tomo ingress and caller checks](tomo/#connect). The Tomo command below installs metrics scraping only. Database-backed panels require a separate per-install opt-in and verified TLS. Disconnect each install explicitly before removal. See [tomo/README.md](tomo/README.md) for what it grants:
 
 ```bash
+export TOMO_STATE="${TOMO_STATE:?Set a dedicated private receipt directory (mode 0700)}"
 TOMO_INGRESS_REVIEWED=kamiwaza monitoring/grafana-prometheus/tomo/connect-tomo.sh
 ```
 

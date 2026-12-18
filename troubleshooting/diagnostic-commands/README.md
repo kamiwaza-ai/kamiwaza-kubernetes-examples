@@ -16,6 +16,7 @@
 export NS=kamiwaza-examples
 export OPERATOR_NS=kamiwaza-examples-system
 export PLATFORM=kamiwaza
+export EXPECTED_CONTEXT="${EXPECTED_CONTEXT:?Set the kubectl context from the approved installation record}"
 ```
 
 Match these quickstart values to the selected installation record before running diagnostics. Without `KAMIWAZA_PLATFORM`, the script requires exactly one platform in the selected namespace.

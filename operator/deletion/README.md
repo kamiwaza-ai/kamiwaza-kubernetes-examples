@@ -113,7 +113,7 @@ Both diffs must be empty. The API can remove the platform before garbage collect
 
 ## 4. Recover
 
-Install the platform release again with the same chart version and values. `CHART_REPOSITORY` and `CHART_VERSION` are the quickstart variables.
+Install the platform release again with the same chart package and values. Set `PLATFORM_CHART` to the installed chart package recorded at installation, and `RECOVERY_VALUES` to the private `platform-values.local.yaml`.
 
 ```bash
 helm --kube-context "$EXPECTED_CONTEXT" install kamiwaza "${PLATFORM_CHART:?Set the recorded installed chart path}" \

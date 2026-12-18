@@ -62,7 +62,7 @@ echo "exit=$?"     # non-zero = why the kubelet kills it
 **`httpGet` probe** — the kubelet normally connects to the Pod IP, not container loopback. Check `httpGet.host`, scheme, port, path, headers and timeout. From an approved diagnostic location, test the same address and route. For example, for HTTP on port 8080 with no host override:
 
 ```bash
-pod_ip=$(kubectl -n "$NS" get pod "$POD" -o jsonpath='{.status.podIP}')
+pod_ip=$(kubectl -n <ns> get pod <pod> -o jsonpath='{.status.podIP}')
 curl --max-time 2 -sS -o /dev/null -w '%{http_code}\n' "http://${pod_ip}:8080/health"
 ```
 

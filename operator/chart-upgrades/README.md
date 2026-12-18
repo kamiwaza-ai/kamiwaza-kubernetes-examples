@@ -40,7 +40,8 @@ Use a private directory outside the checkout. Match both release identities and 
 set -euo pipefail
 umask 077
 : "${COMPARE:?Absolute path of operations/apply-overrides-reinstall/compare-release.py (standard-library Python 3)}"
-# Set MANAGER_RECORD to the original manager.json, and OP_REV to the approved pre-upgrade revision.
+# Set MANAGER_RECORD to the original manager.json, OP_REV to the approved pre-upgrade revision,
+# and OLD_UID to the KamiwazaPlatform UID from the approved installation record.
 set -euo pipefail
 manager_record=${MANAGER_RECORD:?Select manager.json from the original quickstart receipt directory}
 jq -e --arg context "${EXPECTED_CONTEXT:?}" 'select(.context==$context and .namespace=="kamiwaza-examples-system" and .release=="kamiwaza-platform-operator")' "$manager_record" >/dev/null
