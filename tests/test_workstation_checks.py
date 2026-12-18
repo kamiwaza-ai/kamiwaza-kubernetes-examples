@@ -817,45 +817,43 @@ kubectl() {
                 self.assertEqual('granting' in result.stdout, drift == 'none')
                 self.assertEqual('published' in result.stderr, drift == 'none')
 
-    def test_reconnect_after_withdrawal_requires_deleted_retired_secret(self):
+    def test_reconnect_releases_withdrawn_receipts_only_after_every_object_is_gone(self):
         source = TOMO.read_text()
         helpers = source[source.index('datasource_document()'):source.index('for namespace in "$NAMESPACE"')]
-        for case in ('tombstone', 'deleted', 'unmarked'):
+        receipts = {'scrape-policy': 'NetworkPolicy lab sample-allow-prometheus a\n',
+                    'monitor': 'PodMonitor monitoring tomo-key b\n', 'secret': 'c\n'}
+        for case in ('policy', 'secret', 'denied', 'gone', 'connected'):
             with tempfile.TemporaryDirectory() as tmp:
-                script = Path(tmp) / 'provision.sh'
-                script.write_text('set -euo pipefail\n' + helpers + '\nprovision_reader lab key db sample\n')
-                (Path(tmp) / 'secret').write_text('one\n')
-                if case != 'unmarked':
-                    (Path(tmp) / 'retired').write_text('one\n')
+                state = Path(tmp)
+                script = state / 'release.sh'
+                script.write_text('set -euo pipefail\n' + helpers + '\nrelease_withdrawn key\n')
+                for name, text in receipts.items():
+                    (state / name).write_text(text)
+                if case != 'connected':
+                    (state / 'withdrawn').touch()
                 result = run(script, r"""
-NAMESPACE=lab; MONITORING_NAMESPACE=monitoring; READER=grafana_reader
-check_reporting_target() { return 0; }
-grant_reader() { echo granting; }
+NAMESPACE=lab; MONITORING_NAMESPACE=monitoring
 kubectl() {
-  case "$*" in
-    *' label secret '*) return 0;;
-    *' get secret '*)
-      [[ $CASE == tombstone ]] || return 0
-      echo '{"metadata":{"uid":"one","resourceVersion":"3","labels":{"app.kubernetes.io/name":"tomo-connection-retired"}}}';;
-    *' create -f - '*)
-      cat >/dev/null; echo created >&2
-      printf '%s\n' "$(datasource_document)" | jq -Rs '{metadata:{uid:"two", resourceVersion:"4",labels:{
-        "app.kubernetes.io/name":"tomo-connection","monitoring.kamiwaza.ai/source":"lab",
-        "monitoring.kamiwaza.ai/extension":"lab"}}, data:{"tomo-datasource-key.yaml":(.|@base64)}}';;
-    *) return 1;;
+  [[ $* == *' get '*' --ignore-not-found -o name' ]] || return 1
+  case "$CASE:$*" in
+    denied:*) return 1;;
+    policy:*NetworkPolicy*) echo networkpolicy/sample-allow-prometheus;;
+    secret:*secret*) echo secret/tomo-datasource-key;;
   esac
 }
 """, CASE=case, receipt_dir=tmp, EXPECTED_CONTEXT='approved')
-                reconnected = case == 'deleted'
-                self.assertEqual(result.returncode == 0, reconnected, (case, result.stderr))
-                self.assertEqual('created' in result.stderr, reconnected, case)
-                self.assertEqual('delete the retired Secret' in result.stderr, case == 'tombstone')
-                if reconnected:
-                    self.assertEqual((Path(tmp) / 'secret').read_text(), 'two\n')
-                    self.assertEqual((Path(tmp) / 'secret.one').read_text(), 'one\n')
-                    self.assertFalse((Path(tmp) / 'retired').exists())
+                released = case in ('gone', 'connected')
+                self.assertEqual(result.returncode == 0, released, (case, result.stderr))
+                self.assertEqual('delete the retired Secret' in result.stderr, case == 'secret')
+                archives = list(state.glob('withdrawn.*'))
+                if case == 'gone':
+                    self.assertEqual(len(archives), 1)
+                    self.assertEqual({p.name: p.read_text() for p in archives[0].iterdir() if p.name != 'withdrawn'},
+                                     receipts)
+                    self.assertFalse(any((state / name).exists() for name in [*receipts, 'withdrawn']))
                 else:
-                    self.assertEqual((Path(tmp) / 'secret').read_text(), 'one\n')
+                    self.assertEqual(archives, [])
+                    self.assertTrue(all((state / name).exists() for name in receipts))
 
     def test_discovery_failure_never_prunes(self):
         result = run(TOMO, '''

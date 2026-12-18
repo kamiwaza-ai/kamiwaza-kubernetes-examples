@@ -250,8 +250,8 @@ stringData:
       - name: Tomo · $NAMESPACE/$ext
         orgId: 1
 YAML
-    printf '%s\n' "$uid" >"$receipt_dir/retired"
   fi
+  : >"$receipt_dir/withdrawn"
   for i in "${!paths[@]}"; do
     kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s delete --raw "${paths[i]}" -f - <<<"${guards[i]}" >/dev/null
   done
@@ -491,26 +491,39 @@ datasources:
 YAML
 }
 
-# A withdrawn connection may reconnect only after its retired Secret is gone.
-# Keep the old receipt beside the new one for the database owner review.
-release_retired() {
-  local uid
-  [[ -e $receipt_dir/secret ]] || return 0
-  uid=$(<"$receipt_dir/secret")
-  if [[ -n $1 ]]; then
-    jq -e --arg uid "$uid" '.metadata.uid == $uid and .metadata.labels["app.kubernetes.io/name"] == "tomo-connection-retired"' <<<"$1" >/dev/null || return 0
-    echo "Verify removal in Grafana, then delete the retired Secret $MONITORING_NAMESPACE/tomo-datasource-$key before reconnecting" >&2
+absent() {
+  local current
+  current=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$1" get "$2" "$3" --ignore-not-found -o name) || return 1
+  [[ -z $current ]] || {
+    echo "$1/$2/$3 still exists; finish the withdrawal before reconnecting" >&2
     return 1
-  fi
-  [[ -e $receipt_dir/retired && $(<"$receipt_dir/retired") == "$uid" ]] || return 1
-  mv "$receipt_dir/secret" "$receipt_dir/secret.$uid" && rm "$receipt_dir/retired"
+  }
+}
+
+# A withdrawn connection reconnects only after every recorded object and the retired
+# Secret are gone. Its receipts move aside, with their UIDs, for the database owner review.
+release_withdrawn() {
+  local file kind ns name archive
+  [[ -e $receipt_dir/withdrawn ]] || return 0
+  for file in "$receipt_dir"/{scrape-policy,monitor,database-policy,database-service}; do
+    [[ -e $file ]] || continue
+    read -r kind ns name _ <"$file" || return 1
+    absent "$ns" "$kind" "$name" || return 1
+  done
+  absent "$MONITORING_NAMESPACE" secret "tomo-datasource-$1" || {
+    echo "Verify removal in Grafana, then delete the retired Secret before reconnecting" >&2
+    return 1
+  }
+  archive=$(mktemp -d "$receipt_dir/withdrawn.XXXXXX") || return 1
+  for file in scrape database scrape-policy monitor database-policy database-service secret withdrawn; do
+    [[ ! -e $receipt_dir/$file ]] || mv "$receipt_dir/$file" "$archive/" || return 1
+  done
 }
 
 provision_reader() {
   local ext="$1" key="$2" db="$3" database="$4" receipt uid password= version
   local secret="tomo-datasource-$key" file="tomo-datasource-$key.yaml"
   receipt=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$MONITORING_NAMESPACE" get secret "$secret" --ignore-not-found -o json) || return 1
-  release_retired "$receipt" || return 1
   if [[ -z $receipt ]]; then
     [[ ! -e $receipt_dir/secret ]] || return 1
     password=$(openssl rand -hex 32) || return 1
@@ -641,6 +654,11 @@ for install in "${installs[@]}"; do
   # A verified API scrape does not depend on database provisioning.
   key=$(connection_key "$ext")
   select_receipt "$key" "$ext" || exit 1
+  release_withdrawn "$key" || {
+    echo "$ext: withdrawn connection not released"
+    pending=$((pending + 1))
+    continue
+  }
   connect_scrape "$ext" "$key" || {
     echo "$ext: applying the scrape failed"
     pending=$((pending + 1))
