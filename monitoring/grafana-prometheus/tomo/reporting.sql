@@ -101,29 +101,41 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
      WHERE actor_kind = 'requester' AND occurred_at >= p_from AND occurred_at < p_to
 $$;
 
--- Keep every vote. Attribute it to the completed input named by its turn_id. A vote
--- without a turn_id is attributed only if exactly one answer could have received it.
+-- Keep every vote. Attribute it to the completed input named by its turn_id, which must
+-- belong to the vote's conversation when the vote names one. A vote without a turn_id is
+-- attributed only if exactly one answer in its conversation could have received it.
+-- Malformed IDs match nothing. Both lookups use the conversation_input indexes.
 CREATE OR REPLACE FUNCTION tomo_reporting.answer_votes(p_from timestamptz, p_to timestamptz)
 RETURNS TABLE (
     occurred_at timestamptz, vote text, member_key text,
     model text, agent_name text, execution_mode text, reasoning_effort text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
     SELECT vote.occurred_at, vote.payload ->> 'vote', tomo_reporting.member_key(vote.actor_id),
-           CASE WHEN turn.exact OR turn.candidates = 1 THEN COALESCE(NULLIF(turn.model_catalog_id, ''), NULLIF(turn.model_deployment_id, ''), 'Default model') END,
+           CASE WHEN turn.candidates = 1 THEN COALESCE(NULLIF(turn.model_catalog_id, ''), NULLIF(turn.model_deployment_id, ''), 'Default model') END,
            tomo_reporting.member_key('agent:' || turn.agent_name), turn.execution_mode, turn.reasoning_effort
       FROM public.audit_event AS vote
+     CROSS JOIN LATERAL (
+          SELECT NULLIF(turn_id, '') IS NOT NULL AS named,
+                 CASE WHEN turn_id ~* pattern THEN turn_id::uuid END AS turn_id,
+                 CASE WHEN conversation_id ~* pattern THEN conversation_id::uuid END AS conversation_id
+            FROM (VALUES (vote.payload ->> 'turn_id', vote.payload ->> 'conversation_id',
+                          '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$')) AS raw(turn_id, conversation_id, pattern)
+      ) AS ref
       LEFT JOIN LATERAL (
-          SELECT input.id::text = vote.payload ->> 'turn_id' AS exact, count(*) OVER () AS candidates,
+          SELECT count(*) OVER () AS candidates,
                  input.model_catalog_id, input.model_deployment_id, input.agent_name,
                  input.execution_mode, input.reasoning_effort
-            FROM public.conversation_input AS input
-           WHERE input.conversation_id::text = vote.payload ->> 'conversation_id'
-             AND input.kind IN ('message', 'steer')
+            FROM (SELECT * FROM public.conversation_input
+                   WHERE id = ref.turn_id
+                     AND (vote.payload ->> 'conversation_id' IS NULL OR conversation_id = ref.conversation_id)
+                  UNION ALL
+                  SELECT * FROM public.conversation_input
+                   WHERE NOT ref.named AND conversation_id = ref.conversation_id) AS input
+           WHERE input.kind IN ('message', 'steer')
              AND input.completed_at <= vote.occurred_at
              AND input.status IN ('completed', 'salvaged')
-           ORDER BY exact DESC NULLS LAST
            LIMIT 1
-      ) AS turn ON turn.exact OR (turn.candidates = 1 AND NULLIF(vote.payload ->> 'turn_id', '') IS NULL)
+      ) AS turn ON turn.candidates = 1
      WHERE vote.action = 'member.chat.feedback'
        AND vote.occurred_at >= p_from AND vote.occurred_at < p_to
 $$;

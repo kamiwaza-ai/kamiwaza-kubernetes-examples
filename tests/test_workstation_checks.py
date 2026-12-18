@@ -770,18 +770,20 @@ INSERT INTO tomo_reporting.member_key_secret VALUES ('fixture');
 CREATE TABLE conversation_input (id uuid DEFAULT gen_random_uuid(), accepted_at timestamptz DEFAULT now(), started_at timestamptz,
  completed_at timestamptz DEFAULT now(), kind text DEFAULT 'message', status text DEFAULT 'completed',
  execution_mode text, reasoning_effort text, agent_name text, model_catalog_id text, model_deployment_id text,
- approval_mode text, connector_ids text[], subagent_ids text[], conversation_id text, actor_sub text);
+ approval_mode text, connector_ids text[], subagent_ids text[], conversation_id uuid, actor_sub text);
 CREATE TABLE audit_event (occurred_at timestamptz DEFAULT now(), payload jsonb, actor_id text, action text);
-INSERT INTO conversation_input(agent_name, conversation_id) VALUES ('Private fixture label', 'chat');
-INSERT INTO audit_event(payload, action) VALUES ('{"conversation_id":"chat","vote":"up"}', 'member.chat.feedback');
+INSERT INTO conversation_input(agent_name, conversation_id) VALUES ('Private fixture label', '00000000-0000-0000-0000-0000000000c1');
+INSERT INTO audit_event(payload, action) VALUES ('{"conversation_id":"00000000-0000-0000-0000-0000000000c1","vote":"up"}', 'member.chat.feedback');
 INSERT INTO conversation_input(id, agent_name, conversation_id, completed_at) VALUES
- ('00000000-0000-0000-0000-00000000000a', 'first', 'multi', now() - interval '2 minutes'),
- ('00000000-0000-0000-0000-00000000000b', 'second', 'multi', now() - interval '1 minute');
+ ('00000000-0000-0000-0000-00000000000a', 'first', '00000000-0000-0000-0000-0000000000c2', now() - interval '2 minutes'),
+ ('00000000-0000-0000-0000-00000000000b', 'second', '00000000-0000-0000-0000-0000000000c2', now() - interval '1 minute');
 INSERT INTO audit_event(payload, action) VALUES
- ('{"conversation_id":"multi","turn_id":"00000000-0000-0000-0000-00000000000a","vote":"exact"}', 'member.chat.feedback'),
- ('{"conversation_id":"multi","vote":"ambiguous"}', 'member.chat.feedback'),
- ('{"conversation_id":"other","turn_id":"00000000-0000-0000-0000-00000000000a","vote":"foreign"}', 'member.chat.feedback'),
- ('{"conversation_id":"chat","turn_id":"00000000-0000-0000-0000-00000000000b","vote":"unmatched"}', 'member.chat.feedback');
+ ('{"conversation_id":"00000000-0000-0000-0000-0000000000c2","turn_id":"00000000-0000-0000-0000-00000000000a","vote":"exact"}', 'member.chat.feedback'),
+ ('{"turn_id":"00000000-0000-0000-0000-00000000000a","vote":"named"}', 'member.chat.feedback'),
+ ('{"conversation_id":"00000000-0000-0000-0000-0000000000c2","vote":"ambiguous"}', 'member.chat.feedback'),
+ ('{"conversation_id":"00000000-0000-0000-0000-0000000000c3","turn_id":"00000000-0000-0000-0000-00000000000a","vote":"foreign"}', 'member.chat.feedback'),
+ ('{"conversation_id":"00000000-0000-0000-0000-0000000000c1","turn_id":"00000000-0000-0000-0000-00000000000b","vote":"unmatched"}', 'member.chat.feedback'),
+ ('{"conversation_id":"chat","turn_id":"not-a-uuid","vote":"malformed"}', 'member.chat.feedback');
 """
         check = """
 SELECT 'label:' || tomo_reporting.member_key('agent:Private fixture label');
@@ -799,12 +801,13 @@ SELECT 'vote:' || vote || ':' || coalesce(agent_name, '-') FROM tomo_reporting.a
         self.assertRegex(label, r'^[0-9a-f]{16}$')
         self.assertIn('turn:' + label, rows)
         self.assertNotIn('Private fixture label', result.stdout)
-        # Only the exact turn_id in the same conversation, or a sole candidate for a vote
-        # without a turn_id, carries attribution.
+        # Only the named turn, in the vote's conversation when it names one, or a sole
+        # candidate for a vote without a turn_id, carries attribution.
         self.assertEqual([r for r in rows if r.startswith('vote:')],
-                         ['vote:ambiguous:-', 'vote:exact:' + first, 'vote:foreign:-', 'vote:unmatched:-',
-                          'vote:up:' + label])
+                         ['vote:ambiguous:-', 'vote:exact:' + first, 'vote:foreign:-', 'vote:malformed:-',
+                          'vote:named:' + first, 'vote:unmatched:-', 'vote:up:' + label])
 
+    @unittest.skipUnless(shutil.which('pg_virtualenv'), 'requires an isolated PostgreSQL cluster')
     def test_reporting_reader_cannot_reconnect_after_connection_limit_drift(self):
         sql = (TOMO.parent / 'reporting.sql').read_text().split('-- Recheck effective access')[1]
         check = sql[sql.index('DO $$'):]
