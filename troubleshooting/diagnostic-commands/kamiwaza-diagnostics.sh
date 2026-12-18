@@ -109,11 +109,14 @@ fi
 # ---------------------------------------------------------------
 section "Pods"
 # ---------------------------------------------------------------
-if ! PODS=$(kubectl --request-timeout=15s -n "$NAMESPACE" get pods -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.phase}{" "}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}'); then
+# A terminating Pod can still report Running and Ready, so it never counts as healthy.
+if ! PODS=$(kubectl --request-timeout=15s -n "$NAMESPACE" get pods -o json | jq -r '.items[] | [.metadata.name, .status.phase,
+  (first(.status.conditions[]? | select(.type=="Ready") | .status) // "-"),
+  (if .metadata.deletionTimestamp then "Terminating" else "-" end)] | join(" ")'); then
   fail "cannot list Pods"
 elif [[ -z $PODS ]]; then
   fail "no platform Pods found"
-elif BAD=$(awk '$2 != "Succeeded" && ($2 != "Running" || $3 != "True")' <<<"$PODS") && [[ -n $BAD ]]; then
+elif BAD=$(awk '$4 == "Terminating" || ($2 != "Succeeded" && ($2 != "Running" || $3 != "True"))' <<<"$PODS") && [[ -n $BAD ]]; then
   fail "Pods not Ready or Succeeded:"
   echo "$BAD" | indent
 else

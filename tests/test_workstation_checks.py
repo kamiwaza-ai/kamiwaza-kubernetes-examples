@@ -1050,13 +1050,16 @@ kubectl() {
       if [[ $CURRENT == wrong-namespace ]]; then return 0; fi
       echo "$CURRENT";;
     '--context approved --request-timeout=30s delete --raw /apis/batch/v1/namespaces/kw-tool-sandbox/jobs/tool-check -f -')
-      jq -er '.preconditions.uid' >&2;;
+      jq -er '.preconditions.uid, .propagationPolicy' >&2;;
+    '--context approved -n kw-tool-sandbox wait --for=delete jobs/tool-check --timeout=5m') echo 'pods gone' >&2;;
     *) return 1;;
   esac
 }''', 'kw-tool-sandbox', str(receipt), CURRENT=current,
                     EXPECTED_CONTEXT='other' if current == 'wrong-context' else 'approved')
                 self.assertEqual(result.returncode == 0, current in ('original', ''))
                 self.assertEqual('original' in result.stderr, current == 'original')
+                # A deleted Job waits for its Pods before the check's policies go.
+                self.assertEqual('Foreground\npods gone' in result.stderr, current == 'original')
 
     def test_ambiguous_platform_selection_stops_before_diagnostics(self):
         for names in ('', 'one\ntwo'):
@@ -1081,8 +1084,12 @@ kubectl() {
         self.assertNotIn('[OK] no ModelDeployments', result.stdout)
 
     def test_edge_requires_an_observed_ready_endpoint(self):
-        for state, message in [('ready', 'has ready endpoints'), ('absent', 'has no ready endpoints'),
-                               ('denied', 'cannot read EndpointSlices')]:
+        running = '{"metadata":{"name":"app"},"status":{"phase":"Running","conditions":[{"type":"Ready","status":"True"}]}}'
+        terminating = running.replace('"name":"app"', '"name":"app","deletionTimestamp":"2026-01-01T00:00:00Z"')
+        for state, message, pod in [('ready', 'has ready endpoints', running),
+                                    ('absent', 'has no ready endpoints', running),
+                                    ('denied', 'cannot read EndpointSlices', running),
+                                    ('ready', 'Pods not Ready or Succeeded', terminating)]:
             result = run(DIAG, r"""
 timeout() { return 0; }
 kubectl() {
@@ -1090,15 +1097,16 @@ kubectl() {
     *'get deployment '*) echo '{"metadata":{"generation":2},"spec":{"replicas":1},"status":{"observedGeneration":2,"readyReplicas":1,"availableReplicas":1}}';;
     *'get kamiwazaplatform '*) echo '{"metadata":{"generation":1},"status":{"observedGeneration":1,"conditions":[{"type":"Ready","status":"True","observedGeneration":1}],"components":[{"name":"applicationAPI","state":"Ready"},{"name":"durableData","state":"Ready"},{"name":"identityAndAccess","state":"Ready"},{"name":"observability","state":"ExternalReady"}]}}';;
     *'get pods '*restartCount*) echo 'app 0';;
-    *'get pods '*) echo 'app Running True';;
+    *'get pods '*) printf '{"items":[%s]}' "$POD";;
     *'get modeldeployments.'*) echo '{"items":[]}';;
     *'get endpointslices.'*)
       case "$EDGE" in denied) return 1;; ready) echo 192.0.2.1;; esac;;
   esac
 }
-""", KAMIWAZA_PLATFORM='lab', EDGE=state)
+""", KAMIWAZA_PLATFORM='lab', EDGE=state, POD=pod)
             self.assertIn(message, result.stdout)
-            self.assertEqual(result.returncode == 0, state == 'ready', result.stdout)
+            # A terminating Pod still reports Running and Ready but is not healthy.
+            self.assertEqual(result.returncode == 0, state == 'ready' and pod == running, result.stdout)
 
     def test_diagnostics_reject_stale_or_incomplete_platform_evidence(self):
         for observed, complete, catalog in ((7, True, False), (8, False, False), (8, True, False), (8, True, True)):
