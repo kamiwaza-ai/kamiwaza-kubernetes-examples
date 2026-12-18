@@ -22,6 +22,8 @@ client=(kubectl --context "$EXPECTED_CONTEXT")
 current_ns=$("${client[@]}" --request-timeout=15s get namespace "$namespace" -o jsonpath='{.metadata.uid}')
 [[ $current_ns == "${target[2]:?}" ]] || exit 1
 # The receipt lists the Job last. Remove it first, so no check Pod loses its access while running.
+# Read the whole receipt before any delete; a read error stops here.
+records=$(awk '$1 == "Job"' "$receipt" && awk '$1 != "Job"' "$receipt")
 while read -r kind name uid extra; do
   [[ -n $uid && -z $extra ]] || exit 1
   case "$kind" in
@@ -91,7 +93,4 @@ while read -r kind name uid extra; do
     "${client[@]}" -n "$namespace" wait --for=delete "$resource/$name" --timeout=5m
   fi
   trap - ERR
-done < <(
-  grep '^Job ' "$receipt" || true
-  grep -v '^Job ' "$receipt" || true
-)
+done <<<"$records"
