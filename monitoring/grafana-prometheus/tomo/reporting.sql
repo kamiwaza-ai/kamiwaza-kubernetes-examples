@@ -180,7 +180,10 @@ BEGIN
          WHERE (n.nspname = 'public' OR c.oid = 'tomo_reporting.member_key_secret'::regclass)
            AND c.relkind IN ('r','p','v','m','f')
            AND (has_table_privilege('grafana_reader', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
-                OR has_any_column_privilege('grafana_reader', c.oid, 'SELECT,INSERT,UPDATE,REFERENCES'))
+                OR has_any_column_privilege('grafana_reader', c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
+                -- PostgreSQL 17 adds MAINTAIN, which allows VACUUM, REINDEX and LOCK TABLE.
+                OR CASE WHEN current_setting('server_version_num')::int >= 170000
+                        THEN has_table_privilege('grafana_reader', c.oid, 'MAINTAIN') END)
     ) THEN
         RAISE EXCEPTION 'Unexpected reporting reader access. Stop for DBA review.';
     END IF;

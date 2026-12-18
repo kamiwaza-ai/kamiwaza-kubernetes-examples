@@ -817,14 +817,22 @@ CREATE ROLE grafana_reader LOGIN CONNECTION LIMIT 6;
 COMMENT ON ROLE grafana_reader IS 'tomo:lab:fixture';
 CREATE SCHEMA tomo_reporting;
 CREATE TABLE tomo_reporting.member_key_secret(secret text);
+CREATE TABLE public.conversation_input(id int);
 """
-        for drift in (False, True):
+        drifts = {'approved reader': '', 'unlimited reader': 'ALTER ROLE grafana_reader CONNECTION LIMIT -1;'}
+        # pg_virtualenv prints cluster setup lines around the query result.
+        version = next((int(line) for line in subprocess.run(
+            ['pg_virtualenv', '-t', 'psql', '-XAtq', '-c', 'SHOW server_version_num'],
+            capture_output=True, text=True, timeout=30).stdout.splitlines() if line.isdigit()), 0)
+        if version >= 170000:
+            drifts['maintaining reader'] = 'GRANT MAINTAIN ON public.conversation_input TO grafana_reader;'
+        for phase, change in drifts.items():
+            drift = bool(change)
             sql_input = setup + check + "SELECT 'approved';"
             if drift:
-                sql_input += "ALTER ROLE grafana_reader CONNECTION LIMIT -1;" + check
+                sql_input += change + check
             result = subprocess.run(['pg_virtualenv', '-t', 'psql', '-XAtq', '-v', 'ON_ERROR_STOP=1'],
                                     input=sql_input, capture_output=True, text=True, timeout=30)
-            phase = 'unlimited reader' if drift else 'approved reader'
             reason = next((msg for msg in ('Permission denied', 'Operation not permitted', 'could not start server',
                 'could not connect', 'command not found', 'No space left', 'Unexpected reporting reader access')
                 if msg.lower() in result.stderr.lower()), 'fixture setup or SQL failed')
