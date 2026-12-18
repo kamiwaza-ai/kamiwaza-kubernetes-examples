@@ -229,7 +229,14 @@ disconnect() {
   done
   if [[ -e $receipt_dir/secret ]]; then
     uid=$(<"$receipt_dir/secret")
-    secret=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$MONITORING_NAMESPACE" get secret "tomo-datasource-$key" -o json)
+    secret=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$MONITORING_NAMESPACE" get secret "tomo-datasource-$key" --ignore-not-found -o json)
+  fi
+  # A resumed withdrawal may find the retired Secret already deleted after Grafana review.
+  if [[ -z ${secret:-} && -e $receipt_dir/secret && ! -e $receipt_dir/withdrawn ]]; then
+    echo "Recorded datasource Secret $MONITORING_NAMESPACE/tomo-datasource-$key is missing; reconcile before withdrawal" >&2
+    return 1
+  fi
+  if [[ -n ${secret:-} ]]; then
     version=$(jq -er --arg uid "${uid:?}" 'select(.metadata.uid==$uid) | .metadata.resourceVersion' <<<"$secret")
     kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$MONITORING_NAMESPACE" replace -f - >/dev/null <<YAML
 apiVersion: v1

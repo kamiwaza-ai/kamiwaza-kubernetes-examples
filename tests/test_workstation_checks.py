@@ -606,6 +606,37 @@ kubectl() {
             self.assertEqual(result.returncode == 0, current == 'd', result.stderr)
             self.assertCountEqual(result.stderr.splitlines(), list('abcd') if current == 'd' else [])
 
+    def test_resumed_withdrawal_accepts_an_already_deleted_retired_secret(self):
+        key = hashlib.sha256(b'kamiwaza/sample').hexdigest()[:24]
+        for resumed in (False, True):
+            with tempfile.TemporaryDirectory() as tmp:
+                record = Path(tmp) / key
+                record.mkdir()
+                (record / 'identity').write_text('approved\nkamiwaza\nns\nmonitoring\nns\nsample\n')
+                (record / 'scrape-policy').write_text('NetworkPolicy kamiwaza sample-allow-prometheus a\n')
+                (record / 'monitor').write_text(f'PodMonitor monitoring tomo-{key} b\n')
+                (record / 'secret').write_text('s\n')
+                if resumed:
+                    (record / 'withdrawn').touch()
+                result = run(TOMO, r"""
+kubectl() {
+  case "$*" in
+    'config current-context') echo approved;;
+    *'get namespace '*) echo ns;;
+    *'get secret tomo-datasource-'*'--ignore-not-found'*) return 0;;
+    *'get NetworkPolicy sample-allow-prometheus'*) echo a 1;;
+    *'get PodMonitor'*) echo b 2;;
+    *'get NetworkPolicy'*|*'get Service'*) return 0;;
+    *'delete --raw'*) jq -er .preconditions.uid >&2;;
+    *) echo "unexpected: $*" >&2; return 1;;
+  esac
+}
+""", '--extension', 'sample', '--remove', TOMO_STATE=tmp, EXPECTED_CONTEXT='approved')
+                self.assertEqual(result.returncode == 0, resumed, result.stderr)
+                self.assertNotIn('unexpected', result.stderr)
+                self.assertCountEqual([line for line in result.stderr.splitlines() if len(line) == 1],
+                                      ['a', 'b'] if resumed else [])
+
     def test_quickstart_rejects_completed_rollout_without_current_capacity(self):
         for desired, available, generation in [(0, 0, 2), (2, 1, 2), (2, 2, 1), (2, 2, 2)]:
             deployment = dict(metadata=dict(generation=2), spec=dict(replicas=desired),
