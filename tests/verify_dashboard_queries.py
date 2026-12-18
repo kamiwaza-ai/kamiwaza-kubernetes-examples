@@ -87,12 +87,19 @@ def main():
         metric = 'kube_pod_container_status_waiting_reason{' + labels + ',reason="' + reason + '"}'
         tests.append(check(events, panel, {waiting: "0+0x2"}, 0))
         tests.append(check(events, panel, {waiting: "1+0x2", metric: "1+0x2"}, 1))
+        other = metric.replace(reason, "ContainerCreating")
+        tests.append(check(events, panel, {waiting: "1+0x2", other: "1+0x2"}, 0))
+        tests.append(check(events, panel, {waiting: "1+0x2"}, None))
     for panel in ["restarts", "oom"]:
         reason = 'kube_pod_container_status_last_terminated_reason{' + labels + ',reason="OOMKilled"}'
         tests.append(check(events, panel, {counter: "0+0x2"}, 0))
         tests.append(check(events, panel, {counter: "0 0 1", reason: "1+0x2"}, 1))
     tests.append(check(events, "oom", {counter: "0 1 3", reason: "1+0x2"}, 1))
     tests.append(check(events, "oom", {counter: "0 1 3", reason: "1 1 0"}, None))
+    error = 'kube_pod_container_status_last_terminated_reason{' + labels + ',reason="Error"}'
+    tests.append(check(events, "oom", {counter: "0 1 3", error: "1+0x2"}, 0))
+    second = counter.replace('"api"', '"worker"')
+    tests.append(check(events, "oom", {counter: "0 1 3", error: "1+0x2", second: "0 1 3"}, None))
     auth_ok = 'grpc_server_handled_total{job="monitoring/authorization",namespace="lab",grpc_code="OK"}'
     auth_failure = auth_ok.replace('"OK"', '"Internal"')
     tests.extend([

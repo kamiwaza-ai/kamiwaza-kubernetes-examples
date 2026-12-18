@@ -241,7 +241,7 @@
         "spec": {
           "id": 2,
           "title": "Restarted containers: last exit OOM (1h)",
-          "description": "Containers with a restart in the last hour and OOMKilled as their latest recorded termination. Repeated restarts count once. A later exit can hide an earlier OOM.",
+          "description": "Containers with a restart in the last hour and OOMKilled as their latest recorded termination. Repeated restarts count once. A later exit can hide an earlier OOM. Shows no value while a restarted container reports no termination reason.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -258,7 +258,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "count((max by (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{namespace=\"$namespace\", reason=\"OOMKilled\"}) == 1) * on (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{namespace=\"$namespace\"}[1h]) > 0)) or (0 * (sum(increase(kube_pod_container_status_restarts_total{namespace=\"$namespace\"}[1h])) == 0))",
+                        "expr": "count((max by (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{namespace=\"$namespace\", reason=\"OOMKilled\"}) == 1) * on (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{namespace=\"$namespace\"}[1h]) > 0)) or (0 * (sum(increase(kube_pod_container_status_restarts_total{namespace=\"$namespace\"}[1h])) == 0)) or ((0 * count((increase(kube_pod_container_status_restarts_total{namespace=\"$namespace\"}[1h]) > 0) and on (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{namespace=\"$namespace\"} == 1))) unless on () count((increase(kube_pod_container_status_restarts_total{namespace=\"$namespace\"}[1h]) > 0) unless on (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{namespace=\"$namespace\"} == 1)))",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -339,7 +339,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum(kube_pod_container_status_waiting_reason{namespace=\"$namespace\", reason=\"CrashLoopBackOff\"}) or (0 * (sum(kube_pod_container_status_waiting{namespace=\"$namespace\"}) == 0))",
+                        "expr": "sum(kube_pod_container_status_waiting_reason{namespace=\"$namespace\", reason=\"CrashLoopBackOff\"}) or (0 * (sum(kube_pod_container_status_waiting{namespace=\"$namespace\"}) == 0)) or ((0 * count((kube_pod_container_status_waiting{namespace=\"$namespace\"} == 1) and on (namespace, pod, container) (kube_pod_container_status_waiting_reason{namespace=\"$namespace\"} == 1))) unless on () count((kube_pod_container_status_waiting{namespace=\"$namespace\"} == 1) unless on (namespace, pod, container) (kube_pod_container_status_waiting_reason{namespace=\"$namespace\"} == 1)))",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -582,7 +582,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum(kube_pod_container_status_waiting_reason{namespace=\"$namespace\", reason=~\"ImagePullBackOff|ErrImagePull\"}) or (0 * (sum(kube_pod_container_status_waiting{namespace=\"$namespace\"}) == 0))",
+                        "expr": "sum(kube_pod_container_status_waiting_reason{namespace=\"$namespace\", reason=~\"ImagePullBackOff|ErrImagePull\"}) or (0 * (sum(kube_pod_container_status_waiting{namespace=\"$namespace\"}) == 0)) or ((0 * count((kube_pod_container_status_waiting{namespace=\"$namespace\"} == 1) and on (namespace, pod, container) (kube_pod_container_status_waiting_reason{namespace=\"$namespace\"} == 1))) unless on () count((kube_pod_container_status_waiting{namespace=\"$namespace\"} == 1) unless on (namespace, pod, container) (kube_pod_container_status_waiting_reason{namespace=\"$namespace\"} == 1)))",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
