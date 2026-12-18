@@ -25,6 +25,17 @@ Of 63 previous entries, 12 were retired, not passed:
 
 On 2026-12-18 the Gateway access scenario and the `rejected-gateway-route` diagnosis case were also retired, not passed. The front door in front of `kamiwaza-envoy:9443` belongs to the administrator, and the operator does not depend on a Gateway implementation. Internal Gateway runs had passed, but public DNS, an external listener and browser sign-in were never verified. [Service access](networking/external-access/#verify-public-access) keeps the public check without prescribing a front door.
 
+## Site prerequisites outside the lab
+
+The lab cannot produce some evidence, so these items are site prerequisites, not lab gates. A "Still requires" line below that names one of them stays open until a site verifies it. Each item needs a site that has the resource:
+
+- A signed `1.5.0` release, including the FIPS images and a cold pull of every image.
+- Three real failure zones, for placement, disruption and recovery.
+- NVIDIA and AMD accelerators, for device requests, utilization and inference.
+- Public DNS and external traffic through the administrator's front door.
+- A supported release pair, for upgrade and adoption with a schema transition.
+- The application image the site intends to run, tested with its own policy.
+
 ## Independent review record
 
 On 2026-12-15 the independent reviewer declined `71f5daf`. The following corrections were included in the local `9fa7193` snapshot. A fresh review of `9fa7193` also declined it. The most recent independent decision before these edits was **not ready to ship** on `2bcc16c` (2026-12-16). Later corrections do not inherit approval. The tables record the gaps at review time.
