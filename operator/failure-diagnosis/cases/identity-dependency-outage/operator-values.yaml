@@ -24,9 +24,8 @@ adminPolicy:
       bundleConfigMapName: kamiwaza-trust-bundle
       publicRoots: Include
       targetNamespaces: [kamiwaza-examples]
-    # The hops of security/migration stage 1, without the compute-worker
-    # attestation. A platform that runs compute workers also needs that
-    # MeshDelegated hop, and a mesh that protects it.
+    # The hops of security/migration stage 1. Like every example, it runs no
+    # Ray workers, so it declares no MeshDelegated hop and needs no mesh.
     internal:
       defaultTransport: PlatformTLS
       hops:

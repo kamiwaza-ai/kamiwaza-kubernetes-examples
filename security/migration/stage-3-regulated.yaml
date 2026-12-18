@@ -9,12 +9,10 @@
 #     the workload identity lifetime is stated;
 #   * the bundle size limit is stated rather than defaulted.
 #
-# One exception stays: `DistributedComputeInternal` is `MeshDelegated` and
-# administrator-attested. The operator renders the Ray workers with the
-# mesh-delegated posture and refuses any other transport for that hop while a
-# worker is rendered (HopUnprotected). So the regulated rule set still refuses
-# this document, with HopUnprotected on that hop. The file name keeps the
-# original goal; the README records the gap.
+# No exception stays, so the regulated rule set accepts this document. It runs
+# no Ray workers: adding workers needs a `MeshDelegated` hop on
+# DistributedComputeInternal, which the regulated rule set refuses because a
+# mesh is attested, not observed.
 #
 # Getting here is not a configuration change: each removed exception was
 # removed because the thing it excused was fixed. Editing the exceptions out
@@ -99,12 +97,6 @@ adminPolicy:
               trustDomain: kamiwaza-examples.example.com
               acceptedIdentities:
                 - spiffe://kamiwaza-examples.example.com/ns/kamiwaza-examples/sa/core-api
-        # The one remaining attested hop. See the header.
-        - name: DistributedComputeInternal
-          transport: MeshDelegated
-          evidenceSource: AdminAttested
-          authentication:
-            type: None
 
     clientIdentities:
       - name: core-client

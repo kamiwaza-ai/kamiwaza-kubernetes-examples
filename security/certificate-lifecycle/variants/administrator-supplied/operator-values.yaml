@@ -115,11 +115,6 @@ adminPolicy:
               trustDomain: cert-supplied.example.invalid
               acceptedIdentities:
                 - spiffe://cert-supplied.example.invalid/ns/kw-cert-supplied/sa/core-api
-        - name: DistributedComputeInternal
-          transport: MeshDelegated
-          evidenceSource: AdminAttested
-          authentication:
-            type: None
 
     egress:
       deniedNetworks:

@@ -364,7 +364,7 @@ With the receiver offline, the connector held one queued entry before and after 
 
 **Runtime (Kind, component certificates):** This run covered the cert-manager component certificates that `adminPolicy.trust` requests, not a `ControllerIssued` transport authority. A renewal was requested for the Envoy listener, Keycloak and session store certificates. cert-manager reissued all three. Envoy served the new certificate within three minutes without a restart. The session store rolled once and served its new certificate, and Core stayed `Ready`. Keycloak served the old certificate, still valid, until its hourly certificate reload. It served the new one 48 minutes after renewal, without a restart. Before, during and after, discovery through Envoy returned 200 and protected routes returned 401, each over TLS verified against the lab CA.
 
-**Still requires:** The `ControllerIssued` and `AdministratorSupplied` transport variants. Each needs a dedicated installation, and the variant files declare an administrator-attested mesh that this lab does not have.
+**Still requires:** The `ControllerIssued` and `AdministratorSupplied` transport variants. Each needs a dedicated installation. The variants no longer declare a mesh, so the Envoy-only lab can run them.
 
 ### [Consent banner](security/consent-banner/)
 
@@ -430,9 +430,9 @@ The complete settings document matched the original after restoration. The share
 
 ### [Transport migration](security/migration/)
 
-**Offline:** The Full profile accepted all three stages. The Regulated rules rejected stages 1 and 3 with `HopUnprotected` and stage 2 with `PlaintextDenied`.
+**Offline:** The Full profile accepted all three stages. With the Ray internal hop removed, the Regulated rules accepted stages 1 and 3 and rejected stage 2 with `PlaintextDenied` on `CoreToObjectStorage`.
 
-**Still requires:** Staged runtime transition without exposure or outage. The lab had neither independent evidence of protected Pod traffic nor an approved stage 2 plaintext exception.
+**Still requires:** Staged runtime transition without exposure or outage. The lab had no approved stage 2 plaintext exception.
 
 ### [Rotation and drain](security/rotation-drain/)
 

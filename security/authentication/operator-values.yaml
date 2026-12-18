@@ -158,11 +158,6 @@ adminPolicy:
               audience: kamiwaza-workload-sts
               attestationProfiles:
                 - OfflineTokenReview
-        - name: DistributedComputeInternal
-          transport: MeshDelegated
-          evidenceSource: AdminAttested
-          authentication:
-            type: None
     clientIdentities:
       - name: core-client
         secretRef:

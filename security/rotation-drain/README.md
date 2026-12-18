@@ -68,7 +68,7 @@ Automatic renewal, manual rotation, and the rollouts they cause are all confined
 
 - A dedicated disposable operator installation from the [quickstart](../../operator/quickstart/), with the platform `kamiwaza` Ready in `kamiwaza-examples` and the domain `kamiwaza-examples.example.com`. Replace both in the fragment with your values.
 - Your operator values file (`operator-values.local.yaml` in the quickstart).
-- An administrator-owned control that protects pod-to-pod traffic in the platform namespace, such as a service mesh. The fragment declares the Ray internal hop as `MeshDelegated` and `AdminAttested`; see [../migration/](../migration/#why-stage-1-is-more-than-one-field).
+- No Ray worker replicas. The fragment declares no mesh hop, so the operator refuses a Ray worker above zero replicas with `HopUnprotected`; see [../migration/](../migration/#why-stage-1-is-more-than-one-field).
 
 ## Applying the policy
 

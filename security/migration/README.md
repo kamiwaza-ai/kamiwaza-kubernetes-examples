@@ -16,15 +16,14 @@ That is the property to preserve while you migrate. Every stage below is additiv
 
 - The shared operator installation from the [quickstart](../../operator/quickstart/), with the platform in `kamiwaza-examples` and the domain `kamiwaza-examples.example.com`. Replace both in the stage files with your values.
 - The installed operator chart package, complete current values and a recorded deployed revision for each stage.
-- An administrator-owned control that protects pod-to-pod traffic in the platform namespace, such as a service mesh. Every stage declares the Ray internal hop as `MeshDelegated` and `AdminAttested`; see [Why stage 1 is more than one field](#why-stage-1-is-more-than-one-field).
 
 ## The three stages
 
 | Stage                                                          | What it adds                                                             | Full profile | Regulated rule set |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------ | ------------------ |
-| [stage-1-encrypt-only.yaml](stage-1-encrypt-only.yaml)         | platform-issued authorities and the hops each Core workload needs        | accepted     | refused            |
+| [stage-1-encrypt-only.yaml](stage-1-encrypt-only.yaml)         | platform-issued authorities and the hops each Core workload needs        | accepted     | accepted           |
 | [stage-2-named-exceptions.yaml](stage-2-named-exceptions.yaml) | renewal policy, etcd mutual TLS, and one justified plaintext exception   | accepted     | refused            |
-| [stage-3-regulated.yaml](stage-3-regulated.yaml)               | the plaintext exception fixed, key replacement, stated identity lifetime | accepted     | refused            |
+| [stage-3-regulated.yaml](stage-3-regulated.yaml)               | the plaintext exception fixed, key replacement, stated identity lifetime | accepted     | accepted           |
 
 `spec.profile` on the `KamiwazaPlatform` admits `Full` only in this release, so the operator enforces the Full column. The regulated column is what the operator's regulated rule set says about the same document. It is the target, not a selectable profile.
 
@@ -39,7 +38,9 @@ verification.x509URISAN.accepted under transport.internal.hops
 
 `transport.issuance.mode: PlatformIssued` alone loads, but the Core component then blocks on that refusal. Stage 1 therefore declares accepted identities on `CoreToDistributedCompute` and `CoreToRetrievalStreamer`, which covers every Core workload.
 
-The Ray workers are the exception. They use many internal ports that no single listener can terminate, so the operator renders them with the mesh-delegated posture. While a worker runs (`replicas` above zero), it accepts only `MeshDelegated` with `evidenceSource: AdminAttested` on `DistributedComputeInternal`:
+None of the stages declares the Ray internal hop, `DistributedComputeInternal`, so none needs a service mesh. The Ray head still runs; the worker group renders with zero replicas, raises no identity and carries no traffic. This is the Envoy-only installation: the operator edge and the operator's own workload identities protect every hop the platform terminates.
+
+Envoy-only means no Ray worker replicas. The workers use many internal ports that no single listener can terminate, so the operator protects them only with the mesh-delegated posture. If a worker is rendered with `replicas` above zero and the policy declares no `MeshDelegated` hop with `evidenceSource: AdminAttested` on `DistributedComputeInternal`, the operator refuses it with `HopUnprotected`:
 
 ```text
 core-raycluster-worker carries Ray's multi-port internal transport, which only
@@ -50,16 +51,15 @@ PostgreSQL authenticates its clients with SCRAM. The operator refuses a client-c
 
 ### Stage 2 is where a real migration lives for a while
 
-Stage 2 exists because `Plaintext` and `MeshDelegated` exist. A policy that could only express protected hops would push the unprotected ones out of the policy and out of status, where nobody counts them.
+Stage 2 exists because `Plaintext` exists. A policy that could only express protected hops would push the unprotected ones out of the policy and out of status, where nobody counts them.
 
-- A `Plaintext` hop requires an `exemption` with a justification of at least eight characters. The justification appears in status for as long as the exception is active. Give it an `expires` date so it cannot quietly become permanent.
-- A `MeshDelegated` hop requires `evidenceSource: AdminAttested`. The platform reports it as attested, not observed, because no standard object can corroborate a mesh's protection.
+A `Plaintext` hop requires an `exemption` with a justification of at least eight characters. The justification appears in status for as long as the exception is active. Give it an `expires` date so it cannot quietly become permanent.
 
 The regulated rule set refuses the stage 2 document:
 
 ```text
 regulated profiles refuse plaintext and private-address exceptions:
-transport.internal.hops[6].transport: a regulated profile refuses plaintext
+transport.internal.hops[5].transport: a regulated profile refuses plaintext
 transport, and hop CoreToObjectStorage declares it (PlaintextDenied)
 ```
 
@@ -67,14 +67,7 @@ transport, and hop CoreToObjectStorage declares it (PlaintextDenied)
 
 The diff from stage 2: the plaintext hop is gone because the pinned object-storage version now terminates TLS, renewal replaces the key, and the identity lifetime and bundle limit are stated.
 
-One exception stays. The Ray internal hop is still administrator-attested, so the regulated rule set refuses stage 3 too:
-
-```text
-regulated profiles require live conformance evidence:
-transport.internal.hops[6].evidenceSource: a regulated profile requires live
-conformance evidence, and hop DistributedComputeInternal is
-administrator-attested only (HopUnprotected)
-```
+No exception stays, so the regulated rule set accepts stage 3. A site that adds Ray workers must also add the `MeshDelegated` hop, and the regulated rule set refuses that hop because a mesh is attested, not observed.
 
 Every removed exception was removed because the thing it excused was fixed. Deleting the exceptions without fixing them yields a policy that loads and an installation that does not work.
 
