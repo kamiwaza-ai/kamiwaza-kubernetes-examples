@@ -254,7 +254,7 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n "${OPERATOR_NS}" rollout status dep
 release_guard "$NS" "$PLATFORM_RELEASE" "$(<"$fault/platform.before")"
 helm --kube-context "${EXPECTED_CONTEXT:?}" -n "${NS}" upgrade "${PLATFORM_RELEASE}" "${PLATFORM_CHART}" --version "${PLATFORM_CHART_VERSION}" \
   --reuse-values -f cases/identity-dependency-outage/platform-values.yaml -o json |
-  jq -er '.version | numbers | select(.>0)' >"$fault/platform.exercise"
+  jq -er '.version | numbers | select(.>0)' >"$fault/platform.identity"
 provider='{.status.capabilities[?(@.name=="identityProvider.enterprise-oidc")].reason}'
 kubectl --context "$EXPECTED_CONTEXT" -n "$NS" wait "kamiwazaplatform/$PLATFORM" --timeout=10m --for="jsonpath=$provider=EgressTrustPending"
 generation=$(kubectl --context "$EXPECTED_CONTEXT" -n "$NS" --request-timeout=15s get kamiwazaplatform "$PLATFORM" -o jsonpath='{.metadata.generation}')
@@ -272,8 +272,8 @@ Recover from the private receipts even if the manager rollout timed out. A missi
 
 ```bash
 set -euo pipefail
-if [[ -s $fault/platform.exercise ]]; then
-  release_guard "$NS" "$PLATFORM_RELEASE" "$(<"$fault/platform.exercise")"
+if [[ -s $fault/platform.identity ]]; then
+  release_guard "$NS" "$PLATFORM_RELEASE" "$(<"$fault/platform.identity")"
   helm --kube-context "$EXPECTED_CONTEXT" -n "$NS" rollback "$PLATFORM_RELEASE" "$(<"$fault/platform.before")" --timeout=10m
 else
   release_guard "$NS" "$PLATFORM_RELEASE" "$(<"$fault/platform.before")"
