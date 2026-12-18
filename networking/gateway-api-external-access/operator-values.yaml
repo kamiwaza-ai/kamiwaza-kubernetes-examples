@@ -9,7 +9,8 @@ adminPolicy:
       mode: PlatformIssued
     edge:
       exposure:
-        serviceType: ClusterIP
+        allowedServiceTypes:
+          - ClusterIP
         allowedSources:
           namespaces:
             - gateway-system
