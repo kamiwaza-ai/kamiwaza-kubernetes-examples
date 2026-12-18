@@ -25,6 +25,8 @@ Match these quickstart values to the selected installation record before running
 
 ```bash
 chmod +x troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh
+# The script uses the current kubectl context.
+test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
 KAMIWAZA_NAMESPACE="${NS}" OPERATOR_NAMESPACE="${OPERATOR_NS}" KAMIWAZA_PLATFORM="${PLATFORM}" \
   ./troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh
 ```

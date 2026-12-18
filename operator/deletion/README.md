@@ -62,7 +62,7 @@ retained() {
   done <"$baseline/expected.tsv"
 }
 check_install
-cp "${RETAINED_INVENTORY:?}" "$baseline/expected.tsv"
+LC_ALL=C sort "${RETAINED_INVENTORY:?}" >"$baseline/expected.tsv"
 grep -q '^PersistentVolumeClaim[[:space:]]' "$baseline/expected.tsv"
 grep -q '^Secret[[:space:]]' "$baseline/expected.tsv"
 retained "$OLD_UID" >"$baseline/deletion-retained-before.txt"

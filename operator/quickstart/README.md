@@ -267,6 +267,12 @@ kubectl -n kamiwaza-examples-system rollout status \
 manager_uid=$(kubectl --request-timeout=15s -n kamiwaza-examples-system get deployment kamiwaza-platform-operator -o jsonpath='{.metadata.uid}')
 ```
 
+If this install fails or times out, Helm keeps a failed release under the same
+name and the command cannot be rerun. Read `helm status` and the manager events,
+fix the cause, then run `helm uninstall kamiwaza-platform-operator -n
+kamiwaza-examples-system` before retrying. Do this only for a first install
+that recorded no deployed revision.
+
 Release 1 ships its CRDs as kept release templates. `helm upgrade` applies a
 schema change together with the manager that needs it, and `helm uninstall`
 keeps the CRDs and every custom resource. Do not install a second extension or
