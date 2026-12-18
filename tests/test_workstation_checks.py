@@ -780,7 +780,8 @@ INSERT INTO conversation_input(id, agent_name, conversation_id, completed_at) VA
 INSERT INTO audit_event(payload, action) VALUES
  ('{"conversation_id":"multi","turn_id":"00000000-0000-0000-0000-00000000000a","vote":"exact"}', 'member.chat.feedback'),
  ('{"conversation_id":"multi","vote":"ambiguous"}', 'member.chat.feedback'),
- ('{"conversation_id":"other","turn_id":"00000000-0000-0000-0000-00000000000a","vote":"foreign"}', 'member.chat.feedback');
+ ('{"conversation_id":"other","turn_id":"00000000-0000-0000-0000-00000000000a","vote":"foreign"}', 'member.chat.feedback'),
+ ('{"conversation_id":"chat","turn_id":"00000000-0000-0000-0000-00000000000b","vote":"unmatched"}', 'member.chat.feedback');
 """
         check = """
 SELECT 'label:' || tomo_reporting.member_key('agent:Private fixture label');
@@ -798,9 +799,11 @@ SELECT 'vote:' || vote || ':' || coalesce(agent_name, '-') FROM tomo_reporting.a
         self.assertRegex(label, r'^[0-9a-f]{16}$')
         self.assertIn('turn:' + label, rows)
         self.assertNotIn('Private fixture label', result.stdout)
-        # Only the exact turn_id in the same conversation, or a sole candidate, carries attribution.
+        # Only the exact turn_id in the same conversation, or a sole candidate for a vote
+        # without a turn_id, carries attribution.
         self.assertEqual([r for r in rows if r.startswith('vote:')],
-                         ['vote:ambiguous:-', 'vote:exact:' + first, 'vote:foreign:-', 'vote:up:' + label])
+                         ['vote:ambiguous:-', 'vote:exact:' + first, 'vote:foreign:-', 'vote:unmatched:-',
+                          'vote:up:' + label])
 
     def test_reporting_reader_cannot_reconnect_after_connection_limit_drift(self):
         sql = (TOMO.parent / 'reporting.sql').read_text().split('-- Recheck effective access')[1]

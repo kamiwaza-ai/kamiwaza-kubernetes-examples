@@ -101,8 +101,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
      WHERE actor_kind = 'requester' AND occurred_at >= p_from AND occurred_at < p_to
 $$;
 
--- Keep every vote. Attribute it to the completed input named by its turn_id, or else
--- only if exactly one answer could have received it.
+-- Keep every vote. Attribute it to the completed input named by its turn_id. A vote
+-- without a turn_id is attributed only if exactly one answer could have received it.
 CREATE OR REPLACE FUNCTION tomo_reporting.answer_votes(p_from timestamptz, p_to timestamptz)
 RETURNS TABLE (
     occurred_at timestamptz, vote text, member_key text,
@@ -123,7 +123,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
              AND input.status IN ('completed', 'salvaged')
            ORDER BY exact DESC NULLS LAST
            LIMIT 1
-      ) AS turn ON turn.exact OR turn.candidates = 1
+      ) AS turn ON turn.exact OR (turn.candidates = 1 AND NULLIF(vote.payload ->> 'turn_id', '') IS NULL)
      WHERE vote.action = 'member.chat.feedback'
        AND vote.occurred_at >= p_from AND vote.occurred_at < p_to
 $$;
