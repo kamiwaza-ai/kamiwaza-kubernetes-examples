@@ -42,7 +42,8 @@ kc_curl() {
     transport=(--noproxy '*' --cacert "${KEYCLOAK_CA:?}" --pinnedpubkey "${KEYCLOAK_PIN:?}"
       --connect-to "${KEYCLOAK_SERVICE_DNS:?}:443:127.0.0.1:8443")
   fi
-  curl -q --connect-timeout 5 --max-time 120 "${transport[@]}" "$@"
+  # Bash 3.2 treats an empty array expansion as unbound under set -u.
+  curl -q --connect-timeout 5 --max-time 120 ${transport[@]+"${transport[@]}"} "$@"
 }
 
 check_forward_target() {
