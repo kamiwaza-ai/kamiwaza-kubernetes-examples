@@ -384,7 +384,9 @@ The complete settings document matched the original after restoration. The share
 
 **Runtime (Kind):** The consumer was the operator's OIDC discovery client on a policy-aware destination class, built from unpublished operator commit `e70c28214d`. The issuer presented a certificate from an administrator-owned CA that was not in the bundle, and the provider reported `IdentityProviderRejected` (`server certificate is not trusted by the platform trust distribution`). A new policy revision added the CA as `organization-server-ca` and named it in the destination's `requiredAuthorities`. The provider converged within a minute and `Ready=True` followed. The site CA then changed: the issuer was reissued from a second CA with no policy or spec change. The next periodic reconcile rejected it. After the ConfigMap was replaced with the second CA, the next periodic reconcile (about five minutes) removed the first CA from the bundle, added the second, and the provider converged. The generation stayed 13 throughout.
 
-**Still requires:** An extension or model consumer behind an enforcing proxy. A planned overlap with both CAs in the ConfigMap was not run.
+**Runtime (Kind, planned overlap):** With the same consumer and manager, the ConfigMap first held only CA v1 and the provider converged. Both CAs were then placed in the ConfigMap, and the bundle held both within a minute. The issuer was reissued from CA v2. A direct check verified its certificate with v2 and rejected it with v1. Ten minutes later, v1 was removed from the ConfigMap and left the bundle. From the first convergence until rollback 20 minutes later, every status read showed `IdentityProviderConverged`, except one read that timed out. The generation did not change. Each bundle change restarted the Core workloads that mount the bundle, and `Ready=False` lasted about three minutes for each change. Both releases were rolled back. The Secret, ConfigMap and issuer namespace were deleted by UID.
+
+**Still requires:** An extension or model consumer behind an enforcing proxy.
 
 ### [ReBAC](security/rebac/)
 

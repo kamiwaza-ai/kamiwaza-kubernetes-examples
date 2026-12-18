@@ -44,7 +44,7 @@ Check `status.components` on the platform and the current consumer conditions. C
 
 For a brokered OIDC provider, the consumer is the operator itself. Without the authority, the provider capability reports `IdentityProviderRejected` with the message `server certificate is not trusted by the platform trust distribution`. The operator reads the authority ConfigMap on its periodic reconcile, not on change. Allow about five minutes after you replace the CA in it before you expect the bundle and the consumer to change.
 
-To change the site CA, replace the certificate in the same ConfigMap. The platform removes the old CA from the bundle, so a server that still presents a certificate from the old CA is rejected. During a planned change, put both CA certificates in the ConfigMap until every server presents the new one.
+To change the site CA, replace the certificate in the same ConfigMap. The platform removes the old CA from the bundle, so a server that still presents a certificate from the old CA is rejected. During a planned change, put both CA certificates in the ConfigMap until every server presents the new one. Each change to the bundle restarts the Core workloads that mount it, so expect `Ready=False` for a few minutes after each step.
 
 Use [external edge TLS](../external-edge/) for public listener certificates and client mTLS. The two trust directions have separate authorities.
 
