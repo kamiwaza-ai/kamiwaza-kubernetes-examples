@@ -39,7 +39,7 @@ verification.x509URISAN.accepted under transport.internal.hops
 
 `transport.issuance.mode: PlatformIssued` alone loads, but the Core component then blocks on that refusal. Stage 1 therefore declares accepted identities on `CoreToDistributedCompute` and `CoreToRetrievalStreamer`, which covers every Core workload.
 
-The Ray workers are the exception. They use many internal ports that no single listener can terminate, so the operator renders them with the mesh-delegated posture. While a worker is rendered, it accepts only `MeshDelegated` with `evidenceSource: AdminAttested` on `DistributedComputeInternal`:
+The Ray workers are the exception. They use many internal ports that no single listener can terminate, so the operator renders them with the mesh-delegated posture. While a worker runs (`replicas` above zero), it accepts only `MeshDelegated` with `evidenceSource: AdminAttested` on `DistributedComputeInternal`:
 
 ```text
 core-raycluster-worker carries Ray's multi-port internal transport, which only

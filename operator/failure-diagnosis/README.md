@@ -203,7 +203,7 @@ export OPERATOR_CHART_VERSION=0.1.0
 | ---------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `storage-class-not-allowed`  | `spec.storage.statefulClassName` outside admin policy | Component `statefulStorage` has state `Blocked` and reason `StorageClassNotAllowed`. Platform `Ready=False`.                 | Terminal input. Only a changed class or a changed admin policy repairs it. |
 | `rejected-gateway-route`     | Test route hostname differs from the listener         | Its `TLSRoute` parent reports `Accepted=False`, reason `NoMatchingListenerHostname`.                                         | Correct the route hostname.                                                |
-| `identity-dependency-outage` | Brokered OIDC provider with an unreachable issuer     | Today: component `identityAndAccess` has state `Blocked`, reason `ProviderIntentUntranslatable`. See the operator gap below. | Blocked by an operator gap.                                                |
+| `identity-dependency-outage` | Brokered OIDC provider with an unreachable issuer     | Capability `identityProvider.enterprise-oidc` reports reason `DependencyUnavailable`. `identityAndAccess` is `Progressing`. | Transient. It clears when the issuer answers, with no spec change.         |
 
 ### storage-class-not-allowed
 
@@ -265,9 +265,9 @@ Use only a dedicated manager and disposable platform for this case. The supplied
 
 On a write timeout, keep the receipts and inspect the original target before retrying. The server may have accepted the request.
 
-The platform overlay declares the OIDC issuer and local client Secret. The operator overlay approves the test destination and enables transport RBAC. The manager needs a new revision only for these infrastructure changes.
+The platform overlay declares the OIDC issuer and local client Secret. The operator overlay approves the test destination, enables transport RBAC, and declares the platform-issued transport that a declared transport section requires. The manager needs a new revision only for these infrastructure changes.
 
-**Operator gap.** First verify the provider reports a missing credential without the Secret. Restore the Secret and require that cause to clear at the same generation. A subsequent `ProviderIntentUntranslatable` means the runtime cannot yet confirm broker configuration. It does not prove the issuer was contacted. Do not count this as an issuer outage or sign-in recovery.
+First verify the provider reports a missing credential (`EgressTrustPending`) without the Secret. Create the Secret. The operator then reads the issuer's discovery document through the approved destination class. The issuer name does not resolve, so the provider reports `DependencyUnavailable` with the message `waiting for the issuer`. This is transient: `identityAndAccess` is `Progressing`, never `Blocked`, and the generation does not change. The operator retries on its periodic reconcile, so expect the reason within a few minutes of a later outage, not at once. When the issuer answers again, the provider returns to `IdentityProviderConverged` at the same generation. `ProviderIntentUntranslatable` is a different, terminal cause: administrator policy does not admit the provider. This case does not test end-user sign-in through the broker.
 
 ```bash
 release_guard "$NS" "$PLATFORM_RELEASE" "$(<"$fault/platform.before")"
@@ -291,8 +291,10 @@ kubectl --context "$EXPECTED_CONTEXT" -n "$NS" wait "kamiwazaplatform/$PLATFORM"
 generation=$(kubectl --context "$EXPECTED_CONTEXT" -n "$NS" --request-timeout=15s get kamiwazaplatform "$PLATFORM" -o jsonpath='{.metadata.generation}')
 kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "${NS}" create secret generic enterprise-oidc-client \
   --from-file=client-secret="${OIDC_FILE:?set the approved client secret path}" -o jsonpath='{.metadata.uid}' >"$fault/secret.uid"
-kubectl --context "$EXPECTED_CONTEXT" -n "$NS" wait "kamiwazaplatform/$PLATFORM" --timeout=10m --for="jsonpath=$provider=ProviderIntentUntranslatable"
+kubectl --context "$EXPECTED_CONTEXT" -n "$NS" wait "kamiwazaplatform/$PLATFORM" --timeout=10m --for="jsonpath=$provider=DependencyUnavailable"
 test "$generation" = "$(kubectl --context "$EXPECTED_CONTEXT" -n "$NS" --request-timeout=15s get kamiwazaplatform "$PLATFORM" -o jsonpath='{.metadata.generation}')"
+test Progressing = "$(kubectl --context "$EXPECTED_CONTEXT" -n "$NS" --request-timeout=15s get kamiwazaplatform "$PLATFORM" \
+  -o jsonpath='{.status.components[?(@.name=="identityAndAccess")].state}')"
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get kamiwazaplatform "${PLATFORM}" \
   -o jsonpath='{range .status.capabilities[?(@.name=="identityProvider.enterprise-oidc")]}{.allowed}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
 ```

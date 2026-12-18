@@ -252,7 +252,9 @@ All 12 checks in their own namespaces allowed access. All 36 checks against the 
 
 - **Runtime (native):** A class outside policy produced `StorageClassNotAllowed`, `statefulStorage` was `Blocked` and `Ready=False`. All ten claims retained their UIDs. Helm rollback restored readiness.
 
-**Still requires:** The OIDC case requires a dedicated manager, a disposable platform and a runtime configurator. `ProviderIntentUntranslatable` blocks the outage case before issuer contact.
+- **Runtime (Kind):** The [identity outage case](operator/failure-diagnosis/#identity-dependency-outage) ran with a dedicated manager built from unpublished operator commit `e70c28214d` on a disposable platform, platform-issued transport, and an in-cluster test issuer approved by a private-range exception. Earlier builds blocked platform-issued transport on the idle compute worker. Without the Secret, the provider reported `EgressTrustPending`. With it, `IdentityProviderConverged` and `Ready=True`. With the issuer scaled to zero, the next periodic reconcile (about 4.5 minutes later) reported `DependencyUnavailable` and `identityAndAccess` `Progressing`, not `Blocked`. With the issuer back, the provider converged and `Ready=True` returned within 25 seconds. The generation stayed 10 throughout. Both releases were rolled back and only the recorded Secret was deleted.
+
+**Still requires:** End-user sign-in through the brokered provider is not tested. The shipped overlay's unresolvable issuer name was not run; the operator classifies a failed lookup with the same transient `DependencyUnavailable` as a refused connection.
 
 ## Models, extensions, scheduling and networking
 
