@@ -164,7 +164,7 @@ find_mapper_component_id() {
     -H @<(printf 'Authorization: Bearer %s\n' "$token") \
     --data-urlencode "parent=${ldap_cid}" \
     --data-urlencode "type=org.keycloak.storage.ldap.mappers.LDAPStorageMapper" |
-    jq -r --arg n "$mname" '.[] | select(.name == $n) | .id' | head -1
+    jq -r --arg n "$mname" '[.[] | select(.name==$n)] | if length>1 then error("Ambiguous LDAP mapper") else .[0].id // empty end'
 }
 
 ldap_bind_password() {

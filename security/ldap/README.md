@@ -97,7 +97,7 @@ For script-based validation and troubleshooting, use `docs/OPERATOR_GUIDE.md`.
 
 ## Operator gap
 
-The platform brokers OIDC and SAML providers only, as deploy does. LDAP user federation stays a Keycloak component that its administrator configures. The workstation bundle in `keycloak-federation/` is an example for an approved disposable realm, not a release support claim. Only the administrator token request and component read were observed on the installation. Provider creation, synchronization, sign-in and teardown still require live verification.
+The platform brokers OIDC and SAML providers only, as deploy does. LDAP user federation stays a Keycloak component that its administrator configures. The workstation bundle in `keycloak-federation/` is an example for an approved disposable realm, not a release support claim. On the platform installation, only the administrator token request and component read were observed. The full apply, sign-in and revert cycle ran against a separate Keycloak realm, as [How this example was validated](#how-this-example-was-validated) shows.
 
 ## Cleanup
 
