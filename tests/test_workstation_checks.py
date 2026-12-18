@@ -301,8 +301,11 @@ helm() {
         text = (ROOT / 'operator/failure-diagnosis/README.md').read_text()
         start = text.index('release_guard() {')
         create = text.index('create secret generic enterprise-oidc-client')
-        code = text[start:text.index('\n}', start)+2] + '\n' + text[text.rindex('```bash\n',0,create)+8:text.index('release_guard',create)]
+        code = text[start:text.index('\n}', start)+2] + '\n' + text[text.rindex('```bash\n',0,create)+8:text.index('\n```',create)+1]
         clients = clients.replace('echo tenant', 'echo "$TENANT"').replace('config*)', '''*'create secret'*) echo create >>"$TMPDIR/writes"; echo uid ;;
+    *'rollout status '*|*' wait '*) return 0 ;;
+    *'metadata.generation'*) echo 2 ;;
+    *'identityAndAccess'*) echo Progressing ;;
     *'adminPolicyRevision'*) if [[ $FAILURE == read ]]; then return 1; fi; if [[ $FAILURE != empty ]]; then echo current; fi ;;
     *'get namespace tenant'*) echo "$TENANT_NS" ;;
     config*)''').replace('helm() {', '''helm() {
@@ -321,6 +324,7 @@ helm() {
                                     NS='tenant', PLATFORM_NS_UID='ns', MANAGER_NS_UID='ns', PLATFORM='kamiwaza', OLD_UID='tenant',
                                     OPERATOR_NS='kamiwaza-examples-system', OPERATOR_RELEASE='kamiwaza-platform-operator',
                                     PLATFORM_RELEASE='kamiwaza', OIDC_FILE='not-read', TENANT_NS='other' if failure=='namespace' else 'ns',
+                                    PLATFORM_CHART='platform', PLATFORM_CHART_VERSION='1', OPERATOR_CHART='operator', OPERATOR_CHART_VERSION='1',
                                     TENANT='other' if failure=='platform' else 'tenant', DEPLOYMENT_UID='other' if failure=='manager' else 'original')
                 self.assertEqual((Path(self.state)/'writes').exists(), failure=='none')
                 self.assertEqual(result.returncode==0, failure=='none', result.stderr)
