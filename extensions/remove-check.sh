@@ -24,6 +24,11 @@ current_ns=$("${client[@]}" --request-timeout=15s get namespace "$namespace" -o 
 # The receipt lists the Job last. Remove it first, so no check Pod loses its access while running.
 # Read the whole receipt before any delete; a read error stops here.
 records=$(awk '$1 == "Job"' "$receipt" && awk '$1 != "Job"' "$receipt")
+# Without the Job record the creation was partial, and its Job may still run. Reconcile by hand.
+[[ $records == "Job $check "* ]] || {
+  echo "Receipt has no $check Job record; reconcile the partial creation by hand" >&2
+  exit 1
+}
 while read -r kind name uid extra; do
   [[ -n $uid && -z $extra ]] || exit 1
   case "$kind" in
