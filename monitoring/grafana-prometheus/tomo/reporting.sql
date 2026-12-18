@@ -179,7 +179,8 @@ BEGIN
     IF EXISTS (
         SELECT FROM pg_roles r
          WHERE r.rolname = 'grafana_reader'
-           AND (r.rolconnlimit <> 6 OR r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls
+           AND (r.rolconnlimit <> 6 OR NOT r.rolcanlogin OR r.rolsuper OR r.rolcreaterole OR r.rolcreatedb
+                OR r.rolreplication OR r.rolbypassrls
                 OR EXISTS (SELECT FROM pg_auth_members WHERE member = r.oid))
     ) OR EXISTS (
         SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace

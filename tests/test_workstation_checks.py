@@ -825,7 +825,8 @@ CREATE SCHEMA tomo_reporting;
 CREATE TABLE tomo_reporting.member_key_secret(secret text);
 CREATE TABLE public.conversation_input(id int);
 """
-        drifts = {'approved reader': '', 'unlimited reader': 'ALTER ROLE grafana_reader CONNECTION LIMIT -1;'}
+        drifts = {'approved reader': '', 'unlimited reader': 'ALTER ROLE grafana_reader CONNECTION LIMIT -1;',
+                  'disabled reader': 'ALTER ROLE grafana_reader NOLOGIN;'}
         # pg_virtualenv prints cluster setup lines around the query result.
         version = next((int(line) for line in subprocess.run(
             ['pg_virtualenv', '-t', 'psql', '-XAtq', '-c', 'SHOW server_version_num'],

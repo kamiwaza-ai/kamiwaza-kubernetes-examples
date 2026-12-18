@@ -410,13 +410,13 @@ connect_database() {
   tables=$(
     psql_superuser "$db" <<'SQL'
 SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename IN
-  ('llm_audit_event', 'conversation_input', 'capability_invocation_receipt', 'audit_event');
+  ('llm_audit_event', 'conversation_input', 'conversation_actor', 'capability_invocation_receipt', 'audit_event');
 SQL
   ) || {
     echo "$ext: database schema lookup failed" >&2
     return 1
   }
-  if [ "$tables" != 4 ]; then
+  if [ "$tables" != 5 ]; then
     echo "$ext: scraped; tables not created yet, run again once its API is ready"
     return 1
   fi
