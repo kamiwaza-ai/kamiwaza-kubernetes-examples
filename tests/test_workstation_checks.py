@@ -899,6 +899,29 @@ kubectl() {
                     self.assertEqual(archives, [])
                     self.assertTrue(all((state / name).exists() for name in receipts))
 
+    def test_rejected_receipt_leaves_other_installs_connecting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / hashlib.sha256(b'kamiwaza/a').hexdigest()[:24]
+            bad.mkdir()
+            (bad / 'identity').write_text('another target\n')
+            result = run(TOMO, '''
+kubectl() {
+  case "$*" in
+    'config current-context') echo approved;;
+    *'api-resources'*) echo kamiwazaextensions.extensions.kamiwaza.io;;
+    *'get kamiwazaextensions.'*) printf 'a\\nb\\n';;
+    *'get pods'*'api-backend'*)
+      ext=$*; ext=${ext#*deployment-id=}
+      jq -n --arg ext "${ext%%,*}" '{items:[{metadata:{labels:{"extensions.kamiwaza.io/deployment-id":$ext,"extensions.kamiwaza.io/service":"api-backend"}}}]}';;
+    *'get namespace '*) echo uid;;
+    *) return 1;;
+  esac
+}
+''', TOMO_STATE=tmp, EXPECTED_CONTEXT='approved', TOMO_INGRESS_REVIEWED='kamiwaza')
+            self.assertEqual(result.returncode, 3, result.stderr)
+            self.assertIn('a: connection receipt rejected', result.stdout)
+            self.assertIn('b: applying the scrape failed', result.stdout)
+
     def test_discovery_failure_never_prunes(self):
         result = run(TOMO, '''
 kubectl() {

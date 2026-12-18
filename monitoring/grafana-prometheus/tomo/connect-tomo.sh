@@ -660,9 +660,8 @@ for install in "${installs[@]}"; do
   component_meta=${component_label//[.\/-]/_}
   # A verified API scrape does not depend on database provisioning.
   key=$(connection_key "$ext")
-  select_receipt "$key" "$ext" || exit 1
-  release_withdrawn "$key" || {
-    echo "$ext: withdrawn connection not released"
+  select_receipt "$key" "$ext" && release_withdrawn "$key" || {
+    echo "$ext: connection receipt rejected or withdrawn connection not released"
     pending=$((pending + 1))
     continue
   }
