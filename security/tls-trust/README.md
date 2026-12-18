@@ -2,7 +2,7 @@
 
 Add an approved server CA for a declared destination. The administrator owns the source CA. The operator builds and distributes the trust bundle. Do not edit that generated bundle or patch application Pods.
 
-**Verification:** Trust policy and bundle behavior have offline coverage. A connection from the intended workload with a site CA has not been verified. See [Custom TLS trust verification](../../VERIFICATION.md#custom-tls-trust).
+**Verification:** A policy-aware consumer, the operator's OIDC discovery client, was rejected without the site CA, connected after it was added, and was rejected again when the site CA changed until the new CA replaced the old one. See [Custom TLS trust verification](../../VERIFICATION.md#custom-tls-trust).
 
 ## 1. Publish the approved CA
 
@@ -41,6 +41,10 @@ Apply the updated policy with the [operator release workflow](../../operations/a
 ## 3. Verify from the approved consumer
 
 Check `status.components` on the platform and the current consumer conditions. Compare the published bundle and approved certificate fingerprints. From the intended workload, perform a real request to the declared hostname. Verify the same request fails on a disposable policy revision without that trust and succeeds after you restore it. Do not use `curl -k` or an unverified endpoint as proof.
+
+For a brokered OIDC provider, the consumer is the operator itself. Without the authority, the provider capability reports `IdentityProviderRejected` with the message `server certificate is not trusted by the platform trust distribution`. The operator reads the authority ConfigMap on its periodic reconcile, not on change. Allow about five minutes after you replace the CA in it before you expect the bundle and the consumer to change.
+
+To change the site CA, replace the certificate in the same ConfigMap. The platform removes the old CA from the bundle, so a server that still presents a certificate from the old CA is rejected. During a planned change, put both CA certificates in the ConfigMap until every server presents the new one.
 
 Use [external edge TLS](../external-edge/) for public listener certificates and client mTLS. The two trust directions have separate authorities.
 

@@ -371,7 +371,9 @@ The patched manager restored the original rules on the same NetworkPolicy withou
 
 **Runtime (Kind):** Inside the maintenance window, the Server CA certificate changed but its public key did not. The Client CA stayed unchanged. The existing Core API leaf verified under the renewed CA. Replay did not advance the ledger. Clearing the request restored Ready. See [rotation and drain](#rotation-and-drain) for key replacement.
 
-**Still requires:** Controller-issued and administrator-supplied renewal and consumer transition.
+**Runtime (Kind, component certificates):** This run covered the cert-manager component certificates that `adminPolicy.trust` requests, not a `ControllerIssued` transport authority. A renewal was requested for the Envoy listener, Keycloak and session store certificates. cert-manager reissued all three. Envoy served the new certificate within three minutes without a restart. The session store rolled once and served its new certificate, and Core stayed `Ready`. Keycloak served the old certificate, still valid, until its hourly certificate reload. It served the new one 48 minutes after renewal, without a restart. Before, during and after, discovery through Envoy returned 200 and protected routes returned 401, each over TLS verified against the lab CA.
+
+**Still requires:** The `ControllerIssued` and `AdministratorSupplied` transport variants. Each needs a dedicated installation, and the variant files declare an administrator-attested mesh that this lab does not have.
 
 ### [Consent banner](security/consent-banner/)
 
@@ -389,7 +391,9 @@ The complete settings document matched the original after restoration. The share
 
 **Runtime (native):** A client that trusted the listener CA received 200. An isolated client without the issuer rejected the certificate. The trusted client received 200 again. This did not change the site's trust distribution.
 
-**Still requires:** A real consumer connection before and after changing the site CA.
+**Runtime (Kind):** The consumer was the operator's OIDC discovery client on a policy-aware destination class, built from unpublished operator commit `e70c28214d`. The issuer presented a certificate from an administrator-owned CA that was not in the bundle, and the provider reported `IdentityProviderRejected` (`server certificate is not trusted by the platform trust distribution`). A new policy revision added the CA as `organization-server-ca` and named it in the destination's `requiredAuthorities`. The provider converged within a minute and `Ready=True` followed. The site CA then changed: the issuer was reissued from a second CA with no policy or spec change. The next periodic reconcile rejected it. After the ConfigMap was replaced with the second CA, the next periodic reconcile (about five minutes) removed the first CA from the bundle, added the second, and the provider converged. The generation stayed 13 throughout.
+
+**Still requires:** An extension or model consumer behind an enforcing proxy. A planned overlap with both CAs in the ConfigMap was not run.
 
 ### [ReBAC](security/rebac/)
 
