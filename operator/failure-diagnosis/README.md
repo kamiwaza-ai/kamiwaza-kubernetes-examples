@@ -160,7 +160,7 @@ After checking its UID, delete only `modeldeployment/failure-placement`. For bot
 
 ## Platform cases
 
-The storage and identity cases change the platform. Use a disposable installation or obtain approval. Change the platform through its Helm release, which owns the `KamiwazaPlatform` (ADR-0066), and repair with `helm rollback`. Use a fresh exclusive window per case. From the independent record set `EXPECTED_CONTEXT`, `OLD_UID`, `PLATFORM_NS_UID`, `MANAGER_NS_UID`, `PLATFORM_SOURCE` and `OPERATOR_SOURCE` to the approved context, platform UID, platform namespace UID, manager namespace UID and healthy release revisions. Never substitute live revisions on drift. Use the installed chart references and versions:
+The storage and identity cases change the platform. Use a disposable installation or obtain approval. Change the platform through its Helm release, which owns the `KamiwazaPlatform` (ADR-0066), and repair with `helm rollback`. Use a fresh exclusive window per case. From the independent record set `EXPECTED_CONTEXT`, `OLD_UID`, `PLATFORM_NS_UID`, `MANAGER_NS_UID`, `PLATFORM_SOURCE` and `OPERATOR_SOURCE` to the approved context, platform UID, platform namespace UID, manager namespace UID and healthy release revisions. Set `MANAGER_RECORD` to the quickstart `manager.json`. Never substitute live revisions on drift. Use the installed chart references and versions:
 
 ```bash
 set -euo pipefail
