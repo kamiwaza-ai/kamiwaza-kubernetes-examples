@@ -12,7 +12,9 @@ kw-persistent-extension) check=workflow-check ;;
   ;;
 esac
 [[ -s $receipt ]] || exit 1
-mapfile -t target <"${receipt}.target"
+# Bash 3.2 has no mapfile; read the four receipt lines directly.
+target=()
+while IFS= read -r line; do target+=("$line"); done <"${receipt}.target"
 [[ ${target[0]:?} == "${EXPECTED_CONTEXT:?}" && ${target[1]:?} == "$namespace" ]] || exit 1
 digest=${target[3]:?Missing original package digest}
 [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]] || exit 1
@@ -47,9 +49,13 @@ while read -r kind name uid extra; do
     group=api/v1
     resource=serviceaccounts
     ;;
-  Role | RoleBinding)
+  Role)
     group=apis/rbac.authorization.k8s.io/v1
-    resource=${kind,,}s
+    resource=roles
+    ;;
+  RoleBinding)
+    group=apis/rbac.authorization.k8s.io/v1
+    resource=rolebindings
     ;;
   NetworkPolicy)
     group=apis/networking.k8s.io/v1
@@ -76,9 +82,11 @@ while read -r kind name uid extra; do
     "${client[@]}" --request-timeout=15s -n "$namespace" get extensions.extensions.kamiwaza.io -o json |
       jq -e '.items | arrays | length==0' >/dev/null
   fi
-  jq -n --arg uid "$uid" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
+  # Foreground keeps a Job until its Pods are gone, so no check Pod outlives its policies.
+  jq -n --arg uid "$uid" --arg kind "$kind" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}} +
+    if $kind=="Job" then {propagationPolicy:"Foreground"} else {} end' |
     "${client[@]}" --request-timeout=30s delete --raw "/$group/namespaces/$namespace/$resource/$name" -f - >/dev/null
-  if [[ $kind == Extension ]]; then
+  if [[ $kind == Extension || $kind == Job ]]; then
     "${client[@]}" -n "$namespace" wait --for=delete "$resource/$name" --timeout=5m
   fi
   trap - ERR
