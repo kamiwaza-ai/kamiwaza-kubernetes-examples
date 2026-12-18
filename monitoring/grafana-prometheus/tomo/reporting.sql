@@ -115,7 +115,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
            tomo_reporting.member_key('agent:' || turn.agent_name), turn.execution_mode, turn.reasoning_effort
       FROM public.audit_event AS vote
      CROSS JOIN LATERAL (
-          SELECT NULLIF(turn_id, '') IS NOT NULL AS named,
+          SELECT turn_id IS NOT NULL AS named,
                  CASE WHEN turn_id ~* pattern THEN turn_id::uuid END AS turn_id,
                  CASE WHEN conversation_id ~* pattern THEN conversation_id::uuid END AS conversation_id
             FROM (VALUES (vote.payload ->> 'turn_id', vote.payload ->> 'conversation_id',

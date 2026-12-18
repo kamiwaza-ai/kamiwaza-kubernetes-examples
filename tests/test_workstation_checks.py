@@ -783,7 +783,8 @@ INSERT INTO audit_event(payload, action) VALUES
  ('{"conversation_id":"00000000-0000-0000-0000-0000000000c2","vote":"ambiguous"}', 'member.chat.feedback'),
  ('{"conversation_id":"00000000-0000-0000-0000-0000000000c3","turn_id":"00000000-0000-0000-0000-00000000000a","vote":"foreign"}', 'member.chat.feedback'),
  ('{"conversation_id":"00000000-0000-0000-0000-0000000000c1","turn_id":"00000000-0000-0000-0000-00000000000b","vote":"unmatched"}', 'member.chat.feedback'),
- ('{"conversation_id":"chat","turn_id":"not-a-uuid","vote":"malformed"}', 'member.chat.feedback');
+ ('{"conversation_id":"chat","turn_id":"not-a-uuid","vote":"malformed"}', 'member.chat.feedback'),
+ ('{"conversation_id":"00000000-0000-0000-0000-0000000000c1","turn_id":"","vote":"empty"}', 'member.chat.feedback');
 """
         check = """
 SELECT 'label:' || tomo_reporting.member_key('agent:Private fixture label');
@@ -804,7 +805,7 @@ SELECT 'vote:' || vote || ':' || coalesce(agent_name, '-') FROM tomo_reporting.a
         # Only the named turn, in the vote's conversation when it names one, or a sole
         # candidate for a vote without a turn_id, carries attribution.
         self.assertEqual([r for r in rows if r.startswith('vote:')],
-                         ['vote:ambiguous:-', 'vote:exact:' + first, 'vote:foreign:-', 'vote:malformed:-',
+                         ['vote:ambiguous:-', 'vote:empty:-', 'vote:exact:' + first, 'vote:foreign:-', 'vote:malformed:-',
                           'vote:named:' + first, 'vote:unmatched:-', 'vote:up:' + label])
 
     @unittest.skipUnless(shutil.which('pg_virtualenv'), 'requires an isolated PostgreSQL cluster')

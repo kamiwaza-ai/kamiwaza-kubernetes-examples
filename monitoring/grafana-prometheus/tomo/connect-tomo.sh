@@ -282,13 +282,13 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: $ext-allow-prometheus
-  namespace: $NAMESPACE
+  namespace: "$NAMESPACE"
   labels:
 $(labels "$ext")
 spec:
   podSelector:
     matchLabels:
-      $install_label: $ext
+      $install_label: "$ext"
     matchExpressions:
       - key: $component_label
         operator: In
@@ -298,7 +298,7 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: $MONITORING_NAMESPACE
+              kubernetes.io/metadata.name: "$MONITORING_NAMESPACE"
           podSelector:
             matchLabels:
               app.kubernetes.io/name: prometheus
@@ -314,15 +314,15 @@ apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
   name: tomo-$key
-  namespace: $MONITORING_NAMESPACE
+  namespace: "$MONITORING_NAMESPACE"
   labels:
 $(labels "$ext")
 spec:
   namespaceSelector:
-    matchNames: [$NAMESPACE]
+    matchNames: ["$NAMESPACE"]
   selector:
     matchLabels:
-      $install_label: $ext
+      $install_label: "$ext"
     matchExpressions:
       - key: $component_label
         operator: In
@@ -426,20 +426,20 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: $ext-allow-grafana-db
-  namespace: $NAMESPACE
+  namespace: "$NAMESPACE"
   labels:
 $(labels "$ext")
 spec:
   podSelector:
     matchLabels:
-      $install_label: $ext
+      $install_label: "$ext"
       $component_label: postgres
   policyTypes: [Ingress]
   ingress:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: $MONITORING_NAMESPACE
+              kubernetes.io/metadata.name: "$MONITORING_NAMESPACE"
           podSelector:
             matchLabels:
               app.kubernetes.io/name: grafana
@@ -454,12 +454,12 @@ apiVersion: v1
 kind: Service
 metadata:
   name: $ext-reporting-db
-  namespace: $NAMESPACE
+  namespace: "$NAMESPACE"
   labels:
 $(labels "$ext")
 spec:
   selector:
-    $install_label: $ext
+    $install_label: "$ext"
     $component_label: postgres
   ports:
     - name: postgres
@@ -540,7 +540,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: tomo-datasource-$key
-  namespace: $MONITORING_NAMESPACE
+  namespace: "$MONITORING_NAMESPACE"
   labels:
 $(labels "$ext")
 type: Opaque
@@ -640,7 +640,11 @@ for install in "${installs[@]}"; do
     component_label=extensions.kamiwaza.io/service
   else
     native=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NAMESPACE" get pods -l 'kamiwaza.ai/extension' -o json |
-      jq -er --arg ext "$ext" '[.items[].metadata.labels | select(.["kamiwaza.ai/extension"]==$ext)] | length')
+      jq -er --arg ext "$ext" '[.items[].metadata.labels | select(.["kamiwaza.ai/extension"]==$ext)] | length') || {
+      echo "$ext: cannot list Tomo Pods; rerun when the API answers" >&2
+      pending=$((pending + 1))
+      continue
+    }
     if ((native > 0)); then
       install_label=kamiwaza.ai/extension
       component_label=kamiwaza.ai/component
