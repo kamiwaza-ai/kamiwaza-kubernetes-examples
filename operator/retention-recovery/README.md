@@ -37,6 +37,7 @@ Before either session starts, set `MANAGER_RECORD` to the approved quickstart `m
 - The [quickstart](../quickstart/) is installed: operator release `kamiwaza-platform-operator` in `kamiwaza-examples-system` and platform release `kamiwaza` in `kamiwaza-examples`. The platform reports `Ready=True`.
 - A dedicated manager and exclusive change window for both namespaces through restoration. No other platforms, users, releases or automation may change this installation. Reserve a second administrator session for disarming cleanup even if the first session is lost.
 - The [installation receipt](../quickstart/#7-verify), both exact local chart packages (`PLATFORM_CHART`, `OPERATOR_CHART`), and independently approved operator revision `OP_REV`. Start with destructive policy and RBAC disabled. Verify the manager cannot perform destructive cleanup.
+- From that receipt's `installation.json`, set `OLD_UID` to `platformUID`, `EXPECTED_CLUSTER_ID` to `clusterID` and `EXPECTED_REVISION` to `revision` in both sessions.
 
 ```bash
 set -euo pipefail
