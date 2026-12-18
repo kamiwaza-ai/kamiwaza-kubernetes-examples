@@ -303,7 +303,8 @@ find_group_id_by_path() {
 }
 
 # The administrator supplies empty, isolated fixture groups. Never adopt members.
-declare -A fixture_groups=()
+# One "name<TAB>id" line per checked group; no associative array, for Bash 3.2.
+fixture_groups=
 check_fixture_groups() {
   local token=$1 name gid endpoint path
   while read -r name; do
@@ -323,7 +324,7 @@ check_fixture_groups() {
         return 1
       fi
     done
-    fixture_groups[$name]=$gid
+    fixture_groups+=$name$'\t'$gid$'\n'
   done < <(jq -r '.group_role_mappings[].group_name' "$_MNF" | sort -u)
 }
 
@@ -341,14 +342,18 @@ find_realm_role_representation_by_name() {
 
 ensure_group_has_realm_role() {
   local token="$1" group_name="$2" role_name="$3"
-  local gpath gid role_rep role_id has_role
+  local gpath gid checked role_rep role_id has_role
   gpath="$(group_path_from_name "$group_name")"
   gid="$(find_group_id_by_path "$token" "$gpath")"
   [[ -n $gid ]] || {
     echo "error: Keycloak group not found for mapping: ${group_name} (path ${gpath})" >&2
     return 1
   }
-  [[ $gid == "${fixture_groups[$group_name]:?Missing preflight group ID}" ]] || return 1
+  checked=$(awk -F'\t' -v name="$group_name" '$1 == name { print $2 }' <<<"$fixture_groups")
+  [[ -n $checked && $gid == "$checked" ]] || {
+    echo "error: group ${group_name} was not checked in preflight" >&2
+    return 1
+  }
   role_rep="$(find_realm_role_representation_by_name "$token" "$role_name")"
   role_id="$(echo "$role_rep" | jq -r '.id // empty')"
   [[ -n $role_id ]] || {

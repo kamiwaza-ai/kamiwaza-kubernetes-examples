@@ -101,26 +101,29 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
      WHERE actor_kind = 'requester' AND occurred_at >= p_from AND occurred_at < p_to
 $$;
 
--- Keep every vote. Attribute it only if exactly one answer could have received it.
+-- Keep every vote. Attribute it to the completed input named by its turn_id, or else
+-- only if exactly one answer could have received it.
 CREATE OR REPLACE FUNCTION tomo_reporting.answer_votes(p_from timestamptz, p_to timestamptz)
 RETURNS TABLE (
     occurred_at timestamptz, vote text, member_key text,
     model text, agent_name text, execution_mode text, reasoning_effort text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
     SELECT vote.occurred_at, vote.payload ->> 'vote', tomo_reporting.member_key(vote.actor_id),
-           CASE WHEN turn.candidates = 1 THEN COALESCE(NULLIF(turn.model_catalog_id, ''), NULLIF(turn.model_deployment_id, ''), 'Default model') END,
+           CASE WHEN turn.exact OR turn.candidates = 1 THEN COALESCE(NULLIF(turn.model_catalog_id, ''), NULLIF(turn.model_deployment_id, ''), 'Default model') END,
            tomo_reporting.member_key('agent:' || turn.agent_name), turn.execution_mode, turn.reasoning_effort
       FROM public.audit_event AS vote
       LEFT JOIN LATERAL (
-          SELECT count(*) OVER () AS candidates, input.model_catalog_id, input.model_deployment_id, input.agent_name,
+          SELECT input.id::text = vote.payload ->> 'turn_id' AS exact, count(*) OVER () AS candidates,
+                 input.model_catalog_id, input.model_deployment_id, input.agent_name,
                  input.execution_mode, input.reasoning_effort
             FROM public.conversation_input AS input
            WHERE input.conversation_id::text = vote.payload ->> 'conversation_id'
              AND input.kind IN ('message', 'steer')
              AND input.completed_at <= vote.occurred_at
              AND input.status IN ('completed', 'salvaged')
+           ORDER BY exact DESC NULLS LAST
            LIMIT 1
-      ) AS turn ON turn.candidates = 1
+      ) AS turn ON turn.exact OR turn.candidates = 1
      WHERE vote.action = 'member.chat.feedback'
        AND vote.occurred_at >= p_from AND vote.occurred_at < p_to
 $$;

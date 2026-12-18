@@ -9,16 +9,16 @@
 
 ## What Tomo records, and where
 
-| Question                                                               | Where Tomo keeps the answer                                                                           | Read through           |
-| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------- |
-| Who sent what kind of input, to which model, agent, and effort         | `conversation_input`, one row per message, steer, or stop                                             | `turns()`, `members()` |
-| Which features members used                                            | `audit_event`, one row per member action                                                              | `member_events()`      |
-| How members rated answers (only unambiguous turns receive attribution) | `audit_event`, `member.chat.feedback` rows                                                            | `answer_votes()`       |
-| Which models answered, how fast, with how many tokens                  | `llm_audit_event`, one row per model call                                                             | `model_calls()`        |
-| Which connector tools ran, and how they ended                          | `capability_invocation_receipt`                                                                       | `connector_calls()`    |
-| First-party tool calls by tool and outcome                             | `tool_run_total{tool, capability, outcome}`                                                           | Prometheus             |
-| Model-call failures by provider route and reason, live                 | `kaizen_llm_request_total{route, purpose, outcome, failure}`                                          | Prometheus             |
-| Member API, search, scheduled tasks, sandboxes, dependencies           | `kaizen_member_request_*`, `kaizen_retrieval_*`, `kaizen_task_*`, `sandbox_*`, `kaizen_dependency_up` | Prometheus             |
+| Question                                                                               | Where Tomo keeps the answer                                                                           | Read through           |
+| -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------- |
+| Who sent what kind of input, to which model, agent, and effort                         | `conversation_input`, one row per message, steer, or stop                                             | `turns()`, `members()` |
+| Which features members used                                                            | `audit_event`, one row per member action                                                              | `member_events()`      |
+| How members rated answers (attributed to the named turn, else only an unambiguous one) | `audit_event`, `member.chat.feedback` rows                                                            | `answer_votes()`       |
+| Which models answered, how fast, with how many tokens                                  | `llm_audit_event`, one row per model call                                                             | `model_calls()`        |
+| Which connector tools ran, and how they ended                                          | `capability_invocation_receipt`                                                                       | `connector_calls()`    |
+| First-party tool calls by tool and outcome                                             | `tool_run_total{tool, capability, outcome}`                                                           | Prometheus             |
+| Model-call failures by provider route and reason, live                                 | `kaizen_llm_request_total{route, purpose, outcome, failure}`                                          | Prometheus             |
+| Member API, search, scheduled tasks, sandboxes, dependencies                           | `kaizen_member_request_*`, `kaizen_retrieval_*`, `kaizen_task_*`, `sandbox_*`, `kaizen_dependency_up` | Prometheus             |
 
 Tomo's metrics deliberately carry the provider route, not the model or the member: a label per model or member would multiply every series. Those are recorded only in the database, so product and per-model views come from there. The metrics are the live, alertable view; the database is the durable, per-member and per-model view.
 

@@ -736,27 +736,40 @@ CREATE ROLE fixture_reader;
 CREATE SCHEMA tomo_reporting;
 CREATE TABLE tomo_reporting.member_key_secret(secret text);
 INSERT INTO tomo_reporting.member_key_secret VALUES ('fixture');
-CREATE TABLE conversation_input (accepted_at timestamptz DEFAULT now(), started_at timestamptz,
+CREATE TABLE conversation_input (id uuid DEFAULT gen_random_uuid(), accepted_at timestamptz DEFAULT now(), started_at timestamptz,
  completed_at timestamptz DEFAULT now(), kind text DEFAULT 'message', status text DEFAULT 'completed',
  execution_mode text, reasoning_effort text, agent_name text, model_catalog_id text, model_deployment_id text,
  approval_mode text, connector_ids text[], subagent_ids text[], conversation_id text, actor_sub text);
 CREATE TABLE audit_event (occurred_at timestamptz DEFAULT now(), payload jsonb, actor_id text, action text);
 INSERT INTO conversation_input(agent_name, conversation_id) VALUES ('Private fixture label', 'chat');
 INSERT INTO audit_event(payload, action) VALUES ('{"conversation_id":"chat","vote":"up"}', 'member.chat.feedback');
+INSERT INTO conversation_input(id, agent_name, conversation_id, completed_at) VALUES
+ ('00000000-0000-0000-0000-00000000000a', 'first', 'multi', now() - interval '2 minutes'),
+ ('00000000-0000-0000-0000-00000000000b', 'second', 'multi', now() - interval '1 minute');
+INSERT INTO audit_event(payload, action) VALUES
+ ('{"conversation_id":"multi","turn_id":"00000000-0000-0000-0000-00000000000a","vote":"exact"}', 'member.chat.feedback'),
+ ('{"conversation_id":"multi","vote":"ambiguous"}', 'member.chat.feedback'),
+ ('{"conversation_id":"other","turn_id":"00000000-0000-0000-0000-00000000000a","vote":"foreign"}', 'member.chat.feedback');
 """
         check = """
+SELECT 'label:' || tomo_reporting.member_key('agent:Private fixture label');
+SELECT 'first:' || tomo_reporting.member_key('agent:first');
 GRANT USAGE ON SCHEMA tomo_reporting TO fixture_reader;
 SET ROLE fixture_reader;
-SELECT 'key:' || agent_name FROM tomo_reporting.turns('-infinity','infinity');
-SELECT 'key:' || agent_name FROM tomo_reporting.answer_votes('-infinity','infinity');
+SELECT 'turn:' || agent_name FROM tomo_reporting.turns('-infinity','infinity');
+SELECT 'vote:' || vote || ':' || coalesce(agent_name, '-') FROM tomo_reporting.answer_votes('-infinity','infinity') ORDER BY vote;
 """
         result = subprocess.run(['pg_virtualenv', '-t', 'psql', '-XAtq', '-v', 'ON_ERROR_STOP=1'],
                                 input=setup + '\n'.join(functions) + check, capture_output=True, text=True, timeout=30)
-        self.assertEqual(result.returncode, 0)
-        keys = [s for s in result.stdout.splitlines() if s.startswith('key:')]
-        self.assertEqual(len(keys), 2)
-        self.assertRegex(keys[0], r'^key:[0-9a-f]{16}$')
-        self.assertEqual(keys[0], keys[1])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = result.stdout.splitlines()
+        label, first = (next(r.split(':', 1)[1] for r in rows if r.startswith(p)) for p in ('label:', 'first:'))
+        self.assertRegex(label, r'^[0-9a-f]{16}$')
+        self.assertIn('turn:' + label, rows)
+        self.assertNotIn('Private fixture label', result.stdout)
+        # Only the exact turn_id in the same conversation, or a sole candidate, carries attribution.
+        self.assertEqual([r for r in rows if r.startswith('vote:')],
+                         ['vote:ambiguous:-', 'vote:exact:' + first, 'vote:foreign:-', 'vote:up:' + label])
 
     def test_reporting_reader_cannot_reconnect_after_connection_limit_drift(self):
         sql = (TOMO.parent / 'reporting.sql').read_text().split('-- Recheck effective access')[1]
@@ -1300,7 +1313,7 @@ grant() {
   kc_admin_api() { echo https://keycloak.invalid/admin; }
   realm_name() { echo realm; }
   kc_curl() { if [[ $* == *'-X POST'* ]]; then return 28; fi; echo '[]'; }
-  fixture_groups[user]=g
+  fixture_groups=$'user\tg\n'
   ensure_group_has_realm_role offline user role
 }
 trap grant EXIT
