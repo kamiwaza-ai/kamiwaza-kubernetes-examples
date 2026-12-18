@@ -21,8 +21,14 @@ adminPolicy:
       kind: ClusterIssuer
       name: infra-ca
     certificate:
-      duration: 8760h
-      renewBefore: 720h
+      # Each platform requests its own certificate lifetimes in
+      # spec.certificates. A request outside these bounds is refused.
+      leafValidity:
+        minimum: 24h
+        maximum: 2160h
+      authorityValidity:
+        minimum: 720h
+        maximum: 8760h
       privateKey:
         algorithm: ECDSA
         size: 384
@@ -86,10 +92,6 @@ adminPolicy:
     issuance:
       mode: PlatformIssued
       platformIssued:
-        authorityValidity: 8760h
-        authorityRenewBefore: 720h
-        leafValidity: 2160h
-        leafRenewBefore: 360h
         expirationPolicy: ReplaceKey
         privateKeyPolicy:
           algorithm: ECDSA

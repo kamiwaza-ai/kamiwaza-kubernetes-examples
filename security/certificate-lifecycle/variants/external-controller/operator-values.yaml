@@ -63,14 +63,10 @@ adminPolicy:
           group: cert-manager.io
           kind: ClusterIssuer
           name: example-ca
-        leafValidity: 2160h
-        leafRenewBefore: 360h
         privateKeyPolicy:
           algorithm: ECDSA
           size: 384
           rotationPolicy: Always
-      maintenanceWindows:
-        - "0 2 * * 6"
 
     trust:
       bundleConfigMapName: kamiwaza-trust-bundle

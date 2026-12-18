@@ -42,11 +42,6 @@ adminPolicy:
           algorithm: ECDSA
           size: 384
           rotationPolicy: Always
-      # Automatic renewal and the rollouts it causes are confined to this
-      # window. A window shorter than the reconcile interval slips renewal to
-      # the next window rather than skipping it.
-      maintenanceWindows:
-        - "0 2 * * 6"
 
     trust:
       bundleConfigMapName: kamiwaza-trust-bundle

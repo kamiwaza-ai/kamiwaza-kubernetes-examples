@@ -26,8 +26,6 @@ adminPolicy:
       kind: ClusterIssuer
       name: infra-ca
     certificate:
-      duration: 8760h
-      renewBefore: 720h
       privateKey:
         algorithm: ECDSA
         size: 384
@@ -96,17 +94,11 @@ adminPolicy:
     issuance:
       mode: PlatformIssued
       platformIssued:
-        authorityValidity: 8760h
-        authorityRenewBefore: 720h
-        leafValidity: 2160h
-        leafRenewBefore: 360h
         expirationPolicy: ReplaceKey
         privateKeyPolicy:
           algorithm: ECDSA
           size: 384
           rotationPolicy: Always
-      maintenanceWindows:
-        - 0 2 * * 6
     trust:
       bundleConfigMapName: kamiwaza-trust-bundle
       publicRoots: Include

@@ -157,7 +157,7 @@ kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "${NS}" get k
   -o jsonpath='{range .status.components[?(@.name=="trust")]}{.state}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
 ```
 
-While a rotation runs, the `trust` component reports `AuthorityRotationPhase`. While the retired anchor is held for consumers not yet on the new generation, it reports `AuthorityAnchorRetentionRequired` and names them. Outside `maintenanceWindows`, the request is deferred and reported as deferred.
+While a rotation runs, the `trust` component reports `AuthorityRotationPhase`. While the retired anchor is held for consumers not yet on the new generation, it reports `AuthorityAnchorRetentionRequired` and names them. Outside the platform's `spec.certificates.maintenanceWindows`, the request is deferred and reported as deferred. The PlatformIssued variant declares one window, Saturday 02:00 UTC, in its platform values.
 
 Reapplying an unchanged request does not start another operation. Before repeating a completed request, clear it on the same platform with the same field manager:
 

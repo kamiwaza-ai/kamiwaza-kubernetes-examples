@@ -54,7 +54,7 @@ The operator checks the observed rollout of each consumer before promoting the i
 
 **Rotation is not revocation.** A certificate issued under the retiring client authority stays valid until it expires or until phase 3 drops the anchor. Where revocation is actually required it is an authority-side action _plus_ phase 3.
 
-Automatic renewal, manual rotation, and the rollouts they cause are all confined to `maintenanceWindows` when set. A window shorter than the reconcile interval slips the work to the next window rather than skipping it.
+Automatic renewal, manual rotation, and the rollouts they cause are all confined to the platform's `spec.certificates.maintenanceWindows` when set. A window shorter than the reconcile interval slips the work to the next window rather than skipping it.
 
 ## Files
 
@@ -72,7 +72,7 @@ Automatic renewal, manual rotation, and the rollouts they cause are all confined
 
 ## Applying the policy
 
-Use the fragment only on a dedicated PlatformIssued test manager. Record the installed revision and reconcile the proposed rotation settings with its full values. Preserve issuance, existing trust targets, authorities, maintenance windows and image pins. Set a new policy revision. Review the rendered changes against the installation record. Stop on any unrelated change or intervening upgrade.
+Use the fragment only on a dedicated PlatformIssued test manager. Record the installed revision and reconcile the proposed rotation settings with its full values. Preserve issuance, existing trust targets, authorities and image pins. Set a new policy revision. Review the rendered changes against the installation record. Stop on any unrelated change or intervening upgrade.
 
 ```bash
 set -euo pipefail
@@ -111,7 +111,12 @@ kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n kamiwaza-exam
   transport.kamiwaza.ai/rotate-authority- transport.kamiwaza.ai/rotate-operation-
 ```
 
-Outside `maintenanceWindows`, the operator defers the request and reports the deferral; it does not skip it.
+Outside the platform's `spec.certificates.maintenanceWindows`, the operator defers the request and reports the deferral; it does not skip it. The platform owns its windows. To confine rotation to Saturday 02:00 UTC, set one before the request:
+
+```bash
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n kamiwaza-examples patch kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+  --type merge --patch '{"spec":{"certificates":{"maintenanceWindows":["0 2 * * 6"]}}}'
+```
 
 ## Verification
 

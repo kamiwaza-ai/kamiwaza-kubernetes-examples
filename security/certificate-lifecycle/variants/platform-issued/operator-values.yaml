@@ -59,18 +59,12 @@ adminPolicy:
       # issuance needs no certificate controller.
       mode: PlatformIssued
       platformIssued:
-        authorityValidity: 8760h
-        authorityRenewBefore: 720h
-        leafValidity: 2160h
-        leafRenewBefore: 360h
         # Key replacement is the three-phase rotation.
         expirationPolicy: ReplaceKey
         privateKeyPolicy:
           algorithm: ECDSA
           size: 384
           rotationPolicy: Always
-      maintenanceWindows:
-        - "0 2 * * 6"
 
     trust:
       bundleConfigMapName: kamiwaza-trust-bundle

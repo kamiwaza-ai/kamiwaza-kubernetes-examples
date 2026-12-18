@@ -37,3 +37,9 @@ spec:
   adoption:
     mode: Disabled
   deletionPolicy: RetainData
+  # The platform chooses the lifetime the controller issues each service
+  # certificate with. The administrator policy bounds the validity.
+  certificates:
+    leaf:
+      validity: 2160h
+      renewBefore: 360h

@@ -29,10 +29,6 @@ adminPolicy:
     issuance:
       mode: PlatformIssued
       platformIssued:
-        authorityValidity: 8760h
-        authorityRenewBefore: 720h
-        leafValidity: 2160h
-        leafRenewBefore: 360h
         expirationPolicy: ReplaceKey
         privateKeyPolicy:
           algorithm: ECDSA
@@ -48,8 +44,6 @@ adminPolicy:
           attestation: OfflineTokenReview
           identityLifetime: 24h
           identityRenewBefore: 8h
-      maintenanceWindows:
-        - "0 2 * * 6"
 
     trust:
       bundleConfigMapName: kamiwaza-trust-bundle

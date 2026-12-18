@@ -27,10 +27,6 @@ adminPolicy:
     issuance:
       mode: PlatformIssued
       platformIssued:
-        authorityValidity: 8760h
-        authorityRenewBefore: 720h
-        leafValidity: 2160h
-        leafRenewBefore: 360h
         # The three-phase protocol. RenewCertificate would reissue the authority
         # certificate over the existing key and cost one rollout instead.
         expirationPolicy: ReplaceKey
@@ -49,10 +45,6 @@ adminPolicy:
           # below is bounded by it.
           identityLifetime: 24h
           identityRenewBefore: 8h
-      # Renewal and the rollouts it causes are confined to this window. Manual
-      # force-renewal is window-gated too.
-      maintenanceWindows:
-        - "0 2 * * 6"
 
     trust:
       bundleConfigMapName: kamiwaza-trust-bundle

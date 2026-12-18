@@ -37,3 +37,14 @@ spec:
   adoption:
     mode: Disabled
   deletionPolicy: RetainData
+  # The platform chooses its certificate lifetimes and when renewal may roll
+  # its workloads. The administrator policy bounds each validity.
+  certificates:
+    leaf:
+      validity: 2160h
+      renewBefore: 360h
+    authority:
+      validity: 8760h
+      renewBefore: 720h
+    maintenanceWindows:
+      - "0 2 * * 6"

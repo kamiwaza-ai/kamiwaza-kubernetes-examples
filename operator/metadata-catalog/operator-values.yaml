@@ -19,8 +19,6 @@ adminPolicy:
       kind: ClusterIssuer
       name: infra-ca
     certificate:
-      duration: 8760h
-      renewBefore: 720h
       privateKey:
         algorithm: ECDSA
         size: 384
