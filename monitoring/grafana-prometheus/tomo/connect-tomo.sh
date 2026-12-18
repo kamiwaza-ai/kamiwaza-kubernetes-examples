@@ -173,8 +173,15 @@ save_object() {
   if [[ -e $file ]]; then
     read -r _ _ _ uid <"$file" || return 1
     [[ $(<"$file") == "$kind $ns $name ${uid:?}" ]] || return 1
-    live=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$ns" get "$kind" "$name" -o jsonpath='{.metadata.uid}') || return 1
-    [[ $live == "$uid" ]] || return 1
+    live=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$ns" get "$kind" "$name" --show-managed-fields -o json) || return 1
+    # The diff covers only the recorded manifest's fields. Another writer's spec fields,
+    # such as an extra selector label, must also be absent.
+    jq -e --arg uid "$uid" '.metadata.uid == $uid and all(.metadata.managedFields[];
+      .manager == "kubectl-create" or (.subresource // "") != "" or (.fieldsV1 | has("f:spec") | not))' \
+      <<<"$live" >/dev/null || {
+      echo "$kind/$name was replaced or changed by another writer; stop for review" >&2
+      return 1
+    }
     kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s diff --server-side --field-manager=kubectl-create -f - >/dev/null || {
       echo "$kind/$name differs or cannot be verified; stop for review" >&2
       return 1

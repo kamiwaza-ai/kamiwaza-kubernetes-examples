@@ -561,7 +561,15 @@ kubectl() {
     *api-resources*) echo extensions.extensions.kamiwaza.io;;
     *'get extensions.'*) echo sample;;
     *'get pods'*) echo '{"items":[{"metadata":{"labels":{"kamiwaza.io/extension":"sample","kamiwaza.io/component":"api-backend"}}}]}';;
-    *'get NetworkPolicy'*) if [[ $CURRENT == drift ]]; then echo first; else echo "$CURRENT"; fi;;
+    *'get NetworkPolicy'*)
+      uid=$CURRENT other=f:metadata
+      [[ $CURRENT != drift && $CURRENT != foreign ]] || uid=first
+      [[ $CURRENT != foreign ]] || other=f:spec
+      # Another writer's labels and a controller's status are allowed; its spec fields are not.
+      jq -n --arg uid "$uid" --arg other "$other" '{metadata: {uid: $uid, managedFields: [
+        {manager: "kubectl-create", fieldsV1: {"f:spec": {}}},
+        {manager: "kubectl-edit", fieldsV1: {($other): {}}},
+        {manager: "controller", subresource: "status", fieldsV1: {"f:status": {}}}]}}';;
     *'diff --server-side'*) cat >/dev/null; [[ $CURRENT != drift ]];;
     *'create -f -'*)
       if grep -q '^kind: PodMonitor'; then
@@ -574,7 +582,7 @@ kubectl() {
   esac
 }
 """
-        for current in ('interrupted', 'replacement', 'drift', 'first'):
+        for current in ('interrupted', 'replacement', 'drift', 'foreign', 'first'):
             result = run(TOMO, commands, '--extension', 'sample', EXPECTED_CONTEXT='approved',
                          TOMO_STATE=self.state, TOMO_INGRESS_REVIEWED='kamiwaza', CURRENT=current)
             self.assertEqual('created-policy' in result.stderr, current == 'interrupted')
@@ -1024,8 +1032,8 @@ kubectl() {
     *api-resources*) echo extensions.extensions.kamiwaza.io;;
     'config current-context') echo approved;;
     *'get namespace '*) echo namespace;;
-    *'get NetworkPolicy'*) echo first;;
-    *'get PodMonitor'*) echo second;;
+    *'get NetworkPolicy'*) echo '{"metadata":{"uid":"first","managedFields":[]}}';;
+    *'get PodMonitor'*) echo '{"metadata":{"uid":"second","managedFields":[]}}';;
 
     *'get extensions.'*) echo lab;;
     *'get pods'*postgres*) echo "$PODS";;
