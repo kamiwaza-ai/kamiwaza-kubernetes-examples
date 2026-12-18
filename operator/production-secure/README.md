@@ -97,7 +97,7 @@ secure_target
 kubectl --context "$EXPECTED_CONTEXT" --request-timeout=30s create --dry-run=server -f platform.yaml -o name
 ```
 
-Review the platform manifest. Stop on conflicts. After approval:
+Review the platform manifest. Stop on conflicts. After approval, apply it and wait for `Ready`. Until the runtime confirms the declared requirements, this wait fails with `ProviderIntentUntranslatable` on the platform. That result is the expected outcome: stop there and report it. Continue to the policy check only after the platform reports `Ready`.
 
 ```bash
 secure_target
