@@ -1086,6 +1086,12 @@ kubectl() {
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('no tool-check Job record', result.stderr)
             self.assertNotIn('delete', result.stderr)
+            # An application receipt has no Job and proceeds to its recorded objects.
+            receipt.write_text('Extension isolated-tool original\n')
+            result = run(ROOT / 'extensions/remove-check.sh', 'kubectl() { echo "unexpected: $*" >&2; [[ $* == *"get namespace"* ]] && echo lab; }',
+                         'kw-tool-sandbox', str(receipt), EXPECTED_CONTEXT='approved')
+            self.assertNotIn('Job record', result.stderr)
+            self.assertIn('get extensions isolated-tool', result.stderr)
 
     def test_ambiguous_platform_selection_stops_before_diagnostics(self):
         for names in ('', 'one\ntwo'):

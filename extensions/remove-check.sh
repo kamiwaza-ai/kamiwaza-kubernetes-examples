@@ -24,8 +24,9 @@ current_ns=$("${client[@]}" --request-timeout=15s get namespace "$namespace" -o 
 # The receipt lists the Job last. Remove it first, so no check Pod loses its access while running.
 # Read the whole receipt before any delete; a read error stops here.
 records=$(awk '$1 == "Job"' "$receipt" && awk '$1 != "Job"' "$receipt")
-# Without the Job record the creation was partial, and its Job may still run. Reconcile by hand.
-[[ $records == "Job $check "* ]] || {
+# A check receipt without its Job record is from a partial creation whose Job may still run.
+# Application receipts list only the Extension, its bundle ConfigMap and a SandboxPool.
+[[ $records == "Job $check "* ]] || ! grep -qvE '^(Extension|ConfigMap|SandboxPool) ' <<<"$records" || {
   echo "Receipt has no $check Job record; reconcile the partial creation by hand" >&2
   exit 1
 }
