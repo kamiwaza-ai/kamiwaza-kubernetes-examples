@@ -77,7 +77,7 @@ Before removing or reusing an installation name, review its labels and withdraw 
 monitoring/grafana-prometheus/tomo/connect-tomo.sh --namespace kamiwaza --remove --extension "${INSTALL:?Set the approved extension}"
 ```
 
-This withdraws the matching scrape, Service and network policies. It replaces the datasource Secret with a Grafana deletion instruction. Verify removal in Grafana before deleting that retired Secret. No run automatically prunes another installation or drops database objects. Have the DBA disable the matching reader and review dependent objects and retention before retiring it and the schema. Compare both database comments to the original Secret UID and connection key recorded before removal. Never drop an unrelated role or schema. Do not reconnect a retired name until that review is complete.
+This withdraws the matching scrape, Service and network policies. It replaces the datasource Secret with a Grafana deletion instruction. Verify removal in Grafana before deleting that retired Secret. No run automatically prunes another installation or drops database objects. Have the DBA disable the matching reader and review dependent objects and retention before retiring it and the schema. Compare both database comments to the original Secret UID and connection key recorded before removal. Never drop an unrelated role or schema. Do not reconnect a retired name until that review is complete. To reconnect, delete the retired Secret and rerun with the same `TOMO_STATE`. The script refuses while the retired Secret exists, and keeps the old Secret UID receipt as `secret.<uid>`. A reader role or schema that still carries the old UID stops provisioning for DBA review.
 
 ## Boundaries
 

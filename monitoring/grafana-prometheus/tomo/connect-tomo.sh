@@ -250,6 +250,7 @@ stringData:
       - name: Tomo · $NAMESPACE/$ext
         orgId: 1
 YAML
+    printf '%s\n' "$uid" >"$receipt_dir/retired"
   fi
   for i in "${!paths[@]}"; do
     kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s delete --raw "${paths[i]}" -f - <<<"${guards[i]}" >/dev/null
@@ -490,10 +491,26 @@ datasources:
 YAML
 }
 
+# A withdrawn connection may reconnect only after its retired Secret is gone.
+# Keep the old receipt beside the new one for the database owner review.
+release_retired() {
+  local uid
+  [[ -e $receipt_dir/secret ]] || return 0
+  uid=$(<"$receipt_dir/secret")
+  if [[ -n $1 ]]; then
+    jq -e --arg uid "$uid" '.metadata.uid == $uid and .metadata.labels["app.kubernetes.io/name"] == "tomo-connection-retired"' <<<"$1" >/dev/null || return 0
+    echo "Verify removal in Grafana, then delete the retired Secret $MONITORING_NAMESPACE/tomo-datasource-$key before reconnecting" >&2
+    return 1
+  fi
+  [[ -e $receipt_dir/retired && $(<"$receipt_dir/retired") == "$uid" ]] || return 1
+  mv "$receipt_dir/secret" "$receipt_dir/secret.$uid" && rm "$receipt_dir/retired"
+}
+
 provision_reader() {
   local ext="$1" key="$2" db="$3" database="$4" receipt uid password= version
   local secret="tomo-datasource-$key" file="tomo-datasource-$key.yaml"
   receipt=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$MONITORING_NAMESPACE" get secret "$secret" --ignore-not-found -o json) || return 1
+  release_retired "$receipt" || return 1
   if [[ -z $receipt ]]; then
     [[ ! -e $receipt_dir/secret ]] || return 1
     password=$(openssl rand -hex 32) || return 1

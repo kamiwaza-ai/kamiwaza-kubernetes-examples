@@ -361,12 +361,14 @@ ensure_group_has_realm_role() {
     echo "  role mapping already present: ${group_name} -> ${role_name}"
     return 0
   fi
+  # Record the grant before requesting it: a timeout can hide an applied grant,
+  # and revert skips recorded grants that are absent.
+  jq -nc --arg group "$gid" --arg role "$role_id" --arg name "$role_name" \
+    '{group:$group,role:$role,name:$name}' >>"$FEDERATION_STATE/grants" || return 1
   kc_curl -sS -f -X POST "$(kc_admin_api)/realms/$(realm_name)/groups/${gid}/role-mappings/realm" \
     -H @<(printf 'Authorization: Bearer %s\n' "$token") \
     -H "Content-Type: application/json" \
     -d "[${role_rep}]" >/dev/null
-  jq -nc --arg group "$gid" --arg role "$role_id" --arg name "$role_name" \
-    '{group:$group,role:$role,name:$name}' >>"$FEDERATION_STATE/grants"
   echo "  added role mapping: ${group_name} -> ${role_name}"
 }
 

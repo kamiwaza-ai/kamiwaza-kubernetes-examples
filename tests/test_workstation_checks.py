@@ -817,6 +817,46 @@ kubectl() {
                 self.assertEqual('granting' in result.stdout, drift == 'none')
                 self.assertEqual('published' in result.stderr, drift == 'none')
 
+    def test_reconnect_after_withdrawal_requires_deleted_retired_secret(self):
+        source = TOMO.read_text()
+        helpers = source[source.index('datasource_document()'):source.index('for namespace in "$NAMESPACE"')]
+        for case in ('tombstone', 'deleted', 'unmarked'):
+            with tempfile.TemporaryDirectory() as tmp:
+                script = Path(tmp) / 'provision.sh'
+                script.write_text('set -euo pipefail\n' + helpers + '\nprovision_reader lab key db sample\n')
+                (Path(tmp) / 'secret').write_text('one\n')
+                if case != 'unmarked':
+                    (Path(tmp) / 'retired').write_text('one\n')
+                result = run(script, r"""
+NAMESPACE=lab; MONITORING_NAMESPACE=monitoring; READER=grafana_reader
+check_reporting_target() { return 0; }
+grant_reader() { echo granting; }
+kubectl() {
+  case "$*" in
+    *' label secret '*) return 0;;
+    *' get secret '*)
+      [[ $CASE == tombstone ]] || return 0
+      echo '{"metadata":{"uid":"one","resourceVersion":"3","labels":{"app.kubernetes.io/name":"tomo-connection-retired"}}}';;
+    *' create -f - '*)
+      cat >/dev/null; echo created >&2
+      printf '%s\n' "$(datasource_document)" | jq -Rs '{metadata:{uid:"two", resourceVersion:"4",labels:{
+        "app.kubernetes.io/name":"tomo-connection","monitoring.kamiwaza.ai/source":"lab",
+        "monitoring.kamiwaza.ai/extension":"lab"}}, data:{"tomo-datasource-key.yaml":(.|@base64)}}';;
+    *) return 1;;
+  esac
+}
+""", CASE=case, receipt_dir=tmp, EXPECTED_CONTEXT='approved')
+                reconnected = case == 'deleted'
+                self.assertEqual(result.returncode == 0, reconnected, (case, result.stderr))
+                self.assertEqual('created' in result.stderr, reconnected, case)
+                self.assertEqual('delete the retired Secret' in result.stderr, case == 'tombstone')
+                if reconnected:
+                    self.assertEqual((Path(tmp) / 'secret').read_text(), 'two\n')
+                    self.assertEqual((Path(tmp) / 'secret.one').read_text(), 'one\n')
+                    self.assertFalse((Path(tmp) / 'retired').exists())
+                else:
+                    self.assertEqual((Path(tmp) / 'secret').read_text(), 'one\n')
+
     def test_discovery_failure_never_prunes(self):
         result = run(TOMO, '''
 kubectl() {
@@ -1251,6 +1291,24 @@ curl() {
                 self.assertEqual(result.returncode == 0, fault == 'none', (fault, result.stderr))
                 self.assertEqual('Done.' in result.stdout, fault == 'none')
                 self.assertTrue((state / 'provider').is_file() and (state / 'grants').is_file())
+
+    def test_grant_is_recorded_before_an_unconfirmed_request(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = run(LDAP / 'keycloak-declarative-common.sh', r"""
+grant() {
+  group_path_from_name() { echo /user; }
+  find_group_id_by_path() { echo g; }
+  find_realm_role_representation_by_name() { echo '{"id":"r","name":"role"}'; }
+  kc_admin_api() { echo https://keycloak.invalid/admin; }
+  realm_name() { echo realm; }
+  kc_curl() { if [[ $* == *'-X POST'* ]]; then return 28; fi; echo '[]'; }
+  fixture_groups[user]=g
+  ensure_group_has_realm_role offline user role
+}
+trap grant EXIT
+""", FEDERATION_STATE=tmp)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertEqual(json.loads((Path(tmp) / 'grants').read_text()), {'group': 'g', 'role': 'r', 'name': 'role'})
 
     def test_provider_collision_and_changed_receipt_stop_before_writes(self):
         commands = '''
