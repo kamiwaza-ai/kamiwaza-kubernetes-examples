@@ -771,7 +771,10 @@ CREATE TABLE conversation_input (id uuid DEFAULT gen_random_uuid(), accepted_at 
  completed_at timestamptz DEFAULT now(), kind text DEFAULT 'message', status text DEFAULT 'completed',
  execution_mode text, reasoning_effort text, agent_name text, model_catalog_id text, model_deployment_id text,
  approval_mode text, connector_ids text[], subagent_ids text[], conversation_id uuid, actor_sub text);
-CREATE TABLE audit_event (occurred_at timestamptz DEFAULT now(), payload jsonb, actor_id text, action text);
+CREATE TABLE audit_event (occurred_at timestamptz DEFAULT now(), payload jsonb, actor_id text DEFAULT 'google:member', action text);
+CREATE TABLE conversation_actor (conversation_id uuid, principal_id text);
+INSERT INTO conversation_actor VALUES ('00000000-0000-0000-0000-0000000000c1', 'google:member'),
+ ('00000000-0000-0000-0000-0000000000c2', 'google:member');
 INSERT INTO conversation_input(agent_name, conversation_id) VALUES ('Private fixture label', '00000000-0000-0000-0000-0000000000c1');
 INSERT INTO audit_event(payload, action) VALUES ('{"conversation_id":"00000000-0000-0000-0000-0000000000c1","vote":"up"}', 'member.chat.feedback');
 INSERT INTO conversation_input(id, agent_name, conversation_id, completed_at) VALUES
@@ -785,6 +788,8 @@ INSERT INTO audit_event(payload, action) VALUES
  ('{"conversation_id":"00000000-0000-0000-0000-0000000000c1","turn_id":"00000000-0000-0000-0000-00000000000b","vote":"unmatched"}', 'member.chat.feedback'),
  ('{"conversation_id":"chat","turn_id":"not-a-uuid","vote":"malformed"}', 'member.chat.feedback'),
  ('{"conversation_id":"00000000-0000-0000-0000-0000000000c1","turn_id":"","vote":"empty"}', 'member.chat.feedback');
+INSERT INTO audit_event(payload, action, actor_id) VALUES
+ ('{"turn_id":"00000000-0000-0000-0000-00000000000a","vote":"outsider"}', 'member.chat.feedback', 'google:other');
 """
         check = """
 SELECT 'label:' || tomo_reporting.member_key('agent:Private fixture label');
@@ -803,10 +808,11 @@ SELECT 'vote:' || vote || ':' || coalesce(agent_name, '-') FROM tomo_reporting.a
         self.assertIn('turn:' + label, rows)
         self.assertNotIn('Private fixture label', result.stdout)
         # Only the named turn, in the vote's conversation when it names one, or a sole
-        # candidate for a vote without a turn_id, carries attribution.
+        # candidate for a vote without a turn_id, carries attribution, and only for a voter
+        # who acted in that conversation.
         self.assertEqual([r for r in rows if r.startswith('vote:')],
                          ['vote:ambiguous:-', 'vote:empty:-', 'vote:exact:' + first, 'vote:foreign:-', 'vote:malformed:-',
-                          'vote:named:' + first, 'vote:unmatched:-', 'vote:up:' + label])
+                          'vote:named:' + first, 'vote:outsider:-', 'vote:unmatched:-', 'vote:up:' + label])
 
     @unittest.skipUnless(shutil.which('pg_virtualenv'), 'requires an isolated PostgreSQL cluster')
     def test_reporting_reader_cannot_reconnect_after_connection_limit_drift(self):
@@ -826,6 +832,7 @@ CREATE TABLE public.conversation_input(id int);
             capture_output=True, text=True, timeout=30).stdout.splitlines() if line.isdigit()), 0)
         if version >= 170000:
             drifts['maintaining reader'] = 'GRANT MAINTAIN ON public.conversation_input TO grafana_reader;'
+        drifts['creating reader'] = 'GRANT CREATE ON SCHEMA public TO PUBLIC;'
         for phase, change in drifts.items():
             drift = bool(change)
             sql_input = setup + check + "SELECT 'approved';"

@@ -104,7 +104,8 @@ $$;
 -- Keep every vote. Attribute it to the completed input named by its turn_id, which must
 -- belong to the vote's conversation when the vote names one. A vote without a turn_id is
 -- attributed only if exactly one answer in its conversation could have received it.
--- Malformed IDs match nothing. Both lookups use the conversation_input indexes.
+-- Tomo records the IDs as the client sends them, so a vote is attributed only when its
+-- voter is an actor in that conversation. Malformed IDs match nothing. Every lookup is indexed.
 CREATE OR REPLACE FUNCTION tomo_reporting.answer_votes(p_from timestamptz, p_to timestamptz)
 RETURNS TABLE (
     occurred_at timestamptz, vote text, member_key text,
@@ -134,6 +135,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
                    WHERE candidate.kind IN ('message', 'steer')
                      AND candidate.completed_at <= vote.occurred_at
                      AND candidate.status IN ('completed', 'salvaged')
+                     AND EXISTS (SELECT FROM public.conversation_actor AS actor
+                                  WHERE actor.principal_id = vote.actor_id
+                                    AND actor.conversation_id = candidate.conversation_id)
                    -- Two rows tell one candidate from many without reading the whole history.
                    LIMIT 2) AS input
            LIMIT 1
@@ -186,6 +190,11 @@ BEGIN
                 -- PostgreSQL 17 adds MAINTAIN, which allows VACUUM, REINDEX and LOCK TABLE.
                 OR CASE WHEN current_setting('server_version_num')::int >= 170000
                         THEN has_table_privilege('grafana_reader', c.oid, 'MAINTAIN') END)
+    ) OR EXISTS (
+        -- PUBLIC holds CREATE on the public schema before PostgreSQL 15.
+        SELECT FROM pg_namespace n
+         WHERE n.nspname IN ('public', 'tomo_reporting')
+           AND has_schema_privilege('grafana_reader', n.oid, 'CREATE')
     ) THEN
         RAISE EXCEPTION 'Unexpected reporting reader access. Stop for DBA review.';
     END IF;
