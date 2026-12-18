@@ -22,7 +22,9 @@
 # Reconnection preserves the existing database credential. Only explicit
 # removal withdraws a connection. Database objects stay with the DBA.
 #
-# Usage: export EXPECTED_CONTEXT and TOMO_STATE (private directory) first.
+# Usage: export EXPECTED_CONTEXT, TOMO_STATE (private directory) and
+# TOMO_INGRESS_REVIEWED (the reviewed namespace) first. --database also needs
+# DB_CONTROLLER_UID and DB_SYSTEM_ID; see README.md.
 #   connect-tomo.sh [--database --extension NAME] [--namespace NS] [--monitoring-namespace NS]
 #   connect-tomo.sh --remove --extension NAME ...
 set -euo pipefail

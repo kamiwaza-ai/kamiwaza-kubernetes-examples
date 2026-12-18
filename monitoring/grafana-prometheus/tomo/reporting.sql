@@ -125,15 +125,17 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
           SELECT count(*) OVER () AS candidates,
                  input.model_catalog_id, input.model_deployment_id, input.agent_name,
                  input.execution_mode, input.reasoning_effort
-            FROM (SELECT * FROM public.conversation_input
-                   WHERE id = ref.turn_id
-                     AND (vote.payload ->> 'conversation_id' IS NULL OR conversation_id = ref.conversation_id)
-                  UNION ALL
-                  SELECT * FROM public.conversation_input
-                   WHERE NOT ref.named AND conversation_id = ref.conversation_id) AS input
-           WHERE input.kind IN ('message', 'steer')
-             AND input.completed_at <= vote.occurred_at
-             AND input.status IN ('completed', 'salvaged')
+            FROM (SELECT * FROM (SELECT * FROM public.conversation_input
+                                  WHERE id = ref.turn_id
+                                    AND (vote.payload ->> 'conversation_id' IS NULL OR conversation_id = ref.conversation_id)
+                                 UNION ALL
+                                 SELECT * FROM public.conversation_input
+                                  WHERE NOT ref.named AND conversation_id = ref.conversation_id) AS candidate
+                   WHERE candidate.kind IN ('message', 'steer')
+                     AND candidate.completed_at <= vote.occurred_at
+                     AND candidate.status IN ('completed', 'salvaged')
+                   -- Two rows tell one candidate from many without reading the whole history.
+                   LIMIT 2) AS input
            LIMIT 1
       ) AS turn ON turn.candidates = 1
      WHERE vote.action = 'member.chat.feedback'
