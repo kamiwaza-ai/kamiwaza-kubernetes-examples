@@ -212,13 +212,18 @@ verify_mapper() {
 }
 
 verify_federation_mappers() {
-  local file
+  local file files
+  # Read the list first: a failed jq inside a process substitution would end the loop silently.
+  files=$(jq -er '.mappers | arrays | select(length>0) | .[].file | strings' "$_MNF") || {
+    echo "No mappers declared in $_MNF" >&2
+    return 1
+  }
   while read -r file; do
     verify_mapper "$1" "$2" "$DECL_ROOT/$file" || {
       echo "Missing or changed mapper: $file" >&2
       return 1
     }
-  done < <(jq -r '.mappers[].file' "$_MNF")
+  done <<<"$files"
 }
 
 apply_mapper() {

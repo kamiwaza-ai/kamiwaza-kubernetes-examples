@@ -32,7 +32,7 @@ Monitoring stays external: the operator never installs, upgrades, or owns any pa
 - A platform reconciled by the Kamiwaza platform operator in namespace `kamiwaza`, with cert-manager installed.
 - Check the cert-manager controller Service port name. The example selects `http-metrics` (cert-manager v1.21.3). If your Service uses another name, set `spec.endpoints[0].port` in `servicemonitors/cert-manager-servicemonitor.yaml` to that name. A mismatch silently drops the target. Omit this monitor if the cert-manager chart already supplies one.
 - `EXPECTED_CONTEXT` from the approved cluster record. Use a fresh shell, `set -euo pipefail`, and an exclusive window for installation and cleanup.
-- `helm` 3 or later.
+- `helm` 4.2 or later. The operator metrics step uses `--rollback-on-failure`.
 
 The scrape configuration and dashboards target the resource names and labels the operator renders. For a platform in another namespace, change each `namespaceSelector`, the NetworkPolicy namespace, and the exporter namespace before applying them. The dashboards find the namespace themselves.
 
