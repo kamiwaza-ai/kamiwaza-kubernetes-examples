@@ -780,9 +780,10 @@ CREATE TABLE conversation_input (id uuid DEFAULT gen_random_uuid(), accepted_at 
  execution_mode text, reasoning_effort text, agent_name text, model_catalog_id text, model_deployment_id text,
  approval_mode text, connector_ids text[], subagent_ids text[], conversation_id uuid, actor_sub text);
 CREATE TABLE audit_event (occurred_at timestamptz DEFAULT now(), payload jsonb, actor_id text DEFAULT 'google:member', action text);
-CREATE TABLE conversation_actor (conversation_id uuid, principal_id text);
-INSERT INTO conversation_actor VALUES ('00000000-0000-0000-0000-0000000000c1', 'google:member'),
+CREATE TABLE conversation_actor (conversation_id uuid, principal_id text, created_at timestamptz DEFAULT now() - interval '1 hour');
+INSERT INTO conversation_actor(conversation_id, principal_id) VALUES ('00000000-0000-0000-0000-0000000000c1', 'google:member'),
  ('00000000-0000-0000-0000-0000000000c2', 'google:member');
+INSERT INTO conversation_actor VALUES ('00000000-0000-0000-0000-0000000000c2', 'google:late', now() + interval '1 hour');
 INSERT INTO conversation_input(agent_name, conversation_id) VALUES ('Private fixture label', '00000000-0000-0000-0000-0000000000c1');
 INSERT INTO audit_event(payload, action) VALUES ('{"conversation_id":"00000000-0000-0000-0000-0000000000c1","vote":"up"}', 'member.chat.feedback');
 INSERT INTO conversation_input(id, agent_name, conversation_id, completed_at) VALUES
@@ -797,7 +798,8 @@ INSERT INTO audit_event(payload, action) VALUES
  ('{"conversation_id":"chat","turn_id":"not-a-uuid","vote":"malformed"}', 'member.chat.feedback'),
  ('{"conversation_id":"00000000-0000-0000-0000-0000000000c1","turn_id":"","vote":"empty"}', 'member.chat.feedback');
 INSERT INTO audit_event(payload, action, actor_id) VALUES
- ('{"turn_id":"00000000-0000-0000-0000-00000000000a","vote":"outsider"}', 'member.chat.feedback', 'google:other');
+ ('{"turn_id":"00000000-0000-0000-0000-00000000000a","vote":"outsider"}', 'member.chat.feedback', 'google:other'),
+ ('{"turn_id":"00000000-0000-0000-0000-00000000000a","vote":"late"}', 'member.chat.feedback', 'google:late');
 """
         check = """
 SELECT 'label:' || tomo_reporting.member_key('agent:Private fixture label');
@@ -817,10 +819,11 @@ SELECT 'vote:' || vote || ':' || coalesce(agent_name, '-') FROM tomo_reporting.a
         self.assertNotIn('Private fixture label', result.stdout)
         # Only the named turn, in the vote's conversation when it names one, or a sole
         # candidate for a vote without a turn_id, carries attribution, and only for a voter
-        # who acted in that conversation.
+        # who was already an actor in that conversation when voting.
         self.assertEqual([r for r in rows if r.startswith('vote:')],
-                         ['vote:ambiguous:-', 'vote:empty:-', 'vote:exact:' + first, 'vote:foreign:-', 'vote:malformed:-',
-                          'vote:named:' + first, 'vote:outsider:-', 'vote:unmatched:-', 'vote:up:' + label])
+                         ['vote:ambiguous:-', 'vote:empty:-', 'vote:exact:' + first, 'vote:foreign:-', 'vote:late:-',
+                          'vote:malformed:-', 'vote:named:' + first, 'vote:outsider:-', 'vote:unmatched:-',
+                          'vote:up:' + label])
 
     @unittest.skipUnless(shutil.which('pg_virtualenv'), 'requires an isolated PostgreSQL cluster')
     def test_reporting_reader_cannot_reconnect_after_connection_limit_drift(self):
@@ -1076,6 +1079,13 @@ kubectl() {
                 self.assertEqual('original' in result.stderr, current == 'original')
                 # A deleted Job waits for its Pods before the check's policies go.
                 self.assertEqual('Foreground\npods gone' in result.stderr, current == 'original')
+            # A receipt without its Job record removes nothing.
+            receipt.write_text('ServiceAccount tool-check original\n')
+            result = run(ROOT / 'extensions/remove-check.sh', 'kubectl() { echo "unexpected: $*" >&2; [[ $* == *"get namespace"* ]] && echo lab; }',
+                         'kw-tool-sandbox', str(receipt), EXPECTED_CONTEXT='approved')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('no tool-check Job record', result.stderr)
+            self.assertNotIn('delete', result.stderr)
 
     def test_ambiguous_platform_selection_stops_before_diagnostics(self):
         for names in ('', 'one\ntwo'):
