@@ -20,7 +20,7 @@ Use the exact approved HTTPS catalog path. Both Jobs reject redirects and use th
 
 - StorageClass `example-rwo` and existing platform credential Secrets named in `base/platform.yaml`.
 - Existing `catalog-client` bearer-token Secret for the check Jobs.
-- A verified DNS and TLS path to the operator-owned edge for the catalog platform domain. Use the [Gateway passthrough example](../../networking/gateway-api-external-access/) if it matches your infrastructure.
+- A verified DNS and TLS passthrough path to the operator-owned edge (`kamiwaza-envoy:9443`) for the catalog platform domain.
 - Apply `base/namespace.yaml` before installing the dedicated manager. Use the matching `platformTransport` pins for a source chart.
 - Pull Secret `registry-pull`, the [registry credential](../registry/) `kamiwaza-registry-credentials` (keys `username`, `password`) and a pull-only `model-registry-reader` Docker config in the target namespace. Trust the registry CA and supply every Secret under `spec.secrets.existing` in `base/platform.yaml`.
 - A dedicated disposable manager installed through the [operator quickstart](../quickstart/) with this scenario's `operator-values.yaml`. The values set `adminPolicy.extensions.platformNamespace` and `runtimeNamespace` to `kw-metadata-catalog`, because the chart requires the extension sandbox namespace to be a watched namespace.

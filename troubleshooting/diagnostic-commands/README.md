@@ -159,7 +159,7 @@ kubectl -n "${NS}" logs deployment/frontend -c frontend --tail=50
 
 The operator owns Envoy and its Service. Ready endpoints confirm a backend
 exists, not that public DNS, TLS, or authorization works. Those checks belong
-to the [public access guide](../../networking/gateway-api-external-access/).
+to the [service access guide](../../networking/external-access/#verify-public-access).
 
 ```bash
 kubectl -n "${NS}" get service kamiwaza-envoy

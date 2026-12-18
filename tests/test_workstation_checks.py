@@ -35,12 +35,10 @@ class WorkstationChecks(unittest.TestCase):
                               env=dict(PATH='/usr/bin:/bin', TMPDIR=self.state, EXPECTED_CONTEXT='approved',
                                        KUBECONFIG='/dev/null', **env))
 
-    def test_gateway_collector_and_core_match_the_actual_destination(self):
+    def test_collector_and_core_match_the_actual_destination(self):
         clients = r"""
 NS=kamiwaza-examples; INSTALLATION_RECORD=$TMPDIR/platform; echo '{"platformUID":"platform"}' >"$INSTALLATION_RECORD"
-route_client=(kubectl); api=(kubectl); selector=app; API_TARGET=7777; API_SELECTOR='{"app":"edge"}'; PLATFORM_UID=platform; API_SERVICE_UID=svc; API_DEPLOYMENT_UID=dep
-ENVOY_SERVICE_UID=svc; ENVOY_SELECTOR='{"app":"edge"}'; ENVOY_TARGET=ingress; ENVOY_PORT=9443
-ENVOY_DEPLOYMENT=edge; ENVOY_DEPLOYMENT_UID=dep
+api=(kubectl); selector=app; API_TARGET=7777; API_SELECTOR='{"app":"edge"}'; PLATFORM_UID=platform; API_SERVICE_UID=svc; API_DEPLOYMENT_UID=dep
 collector_receipts=$TMPDIR/collector; printf 'Deployment otel-collector dep\nService otel-collector svc\n' >"$collector_receipts"
 admin=(kubectl); operator=manager; ns=system; MANAGER_RECORD=$TMPDIR/manager; sink_revision=2
 printf '{"deploymentUID":"manager","namespaceUID":"system"}' >"$MANAGER_RECORD"
@@ -63,8 +61,7 @@ kubectl() {
   esac
 }
 """
-        cases = [('networking/gateway-api-external-access', 'envoy_backends() {', '\nshopt', 'envoy_backends', 'ingress', 9443),
-                 ('monitoring/platform-observability', 'COLLECTOR_UID=$(awk', '\nshopt', '', 'otlp-http', 4318),
+        cases = [('monitoring/platform-observability', 'COLLECTOR_UID=$(awk', '\nshopt', '', 'otlp-http', 4318),
                  ('scheduling/multi-zone', 'source ../core-target.sh', '\noriginal=', 'api_pods', 'http', 7777)]
         rs = dict(metadata=dict(uid='rs', ownerReferences=[dict(controller=True, kind='Deployment', uid='dep')]))
         pod = dict(metadata=dict(name='worker', uid='pod', ownerReferences=[dict(controller=True, kind='ReplicaSet', name='rs', uid='rs')]),
@@ -79,12 +76,10 @@ kubectl() {
                 command += 'ORIGINAL_POD_UID=previous; sleep(){ SECONDS=$((SECONDS+181)); }\n'
                 command += guide[guide.index('deadline=$((SECONDS + 180))'):guide.index('recipient=$replacement')+len('recipient=$replacement')]
                 command += '\ntest "$recipient" = "$(collector_id)"'
-            listener = dict(name=name, protocol='TCP', port=port, targetPort='ingress' if name=='ingress' else port)
+            listener = dict(name=name, protocol='TCP', port=port, targetPort=port)
             selector = {'app.kubernetes.io/name':'otel-collector'} if name=='otlp-http' else dict(app='edge')
             service = dict(metadata=dict(uid='svc'), spec=dict(type='ClusterIP', clusterIP='192.0.2.1',selector=selector,ports=[listener]))
             faults = ['none', 'address', 'port', 'family', 'foreign', 'type', 'selector', 'clusterIP', 'externalName']
-            if name=='ingress':
-                faults.extend(['udp', 'pod-udp', 'named', 'unready'])
             if name=='http':
                 faults.extend(['target','named','changed-name'])
             if name == 'otlp-http':
@@ -329,45 +324,6 @@ helm() {
                                     TENANT='other' if failure=='platform' else 'tenant', DEPLOYMENT_UID='other' if failure=='manager' else 'original')
                 self.assertEqual((Path(self.state)/'writes').exists(), failure=='none')
                 self.assertEqual(result.returncode==0, failure=='none', result.stderr)
-
-    def test_tlsroute_waits_for_current_parent_only(self):
-        directory = 'networking/gateway-api-external-access'
-        text = (ROOT / directory / 'README.md').read_text()
-        start = text.index('read -r route route_uid')
-        code = text[text.index('approved_route() {'):text.index('for kind in',text.index('check_listener() {'))] + text[start:text.index('```',start)]
-        clients = r"""
-route_client=(kubectl); route_receipt=$TMPDIR; GATEWAY_NAME=edge; NS=tenant; GATEWAY_CONTROLLER=fixture
-GATEWAY_UID=gateway; PLATFORM_DOMAIN=tenant.example; DNS_TARGET_TYPE=IPAddress; DNS_TARGET=192.0.2.41; touch "$TMPDIR/backends"
-echo '{"name":"platform-tls","protocol":"TLS","port":443,"tls":{"mode":"Passthrough"},"hostname":"tenant.example","allowedRoutes":{"namespaces":{"from":"Same"}}}' >"$TMPDIR/listener.json"
-envoy_backends(){ :; }
-printf 'test\tuid\n' >"$TMPDIR/TLSRoute.uid"
-echo '{"spec":{"hostnames":["tenant.example"],"parentRefs":[{"name":"edge","sectionName":"platform-tls"}],"rules":[{"backendRefs":[{"name":"kamiwaza-envoy","port":9443}]}]}}' >"$TMPDIR/TLSRoute.json"
-sleep(){ SECONDS=$((SECONDS+100)); }
-kubectl(){
-  if [[ $* == *'get gateway '* ]]; then
-    jq -n --arg mode "$MODE" 'def condition($lost): [{type:"Programmed",status:(if $lost then "False" else "True" end),observedGeneration:1}];
-      {metadata:{uid:"gateway",generation:1},spec:{listeners:[{name:"platform-tls",protocol:"TLS",port:443,tls:{mode:"Passthrough"},hostname:"tenant.example",
-        allowedRoutes:(if $mode=="wider" then {namespaces:{from:"All"}} elif $mode=="kinds" then {kinds:[{kind:"HTTPRoute"}]} else {} end)}]},
-       status:{addresses:(if $mode=="empty" then [] elif $mode=="multiple" then [{value:"192.0.2.41"},{value:"192.0.2.42"}] else [{type:"IPAddress",value:(if $mode=="address" then "192.0.2.42" else "192.0.2.41" end)}] end),
-       conditions:condition($mode=="gateway"),listeners:[{name:"platform-tls",conditions:condition($mode=="listener")} ]}}'
-    return
-  fi
-  if [[ ! -e $TMPDIR/pending ]]; then touch "$TMPDIR/pending"; jq '.metadata={uid:"uid",generation:2}' "$TMPDIR/TLSRoute.json"; return; fi
-  local phase=$MODE
-  if [[ $MODE == withdrawn && ! -e $TMPDIR/accepted ]]; then touch "$TMPDIR/accepted"; phase=ready; fi
-  jq -n --slurpfile approved "$TMPDIR/TLSRoute.json" --arg mode "$phase" '{spec:($approved[0].spec | if $mode=="backend" then .rules[0].backendRefs[0].name="other" else . end),metadata:{uid:(if $mode=="replacement" then "other" else "uid" end),generation:2},status:{parents:[{controllerName:"fixture",parentRef:{name:"edge",sectionName:"platform-tls"},conditions:(["Accepted","ResolvedRefs"] | map({type:.,status:(if $mode=="withdrawn" and .=="Accepted" then "False" else "True" end),observedGeneration:(if $mode=="stale" then 1 else 2 end)}) + [{type:"PreviouslyAccepted",status:"True",observedGeneration:2}])}]}}'
-}
-"""
-        for mode in ('ready','stale','replacement','backend','withdrawn','gateway','listener','empty','multiple','address','wider','kinds'):
-            result = self.guide(directory, clients + code, MODE=mode)
-            self.assertEqual(result.returncode==0, mode=='ready', result.stderr)
-            if mode=='ready':
-                self.assertIn('Verified DNS target: IPAddress\t192.0.2.41',result.stdout)
-            else:
-                self.assertNotIn('Verified DNS target:',result.stdout)
-            if mode=='stale':
-                self.assertIn('ResolvedRefs',result.stderr)
-                self.assertIn(self.state,result.stderr)
 
     def test_eviction_needs_progress_after_submission(self):
         directory = 'scheduling/multi-zone'

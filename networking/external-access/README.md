@@ -29,7 +29,7 @@ Stop the port-forward after the check. This verifies the edge without changing D
 
 ## Verify public access
 
-Configure an [administrator-owned front door](../gateway-api-external-access/) to port `9443`. Repeat the two requests against public DNS without `--connect-to`. Confirm authenticated access and anonymous denial on a restricted route.
+Configure an administrator-owned front door, such as a load balancer, ingress or Gateway, that passes TLS through to `kamiwaza-envoy:9443`. These examples do not prescribe one. Repeat the two requests against public DNS without `--connect-to`. Confirm authenticated access and anonymous denial on a restricted route.
 
 ## Backend diagnostics
 

@@ -1,6 +1,6 @@
 # Scenario verification status
 
-**47 scenarios and 4 supporting guides.** These checks do not qualify a release. The native tests used a three-node development installation reporting platform version `1.3.0`, not a signed `1.5.0` installation. They do not establish FIPS compliance or cold pulls of all images.
+**46 scenarios and 4 supporting guides.** These checks do not qualify a release. The native tests used a three-node development installation reporting platform version `1.3.0`, not a signed `1.5.0` installation. They do not establish FIPS compliance or cold pulls of all images.
 
 **Runtime** means an observed result. **Dry run** means the API evaluated the request without persisting it. **Native** identifies the development installation above. **Lab** identifies an earlier environment. **Kind** identifies an isolated Kubernetes 1.36.1 installation with synthetic data, development images and a locally built manager. **Offline** means a render, a focused test or a contract review.
 
@@ -22,6 +22,8 @@ Of 63 previous entries, 12 were retired, not passed:
 - The regional Bedrock override is obsolete. Use the [hosted provider inputs](models/hosted-provider/#choose-one-variant) for the Region. The native check stopped at the missing credential.
 - The historical Helmfile trust guide, demonstration PKI, edge anchor, extensions overview, trust webhook, external model proof of concept, ingress override and two offline Kaizen patches do not apply to the operator. Use [CA trust](security/tls-trust/), [egress](security/egress/) and [external TLS](security/external-edge/).
 - The privileged debug Pod required broad access. Use [scoped diagnostics](troubleshooting/diagnostic-commands/) instead.
+
+On 2026-12-18 the Gateway access scenario and the `rejected-gateway-route` diagnosis case were also retired, not passed. The front door in front of `kamiwaza-envoy:9443` belongs to the administrator, and the operator does not depend on a Gateway implementation. Internal Gateway runs had passed, but public DNS, an external listener and browser sign-in were never verified. [Service access](networking/external-access/#verify-public-access) keeps the public check without prescribing a front door.
 
 ## Independent review record
 
@@ -246,7 +248,6 @@ All 12 checks in their own namespaces allowed access. All 36 checks against the 
 
 - **Dry run (native):** The API rejected `Running` and accepted `running`. Neither request changed a resource.
 - **Runtime (native):** A missing digest produced `ImagePullBackOff` and a 99-GPU request produced `NoFit`. Both reached Ready after targeted repairs without forced ownership. Neither fixture serves a model.
-- **Runtime (native):** An isolated `TLSRoute` reported `NoMatchingListenerHostname`, then `Accepted=True` and `ResolvedRefs=True` after repair.
 - **Runtime (Kind):** The [missing-Secret check](operator/failure-diagnosis/#missing-secret) changed from `ProviderCredentialPending` to `HostedByProvider` when the test Secret appeared. The missing image produced `ImagePullBackOff`; the reviewed development image restored Ready.
 - **Runtime (Kind):** Before the scheduler fix, a 99-GPU request stayed `Pending` despite a pure capacity shortage. With the local fix, the same object reported `NoFit`, reason `insufficient_capacity`, and `requestedGPUCount: 99`. Removing only the two GPU fields restored Ready. No GPU or inference was used.
 
@@ -324,18 +325,6 @@ With the receiver offline, the connector held one queued entry before and after 
 **Placement:** Both storage classes used `WaitForFirstConsumer`. The selectors found two Ready API Pods, three etcd members and one relationship-store Pod. No schedulable node had a zone label.
 
 **Still requires:** Three real zones, volume placement, disruption and recovery. Three unlabelled nodes are not three zones.
-
-### [Gateway access](networking/gateway-api-external-access/)
-
-**Runtime (native):** Internal Gateway programmed, TLSRoute accepted and references resolved. Verified TLS passthrough to 9443, discovery, authenticated 200 and anonymous 401.
-
-**Follow-up (native):** A separate internal Gateway returned frontend and discovery 200 and anonymous 401. After Helm rollback, the port 9443 policy still included the test namespace. Removing only that entry restored the original source list.
-
-**Patched manager (native):** Connections from a fresh namespace to port 9443 failed before approval. After approval, two requests verified TLS and received HTTP 401. After withdrawal, both connections failed again.
-
-The patched manager restored the original rules on the same NetworkPolicy without manual edits. The test then restored the original manager. That build still needs the fix.
-
-**Still requires:** Public DNS, an external listener and browser sign-in.
 
 ### [Controlled egress](networking/controlled-outbound-access/)
 

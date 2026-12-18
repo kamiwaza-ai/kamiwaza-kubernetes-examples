@@ -20,7 +20,6 @@ SCENARIOS = {
     "multi-tenancy/tomo-shared-workrooms",
     "networking/controlled-outbound-access",
     "networking/external-access",
-    "networking/gateway-api-external-access",
     "operations/apply-overrides-reinstall",
     "operations/backup-restore",
     "operator/adoption",

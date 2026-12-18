@@ -27,7 +27,7 @@ Use the installation commands only for fresh creation. For an existing platform 
 ## Prerequisites
 
 - Use the Kubernetes version, certificates, and release inputs from the [quickstart](../quickstart/).
-- For external access, use an [administrator-owned front door](../../networking/gateway-api-external-access/) to the owned Envoy edge.
+- For external access, an administrator-owned front door that passes TLS through to the owned Envoy edge on `kamiwaza-envoy:9443`.
 - The Prometheus Operator CRDs, because `platform.yaml` requests `spec.observability.metricsDiscovery: Enabled` and `adminPolicy.observability.monitoring.allowed` is `true`.
 - Nodes that carry the label `topology.kubernetes.io/zone`.
 - A StorageClass. Replace `example-rwo` in both files.

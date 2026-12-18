@@ -1,6 +1,6 @@
 # Condition-driven failure diagnosis
 
-> [Image, placement and route repairs passed. The identity case requires a dedicated manager.](../../VERIFICATION.md#failure-diagnosis)
+> [Image and placement repairs passed. The identity case requires a dedicated manager.](../../VERIFICATION.md#failure-diagnosis)
 
 Before using these manifests, [prepare release images](../../README.md#prepare-release-images) in a private copy. For image-pull failure only, confirm the all-zero fault digest is missing in the approved repository and the signed repair image is available. Stop if any image or allowed prefix still uses `registry.example.invalid/`.
 
@@ -12,7 +12,7 @@ Introduce one declarative fault at a time on an installed platform. Diagnose it 
 
 ## Grounded design
 
-Start with the resource that reports the fault. Look for `ErrImagePull` or `Unschedulable` on the model and `NoMatchingListenerHostname` on the administrator's `TLSRoute`. Platform readiness does not establish route acceptance.
+Start with the resource that reports the fault. Look for `ErrImagePull` or `Unschedulable` on the model.
 
 - `KamiwazaPlatform` (`platform.kamiwaza.ai/v1alpha1`) reports the `Ready`, `Progressing`, `Blocked`, `PrerequisitesReady`, and `UpgradePreflightReady` conditions, one `status.components[]` entry for each component with `state` and `reason`, and `status.capabilities[]`.
 - `ModelDeployment` (`serving.kamiwaza.io/v1alpha1`) reports a `Ready` condition and a derived `status.phase`: `Ready`, `Pending`, `Failed`, or `NoFit`. The `Ready` condition is the source of truth. The phase exists for Core, which waits on it (ADR-0064).
@@ -22,7 +22,7 @@ Start with the resource that reports the fault. Look for `ErrImagePull` or `Unsc
 
 - A platform installed through Helm, as in the [operator quickstart](../quickstart/), with `KamiwazaPlatform` reporting `Ready=True`.
 - Access to create, get, watch, patch and delete your model fixtures, inspect their Pods and read Events. Only the missing-Secret repair needs permission to create, get and delete its credential Secret.
-- For the platform cases: Helm access to the platform and operator releases. Use a disposable installation or obtain explicit approval before changing platform readiness. The route case needs a separate test Gateway and permission to manage its test `TLSRoute`.
+- For the platform cases: Helm access to the platform and operator releases. Use a disposable installation or obtain explicit approval before changing platform readiness.
 - No GPU, external identity provider, or provider account is necessary. The cases use deliberately absent resources.
 
 Set the inputs once:
@@ -37,7 +37,7 @@ Confirm the approved namespace. The platform cases separately require release id
 
 ## Observation order
 
-Run only the section for your case. For model-only work, use the model list, authorized model Pods and Events. Do not request platform, release or route access.
+Run only the section for your case. For model-only work, use the model list, authorized model Pods and Events. Do not request platform or release access.
 
 ```bash
 # Only after the platform case setup: platform conditions and components.
@@ -58,10 +58,8 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" events --types=Warning
 ```
 
 ```bash
-# Platform cases: owned children and routes.
+# Platform cases: owned children.
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get deployment,statefulset,job,pod,pvc
-# For the Gateway case only:
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get gateway,tlsroute
 
 # Warning Events.
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" events --types=Warning
@@ -199,10 +197,9 @@ export OPERATOR_CHART=oci://registry.example.com/kamiwaza-platform-operator
 export OPERATOR_CHART_VERSION=0.1.0
 ```
 
-| Case                         | Fault                                                 | Expected evidence                                                                                                            | Classification                                                             |
-| ---------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `storage-class-not-allowed`  | `spec.storage.statefulClassName` outside admin policy | Component `statefulStorage` has state `Blocked` and reason `StorageClassNotAllowed`. Platform `Ready=False`.                 | Terminal input. Only a changed class or a changed admin policy repairs it. |
-| `rejected-gateway-route`     | Test route hostname differs from the listener         | Its `TLSRoute` parent reports `Accepted=False`, reason `NoMatchingListenerHostname`.                                         | Correct the route hostname.                                                |
+| Case                         | Fault                                                 | Expected evidence                                                                                                           | Classification                                                             |
+| ---------------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `storage-class-not-allowed`  | `spec.storage.statefulClassName` outside admin policy | Component `statefulStorage` has state `Blocked` and reason `StorageClassNotAllowed`. Platform `Ready=False`.                | Terminal input. Only a changed class or a changed admin policy repairs it. |
 | `identity-dependency-outage` | Brokered OIDC provider with an unreachable issuer     | Capability `identityProvider.enterprise-oidc` reports reason `DependencyUnavailable`. `identityAndAccess` is `Progressing`. | Transient. It clears when the issuer answers, with no spec change.         |
 
 ### storage-class-not-allowed
@@ -230,34 +227,6 @@ release_guard "$NS" "$PLATFORM_RELEASE" "$(<"$fault/platform.exercise")"
 helm --kube-context "${EXPECTED_CONTEXT:?}" -n "${NS}" rollback "${PLATFORM_RELEASE}" "$(<"$fault/platform.before")" --timeout=10m
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait kamiwazaplatform "${PLATFORM}" --for=condition=Ready --timeout=15m
 ```
-
-### rejected-gateway-route
-
-Use a disposable, internal Gateway with no other routes. Do not edit a shared listener. Start from [the Gateway example](../../networking/gateway-api-external-access/gateway.yaml). Use the same namespace for the test Gateway, route and Envoy Service. Keep the `platform-tls` listener and a single parent reference.
-
-Create only the Gateway with your approved class, internal Service settings and real platform hostname. Confirm `Programmed=True` and no public exposure. Save just the `TLSRoute` as `route-test.yaml`. Name it `diagnosis-route`, point it at the test Gateway and set its only hostname to `mismatch.example.invalid`.
-
-```bash
-kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "${NS}" create -f route-test.yaml -o jsonpath='{.metadata.uid}{"\n"}'
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait tlsroute/diagnosis-route --timeout=2m \
-  --for=jsonpath='{.status.parents[0].conditions[?(@.type=="Accepted")].reason}'=NoMatchingListenerHostname
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get tlsroute/diagnosis-route -o yaml
-```
-
-Require exactly one parent, the test Gateway and `platform-tls` section. Its `Accepted` condition must be `False` with reason `NoMatchingListenerHostname` and `observedGeneration` equal to `metadata.generation`. A timeout or stale condition is not a pass.
-
-Repair only the test route. Set `spec.hostnames[0]` to the listener hostname in the editor.
-
-```bash
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" edit tlsroute/diagnosis-route
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait tlsroute/diagnosis-route --timeout=2m \
-  --for=jsonpath='{.status.parents[0].conditions[?(@.type=="Accepted")].status}'=True
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait tlsroute/diagnosis-route --timeout=2m \
-  --for=jsonpath='{.status.parents[0].conditions[?(@.type=="ResolvedRefs")].status}'=True
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get tlsroute/diagnosis-route -o yaml
-```
-
-Require the same parent and a new generation. Both conditions must refer to that generation. Delete only the test route and Gateway you created, even if a check fails. Use the [Gateway traffic check](../../networking/gateway-api-external-access/) separately for end-to-end access.
 
 ### identity-dependency-outage
 

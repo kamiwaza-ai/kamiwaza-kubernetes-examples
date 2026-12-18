@@ -1,6 +1,6 @@
 # External edge TLS and client certificates
 
-The operator owns the Envoy edge and its listener policy. The administrator owns any external Gateway, ingress, or load balancer. It forwards TLS to `kamiwaza-envoy:9443`. See the [TLS passthrough example](../../networking/gateway-api-external-access/).
+The operator owns the Envoy edge and its listener policy. The administrator owns any external Gateway, ingress, or load balancer. It forwards TLS to `kamiwaza-envoy:9443`. These examples do not prescribe a front door.
 
 **Verification:** [Client-certificate acceptance, rejection and policy restoration passed on the Envoy ingress listener.](../../VERIFICATION.md#external-edge-mtls) Verify your external TLS passthrough path separately.
 
