@@ -46,7 +46,7 @@ OPERATOR_REVISION=$MANAGER_REVISION
 cd "$private_examples/operator/first-chat" || exit 1
 ```
 
-Use the installed administrator policy as your starting point. Merge only the required changes into a private site file outside the checkout. Preserve issuance, trust and unrelated policy. The sample `PlatformIssued` mode is for a new policy only. Review the rendered difference and record the deployed revision after upgrading. Use [the sample](../../models/local-serving/operator-values.yaml) to add the approved proxy, trust authority and enforcement evidence. Merge lists instead of replacing them. Set a new policy revision.
+Use the installed administrator policy as your starting point. Merge only the required changes into a private site file outside the checkout. Preserve issuance, trust and unrelated policy. The sample `PlatformIssued` mode is for a new policy only. Review the rendered difference and record the deployed revision after upgrading as `EGRESS_REVISION`; the cleanup step requires it. Use [the sample](../../models/local-serving/operator-values.yaml) to add the approved proxy, trust authority and enforcement evidence. Merge lists instead of replacing them. Set a new policy revision.
 
 Apply the overlay to the existing release. This keeps the quickstart's chart
 selection and installed image pins.

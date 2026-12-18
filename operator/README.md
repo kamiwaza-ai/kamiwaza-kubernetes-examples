@@ -55,6 +55,7 @@ Additional scenarios:
 - A dedicated target such as `kamiwaza-examples`; never use an existing `kamiwaza` namespace for smoke tests.
 - Kubernetes `1.34` through `1.37`, matching the chart `kubeVersion` contract.
 - `kubectl` and Helm `4.2` or later.
+- Bash `4.4` or later for the guide commands. They expand arrays that can be empty under `set -u`; on macOS, install a current Bash instead of the system Bash 3.2.
 - Access to a signed operator chart or a reviewed local operator checkout.
 - A dynamic RWO StorageClass.
 - A cert-manager `ClusterIssuer` for quickstart certificates. The quickstart does not require a Gateway.

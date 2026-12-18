@@ -232,7 +232,8 @@ remove_created() {
   current=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get "$2" --ignore-not-found -o jsonpath='{.metadata.uid}')
   [[ -n $current ]] || return 0
   test "$current" = "${uid:?}"
-  jq -n --arg uid "$uid" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
+  # A raw Job delete orphans its Pods unless the request names a propagation policy.
+  jq -n --arg uid "$uid" '{apiVersion:"v1",kind:"DeleteOptions",propagationPolicy:"Background",preconditions:{uid:$uid}}' |
     kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s delete --raw "$3" -f - >/dev/null
   kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples wait --for=delete "$2" --timeout=2m
 }
