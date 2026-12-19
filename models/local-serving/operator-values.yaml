@@ -3,6 +3,15 @@
 # Served-model Pods in the platform namespace have no direct external egress.
 # This fragment approves one enforcing proxy for model artifact downloads.
 # The transport section below needs the transport manager's RBAC.
+#
+# A declared transport section protects CoreToServedModel by default, and the
+# proxy in each served-model Pod admits Core only by X.509 workload identity.
+# Without the hop below, the platform's modelServing component reports
+# WorkloadIdentityRejected and the ModelDeployment waits with
+# WorkloadIdentityPending. SPIFFE IDs use the platform domain as the trust
+# domain when no workload identity trust domain is declared. Replace
+# `kamiwaza-examples.example.com` and `kamiwaza-examples` with your platform
+# domain and namespace.
 rbac:
   transportManager:
     enabled: true
@@ -40,3 +49,14 @@ adminPolicy:
           evidenceRef:
             name: model-egress-proxy-evidence
             key: conformance.json
+    internal:
+      hops:
+        - name: CoreToServedModel
+          transport: PlatformTLS
+          authentication:
+            type: WorkloadIdentityX509
+            maxConnectionAge: 30m
+            workloadIdentityX509:
+              trustDomain: kamiwaza-examples.example.com
+              acceptedIdentities:
+                - spiffe://kamiwaza-examples.example.com/ns/kamiwaza-examples/sa/core-api

@@ -40,7 +40,10 @@ spec:
                 echo "model artifact already matches pinned SHA-256"
                 exit 0
               fi
-              curl -fsSL --retry 3 -o "$model.tmp" \
+              # The operator points CURL_CA_BUNDLE at the platform trust
+              # bundle. curl applies it only to the origin and checks an
+              # HTTPS proxy against --proxy-cacert, so pass the same bundle.
+              curl -fsSL --retry 3 --proxy-cacert "$CURL_CA_BUNDLE" -o "$model.tmp" \
                 "https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/resolve/09816acd5d99df7be770d85ea30822623dab342c/SmolLM2-135M-Instruct-Q4_K_M.gguf"
               echo "$expected  $model.tmp" | sha256sum -c
               mv "$model.tmp" "$model"
