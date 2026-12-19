@@ -417,7 +417,11 @@ The complete settings document matched the original after restoration. The share
 
 **Runtime (native):** The authenticated Core OpenAPI document listed individual grants but none of the three producer operations under `/v1/grants/changes/`.
 
-**Still requires:** Cross-tenant checks and producer-owned plan, apply and removal.
+**Runtime (Kind, cross-tenant):** The lab replaced the realm's two fixed `tenant` and `tenant_id` claims with a mapping from a user attribute for the duration of the check. One owner and one peer signed in to the default tenant and one user signed in to `tenant-b`. Each owner created a persistent workroom. Before any grant, each workroom returned 200 to its owner and 404 to the other three callers, and each listing showed only the caller's own workroom. A same-tenant grant made the peer's request return 200. Cross-tenant grants in both directions did not give access: both requests still returned 404. The default-tenant administrator also received 404 for both workrooms. A user with no tenant claim signed in but received 401 `Unable to resolve tenant` from the workroom API. The realm mappings were then restored.
+
+**Finding:** Core accepted both cross-tenant invitations with 201 and stored an active member row in the inviting tenant. The invitation does not give access, but the inviter's member list then shows the other tenant's user ID and username. Core contains a guard that would reject the invitation into the `tenant-b` workroom, but no code calls it. Core stores no tenant for a local user, so that guard cannot reject the invitation into the default tenant. A deleted user's workroom in a non-default tenant cannot be deleted by the default-tenant administrator.
+
+**Still requires:** Producer-owned plan, apply and removal.
 
 ### [LDAP](security/ldap/)
 
@@ -519,7 +523,11 @@ The Docker host's `earlyoom` journal recorded `SIGTERM` for Grafana and Promethe
 
 **Runtime (Kind):** Three authenticated members saw the same CPU deployment. All belonged to one tenant.
 
-**Still requires:** A deployed Tomo application, two distinct tenants, shared chat and cross-tenant denial.
+**Phase 2 (Kind):** The catalog Tomo 0.10.2 ran against a 32k-context model with two tenants from identity-provider claims. Tenant B's lists omitted every Tenant A agent, conversation and file, and each direct request returned 404; the reverse direction also held. In a Tenant A workroom, a Tomo launched there by a Tenant A administrator served the owner and the collaborator. The collaborator accepted the invitation, read the shared agent, the conversation and the owner's linked file, and completed a turn on the expected model. The owner read the collaborator's linked revision. Tenant B received 404 for the workroom, its Tomo and every resource in it. No Tomo Secret value appeared in Events or logs.
+
+**Findings:** A Global Tomo refuses model turns for a session bound to another workroom, so collaboration needs a deployment in that workroom. Tomo's deployment-wide `shared` file visibility crosses tenants. A `KamiwazaExtension` holds generated credentials in its spec, so the operator no longer aggregates that kind into `view`. Kamiwaza deleted a first workroom launch after two polls of a transient `Degraded` phase; the retry succeeded.
+
+**Still requires:** Browser checks of the same flow and the bundled-monitoring reader.
 
 ### [Health probes](troubleshooting/healthcheck-probe/)
 
