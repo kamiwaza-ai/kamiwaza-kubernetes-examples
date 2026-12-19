@@ -215,7 +215,15 @@ Pause and stop left the same Service with zero endpoints. The route returned `40
 
 All 12 checks in their own namespaces allowed access. All 36 checks against the peer, platform and manager namespaces denied access. Eight complete rules reviews confirmed the scope. Both test namespaces were removed.
 
-**Still requires:** Native distribution to a second approved namespace and cross-scope traffic enforcement.
+**Runtime (Kind):** The manager ran in its own namespace with a Calico network policy enforcer. Adding a second approved namespace published the distribution there with the same digest and policy revision, no owner reference and no authority Secret. The platform stayed `Ready=True`. A tenant administrator bound to `admin` in that namespace could create Deployments there. All 18 checks against the manager and platform namespaces were denied, including both authority Secrets, `pods/exec`, ServiceAccount tokens and impersonation.
+
+A Pod in the tenant namespace that copied the application API's labels could not connect to the application API, the edge, the relational store, the session store or the coordination store. From the platform namespace, the application API and the edge accepted the same probe.
+
+Removing the namespace from all three lists in one revision left the copy behind and raised `TrustDistributionRetained`. During the manager rollout, the old manager briefly reported `EgressTrustForbidden` for about 30 seconds. Restoring the grant for one revision pruned the copy and cleared the advisory. The two-step procedure is now in the example.
+
+With `watchAnyNamespace: true`, the platform stayed `Ready=True`. The manager could list Pods and ConfigMaps in other namespaces but could not read, list, create, update or delete Secrets outside the approved namespace. Returning to the bounded scope removed the cluster-wide read again.
+
+**Still requires:** Nothing in the lab. A site with a different policy enforcer should repeat the traffic checks.
 
 ### [Production secure](operator/production-secure/)
 
@@ -237,7 +245,9 @@ All 12 checks in their own namespaces allowed access. All 36 checks against the 
 
 **Runtime (Kind):** All eight catalog image pins were available. With `PlatformTLS` as the default, enabling the catalog reported `HopUnprotected` before ingestion. Identity, API and web reported `DependencyBlocked`. Withdrawal restored Ready with all nine claim and 17 Secret identities unchanged.
 
-**Still requires:** An approved catalog transport policy, authorized ingest, disable and re-enable, then a query without another ingest. Withdrawal after a policy refusal does not prove data retention.
+A second run used the reviewed policy: `CoreToCatalog` as `ProxyTerminated` with platform-issued workload identity, and the approved `CatalogInternal` plaintext exemption. The platform reached Ready with the catalog enabled. An authorized ingest created a container and a dataset and verified their relationship. Disabling the catalog reached Ready with no catalog Pods. Re-enabling reached Ready again. All three catalog claims and seven catalog Secrets kept the same UIDs through both changes. A query without another ingest then returned the same relationship. The metadata API accepted the application API's workload identity and refused a client without one at the TLS handshake. The run also found that the application API dropped the dataset's container link and that the retrieval streamer had no client identity; both are fixed in the application images it used.
+
+**Still requires:** Restoring a retrieval stream from a data-backed dataset was not exercised.
 
 ### [Retention and recovery](operator/retention-recovery/)
 
@@ -445,7 +455,7 @@ The complete settings document matched the original after restoration. The share
 
 **Runtime (Kind):** One running platform moved through stages 1, 2 and 3 in order, each as a new policy revision over the complete operator values, with authenticated requests through the Envoy edge throughout. Each stage reached Ready. The stage 1 to 2 transition passed 7,455 of 7,455 probes and stage 3 passed 792 of 792. `helm test` passed at stage 3, `core-api` reported `Rollout`, and the trust bundle named the stage 3 revision. Stage 2 first failed: the Core task worker dialed the Ray head by a name its certificate does not carry. The corrected manager fixed it. A lab script error then reapplied pre-migration values for about 1.5 minutes, and the Keycloak restart it caused failed 171 of 1,322 probes outside any stage transition.
 
-**Findings:** Every stage needs `platformIssued.workloadIdentity`, or the relationship store is refused. An enabled metadata catalog is refused under `PlatformTLS`, so the run disabled it. `CoreToObjectStorage` declared `PlatformTLS` in stage 3 still reports `HopUnprotected`, because the operator does not terminate TLS for the pinned object store. `clientIdentityRef` on `CoreToKeyValueStore` has no runtime effect.
+**Findings:** Every stage needs `platformIssued.workloadIdentity`, or the relationship store is refused. An enabled metadata catalog is refused under `PlatformTLS`, so the run disabled it; the [Metadata Catalog](#metadata-catalog) run later passed with `CoreToCatalog` as `ProxyTerminated`. `CoreToObjectStorage` declared `PlatformTLS` in stage 3 still reports `HopUnprotected`, because the operator does not terminate TLS for the pinned object store. `clientIdentityRef` on `CoreToKeyValueStore` has no runtime effect.
 
 **Still requires:** An object store that terminates TLS, so that stage 3 removes the last unprotected Core hop.
 

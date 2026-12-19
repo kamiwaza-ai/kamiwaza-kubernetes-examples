@@ -1,6 +1,6 @@
 # Transport under a strict and a relaxed scope
 
-> [A lab verified bounded distribution only. Shared placement and cluster-wide enforcement remain untested.](../../VERIFICATION.md#transport-scopes)
+> [A Kind lab verified bounded and all-namespace scopes, tenant authorization, cross-namespace traffic denial and two-step narrowing.](../../VERIFICATION.md#transport-scopes)
 
 **Scenario:** the same transport contract on two installations that differ only in how much the manager may see — one namespace, or the whole cluster. Namespace scope and transport policy are separate decisions that have to agree, and this directory is where they meet.
 
@@ -22,6 +22,13 @@ Because a `BackendTLSPolicy` certificate-authority reference is **namespace-loca
 `trust.targetNamespaces` is therefore not a convenience list. Every namespace whose workloads perform protected transport has to appear in it, and it has to be within what the chart's `adminPolicy.allowedTargetNamespaces` approves, which in turn has to be within `manager.watchNamespaces` unless the watch is cluster-wide.
 
 A cross-namespace copy cannot carry an owner reference, so it carries the platform UID, the policy revision, and the content digest instead, with deterministic field ownership. The root finalizer prunes it when the namespace or the platform leaves scope — which means **removing a namespace from the approved list is a deletion**, not a no-op.
+
+The operator can delete only what its grant still reaches. Narrow a namespace out in two policy revisions:
+
+1. Remove it from `trust.targetNamespaces` and keep it in `manager.watchNamespaces` and `adminPolicy.allowedTargetNamespaces`. Wait until the platform reports `Ready=True` at the new revision and the namespace no longer holds the copy.
+2. Remove it from the watch and approved lists.
+
+If one revision removes all three, the grant leaves before the prune runs. The copy stays, and the platform reports advisory `TrustDistributionRetained` with the namespace and the cleanup steps. Restoring the grant for one revision lets the operator prune it.
 
 ## What does not widen with the scope
 
