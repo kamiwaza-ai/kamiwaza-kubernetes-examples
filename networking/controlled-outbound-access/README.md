@@ -23,6 +23,12 @@ requests stay denied.
 - The operator projects the proxy only while the protected proxy evidence is
   current. Without it, the extension reports `EgressEnforcementUnavailable`
   and stays closed.
+- The proxy URL is `https://`, so the client must speak TLS to the proxy and
+  then TLS to the destination inside the tunnel. Python's `urllib` cannot: it
+  sends `CONNECT` in plaintext and the proxy closes the connection. The
+  example therefore opens both TLS sessions itself with the standard `ssl`
+  module. curl needs `--proxy-cacert`, because `CURL_CA_BUNDLE` covers only
+  the destination.
 
 The operator never installs or configures a proxy, mesh, CNI, or DNS policy.
 For the full destination-class vocabulary, see
@@ -33,6 +39,8 @@ For the full destination-class vocabulary, see
 - The [fresh platform quickstart](../../operator/quickstart/) inputs. This
   scenario adds one overlay to release 1.
 - A CNI that enforces Kubernetes NetworkPolicy.
+- A runtime that supports Pod user namespaces. If the runtime refuses the
+  `sysfs` mount, stop. Do not disable `hostUsers: false`.
 - An administrator-owned TLS forward proxy. It listens at
   `egress-proxy.egress-system.svc.cluster.local:3128`. It allows only the
   hosts and ports of `reviewed-echo`, and it verifies names, resolved
@@ -153,7 +161,7 @@ test "$extension_name" = outbound-client
 "${client[@]}" --request-timeout=15s get deployment -l kamiwaza.ai/extension=outbound-client -o json |
   jq -e --arg uid "${extension_uid:?}" '
     [.items[] | select(.metadata.deletionTimestamp==null and any(.metadata.ownerReferences[]?;
-      .controller and .kind=="Extension" and .uid==$uid)) | .spec.template.spec.containers[] | select(.name=="client")] |
+      .controller and .kind=="Extension" and .uid==$uid)) | .spec.template.spec.containers[] | select(.name=="component")] |
     length==1 and (.[0].env | map(.name) | contains(["HTTPS_PROXY","NO_PROXY"]))'
 ```
 
@@ -174,11 +182,13 @@ Verify the Extension container runs with the mapped numeric UID. Require at leas
 ## Failure modes
 
 - Delete the `proxy-conformance` ConfigMap, or let it become older than 24
-  hours. The extension reports `EgressEnforcementUnavailable`. The operator
-  removes the proxy projection, and the extension stays closed. Restore
-  current evidence to recover.
+  hours. The extension reports `EgressEnforcementUnavailable`, and the
+  operator withholds new workload writes. A running workload keeps its
+  proxy path. To stop its traffic immediately, revoke its access in the
+  proxy or the network boundary. Restore current evidence to recover.
 - Change `destinationClassRefs` to a class that policy does not declare. The
-  extension reports `DestinationUndeclared` until the intent changes.
+  extension reports `DestinationUndeclared` until the intent changes. A
+  running workload is not rewritten in the meantime.
 
 ## Cleanup
 
