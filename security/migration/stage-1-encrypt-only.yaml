@@ -11,10 +11,14 @@
 # support, every other internal hop `PlatformTLS`, and egress closed because no
 # destination class is declared.
 #
-# "Smallest" is not one field. The operator raises a platform identity for
-# every Core workload that it terminates, and it refuses (HopUnprotected) a
-# workload when no hop that workload carries names an accepted peer identity.
-# The hops below are the minimum that gives each Core workload one:
+# "Smallest" is not one field. The relationship store serves its protected
+# listener with a platform-issued workload identity, so the operator refuses
+# (HopUnprotected) the store, and everything that depends on it, until
+# `issuance.platformIssued.workloadIdentity` is declared. The operator also
+# raises a platform identity for every Core workload that it terminates, and it
+# refuses (HopUnprotected) a workload when no hop that workload carries names
+# an accepted peer identity. The hops below are the minimum that gives each
+# Core workload one:
 #
 #   core-api, core-tasks, core-raycluster-head  CoreToDistributedCompute
 #   core-retrieval-streamer                     CoreToRetrievalStreamer
@@ -39,6 +43,9 @@ adminPolicy:
   transport:
     issuance:
       mode: PlatformIssued
+      platformIssued:
+        workloadIdentity:
+          source: PlatformIssued
 
     internal:
       defaultTransport: PlatformTLS

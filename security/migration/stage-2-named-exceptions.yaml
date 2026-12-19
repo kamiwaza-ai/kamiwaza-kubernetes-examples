@@ -39,6 +39,8 @@ adminPolicy:
           algorithm: ECDSA
           size: 384
           rotationPolicy: Always
+        workloadIdentity:
+          source: PlatformIssued
 
     trust:
       bundleConfigMapName: kamiwaza-trust-bundle
