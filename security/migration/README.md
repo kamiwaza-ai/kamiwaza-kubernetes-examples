@@ -1,6 +1,6 @@
 # Migration: from an installation with no transport policy to a hardened one
 
-> [The three policies loaded offline. The live transition remains untested.](../../VERIFICATION.md#transport-migration)
+> [All three stages ran in order on a live Kind platform under continuous traffic. No stage transition failed a request.](../../VERIFICATION.md#transport-migration)
 
 **Scenario:** adopt the transport contract on a cluster that is already running, in three stages, without a flag day. Each stage is a values file for the operator release. Render it before you apply it, and go back to the previous values to reverse it.
 
@@ -29,6 +29,14 @@ That is the property to preserve while you migrate. Every stage below is additiv
 
 ### Why stage 1 is more than one field
 
+The relationship store serves its protected listener with a platform-issued workload identity. Without `transport.issuance.platformIssued.workloadIdentity`, the operator refuses the store, and every component that depends on it:
+
+```text
+relationship store protected listener has no workload identity to serve TLS
+```
+
+Every stage therefore declares the workload identity source.
+
 The operator raises a platform identity for every Core workload it terminates. It refuses a workload with `HopUnprotected` when no hop that workload carries names an accepted peer identity:
 
 ```text
@@ -36,7 +44,7 @@ no hop carried by core-api names an accepted workload identity: declare
 verification.x509URISAN.accepted under transport.internal.hops
 ```
 
-`transport.issuance.mode: PlatformIssued` alone loads, but the Core component then blocks on that refusal. Stage 1 therefore declares accepted identities on `CoreToDistributedCompute` and `CoreToRetrievalStreamer`, which covers every Core workload.
+`transport.issuance.mode: PlatformIssued` with only a workload identity source loads, but the Core component then blocks on that refusal. Stage 1 therefore declares accepted identities on `CoreToDistributedCompute` and `CoreToRetrievalStreamer`, which covers every Core workload.
 
 None of the stages declares the Ray internal hop, `DistributedComputeInternal`, so none needs a service mesh. The Ray head still runs; the worker group renders with zero replicas, raises no identity and carries no traffic. This is the Envoy-only installation: the operator edge and the operator's own workload identities protect every hop the platform terminates.
 
@@ -46,6 +54,15 @@ Envoy-only means no Ray worker replicas. The workers use many internal ports tha
 core-raycluster-worker carries Ray's multi-port internal transport, which only
 the declared MeshDelegated posture can protect
 ```
+
+None of the stages declares the metadata catalog hops either. With `defaultTransport: PlatformTLS`, an enabled metadata catalog is refused, because the catalog provider exposes only a plaintext listener:
+
+```text
+Core to catalog requests native PlatformTLS, but this provider exposes only a
+plaintext listener; select ProxyTerminated or replace the provider
+```
+
+Disable the catalog for the migration, or declare `CoreToCatalog` and `CatalogInternal` with a transport the provider supports. The live run disabled it.
 
 PostgreSQL authenticates its clients with SCRAM. The operator refuses a client-certificate authentication type on `CoreToApplicationDatabase` and `InitializationJobToDatastore`, and it requires the same transport on both, because both reach `core-postgres:5432`.
 
@@ -65,9 +82,9 @@ transport, and hop CoreToObjectStorage declares it (PlaintextDenied)
 
 ### Stage 3 fixes what the current operator lets you fix
 
-The diff from stage 2: the plaintext hop is gone because the pinned object-storage version now terminates TLS, renewal replaces the key, and the identity lifetime and bundle limit are stated.
+The diff from stage 2: the plaintext exception is gone, renewal replaces the key, and the identity lifetime and bundle limit are stated.
 
-No exception stays, so the regulated rule set accepts stage 3. A site that adds Ray workers must also add the `MeshDelegated` hop, and the regulated rule set refuses that hop because a mesh is attested, not observed.
+No exception stays, so the regulated rule set accepts stage 3. Declaring `PlatformTLS` on `CoreToObjectStorage` does not make the operator terminate it. The operator does not serve TLS for the pinned object store, so the live platform reports `HopUnprotected` for that hop in stage 3, as it did in stage 1. Treat that advisory as open until the object store terminates TLS itself. A site that adds Ray workers must also add the `MeshDelegated` hop, and the regulated rule set refuses that hop because a mesh is attested, not observed.
 
 Every removed exception was removed because the thing it excused was fixed. Deleting the exceptions without fixing them yields a policy that loads and an installation that does not work.
 
@@ -103,7 +120,9 @@ kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza
   -o jsonpath='{range .status.advisories[*]}{.capability}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
 ```
 
-Expect `HopAttestedOnly` for `DistributedComputeInternal` in every stage, and `PlaintextExceptionActive` for `CoreToObjectStorage` in stage 2. They are advisories, not failures: they are how the exceptions stay counted.
+Expect `PlaintextExceptionActive` for `CoreToObjectStorage` in stage 2. In every stage, expect `HopUnprotected` advisories for the hops the operator does not terminate: `EdgeToBackend`, `CoreToRetrievalStreamer`, `CoreToExtension`, `ExtensionToCore` and `ExtensionToSandbox`, plus `CoreToObjectStorage` outside stage 2. `DistributedComputeInternal`, `CoreToCatalog`, `CatalogInternal` and `CoreToServedModel` report source `Exempt` with `TransportReady`. These are advisories, not failures: they are how the unprotected hops and exceptions stay counted.
+
+`CoreToKeyValueStore` names `clientIdentityRef: core-client` in stages 2 and 3. The operator validates that reference when it loads the policy, but etcd always uses the platform-issued `core-etcd-client-tls` certificate, and nothing issues `kamiwaza-core-client`. The field has no runtime effect on this hop.
 
 ## Verification
 
@@ -143,12 +162,26 @@ The namespace-scope axis is separate and is in [../../operator/transport-scopes/
 
 ## How this example was validated
 
+### Live transition
+
+The three stages were applied in order to one running platform on Kind, each as a private overlay of the complete current operator values with a new policy revision. A client in the cluster sent authenticated requests through the Envoy edge for the whole run.
+
+| Stage | Result                                                                                                                                                                                                                                                                                                                                                            |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | Ready. Without the workload identity source, the relationship store and everything depending on it were refused with `HopUnprotected`, and an enabled catalog was refused with `HopUnprotected`.                                                                                                                                                                  |
+| 2     | First attempt: probes 7,455 of 7,455 succeeded, but the Core task worker restarted repeatedly and the platform never became Ready. It connected to the Ray head by the short Service name, which the head certificate does not name. With the corrected manager, stage 2 became Ready with every Deployment and StatefulSet available and no task worker restart. |
+| 3     | Ready about 2.5 minutes after apply. Probes 792 of 792 succeeded. `helm test` passed. `core-api` reported reload class `Rollout`, and the trust bundle named the stage 3 policy revision.                                                                                                                                                                         |
+
+The manager roll that carried the task worker correction briefly reapplied pre-migration values, through an error in the lab script. The resulting Keycloak restart caused the only failed probes of the run, 171 of 1,322, before stage 2 was reapplied. No stage transition caused a failed request.
+
+### Offline load
+
 Each stage was rendered with `helm template` of the operator chart, on top of the quickstart `operator-values.yaml`. The rendered policy document was then loaded with the operator's own loader, `adminpolicy.LoadPolicy`, which applies the Full rules. The regulated column comes from `Policy.ValidateCrossReferences` with the regulated profile. The runtime column comes from the Core and data reconcilers' own checks (`identityRequest` per Core workload, and `validateNativeTransport`), called with the loaded policy.
 
-| File                            | Full load | Regulated rules                                           | Core and data runtime checks |
-| ------------------------------- | --------- | --------------------------------------------------------- | ---------------------------- |
-| `stage-1-encrypt-only.yaml`     | accepted  | refused, `HopUnprotected` on `DistributedComputeInternal` | no refusal                   |
-| `stage-2-named-exceptions.yaml` | accepted  | refused, `PlaintextDenied` on `CoreToObjectStorage`       | no refusal                   |
-| `stage-3-regulated.yaml`        | accepted  | refused, `HopUnprotected` on `DistributedComputeInternal` | no refusal                   |
+| File                            | Full load | Regulated rules                                     | Core and data runtime checks |
+| ------------------------------- | --------- | --------------------------------------------------- | ---------------------------- |
+| `stage-1-encrypt-only.yaml`     | accepted  | accepted                                            | no refusal                   |
+| `stage-2-named-exceptions.yaml` | accepted  | refused, `PlaintextDenied` on `CoreToObjectStorage` | no refusal                   |
+| `stage-3-regulated.yaml`        | accepted  | accepted                                            | no refusal                   |
 
 The same runtime checks refuse `transport.issuance.mode: PlatformIssued` alone with `HopUnprotected` on `core-api`, `core-raycluster-head`, `core-raycluster-worker`, and `core-retrieval-streamer`. That result is why stage 1 declares hops.

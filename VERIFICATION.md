@@ -443,7 +443,11 @@ The complete settings document matched the original after restoration. The share
 
 **Offline:** The Full profile accepted all three stages. With the Ray internal hop removed, the Regulated rules accepted stages 1 and 3 and rejected stage 2 with `PlaintextDenied` on `CoreToObjectStorage`.
 
-**Still requires:** Staged runtime transition without exposure or outage. The lab had no approved stage 2 plaintext exception.
+**Runtime (Kind):** One running platform moved through stages 1, 2 and 3 in order, each as a new policy revision over the complete operator values, with authenticated requests through the Envoy edge throughout. Each stage reached Ready. The stage 1 to 2 transition passed 7,455 of 7,455 probes and stage 3 passed 792 of 792. `helm test` passed at stage 3, `core-api` reported `Rollout`, and the trust bundle named the stage 3 revision. Stage 2 first failed: the Core task worker dialed the Ray head by a name its certificate does not carry. The corrected manager fixed it. A lab script error then reapplied pre-migration values for about 1.5 minutes, and the Keycloak restart it caused failed 171 of 1,322 probes outside any stage transition.
+
+**Findings:** Every stage needs `platformIssued.workloadIdentity`, or the relationship store is refused. An enabled metadata catalog is refused under `PlatformTLS`, so the run disabled it. `CoreToObjectStorage` declared `PlatformTLS` in stage 3 still reports `HopUnprotected`, because the operator does not terminate TLS for the pinned object store. `clientIdentityRef` on `CoreToKeyValueStore` has no runtime effect.
+
+**Still requires:** An object store that terminates TLS, so that stage 3 removes the last unprotected Core hop.
 
 ### [Rotation and drain](security/rotation-drain/)
 
