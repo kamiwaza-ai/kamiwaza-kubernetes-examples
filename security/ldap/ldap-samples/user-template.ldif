@@ -1,5 +1,5 @@
 # Copy this block, replace placeholders, save as e.g. my-user.ldif.
-# Apply with ldapmodify — see ../docs/OPERATOR_GUIDE.md §8.
+# Apply with ldapmodify — see ../docs/OPERATOR_GUIDE.md §9, Adding users.
 #
 # The optional "demo-engineering" block only works if cn=demo-engineering exists.
 #

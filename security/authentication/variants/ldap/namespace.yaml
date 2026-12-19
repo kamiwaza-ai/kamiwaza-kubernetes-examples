@@ -1,6 +1,0 @@
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: kw-auth-ldap
-  labels:
-    pod-security.kubernetes.io/enforce: restricted

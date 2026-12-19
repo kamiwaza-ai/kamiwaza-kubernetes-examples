@@ -1,4 +1,4 @@
-# Values for release 2, the kamiwaza-platform-operator chart.
+# Values for release 1, the kamiwaza-platform-operator chart.
 #
 # Helm merges these values over the chart defaults. Keys this file does not
 # name keep their chart default. Every key here is in the chart's
@@ -23,13 +23,6 @@ adminPolicy:
     allowedClassNames:
       - example-rwo
     allowedSharedClassNames: []
-  routing:
-    gateway:
-      # The administrator-owned Gateway. An empty namespace selects the
-      # platform namespace. The listener named by sectionName serves HTTPS.
-      name: kamiwaza-gateway
-      namespace: ""
-      sectionName: https
   trust:
     # The operator requests platform certificates from this cert-manager
     # issuer. The administrator installs cert-manager and the issuer.
@@ -40,7 +33,7 @@ adminPolicy:
       name: example-ca
   domains:
     allocationMode: ExplicitAllowlist
-    # Replace with the DNS name routed to the administrator-owned Gateway.
+    # Replace with the platform DNS name used for TLS certificates.
     allowedDomains:
       - kamiwaza-examples.example.com
     allowedSuffixes: []
@@ -48,18 +41,12 @@ adminPolicy:
     # The platform chart pins every image by digest. This policy refuses an
     # image that names no digest or comes from another repository.
     requireDigests: true
+    # Replace this example with prefixes from the selected image inventory.
     allowedRepositoryPrefixes:
-      - ghcr.io/kamiwaza-internal/
-      - cgr.dev/kamiwaza/
-    # The Secret the administrator creates in the platform namespace. No
-    # registry credential belongs in a values file.
+      - registry.example.com/kamiwaza/
+    # Only the signer in the manager namespace uses this infrastructure credential here.
     pullSecretNames:
       - kamiwaza-image-pull
-  # The Secret that holds the signed license file. Remove this block only for
-  # an application build that does not enforce a license.
-  license:
-    secretName: kamiwaza-license
-    fileKey: license.lic
   extensions:
     platformNamespace: kamiwaza-examples
     runtimeNamespace: kamiwaza-examples
@@ -68,5 +55,3 @@ adminPolicy:
   operations:
     adoptionAllowed: false
     deleteAllAllowed: false
-    genericSecretRotationAllowed: false
-    approvedForwardOnlyUpgradeTargets: []

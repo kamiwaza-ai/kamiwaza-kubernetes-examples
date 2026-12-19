@@ -1,5 +1,7 @@
 # Manager placement and namespace scope
 
+> [The same manager switched to all-namespace watch and back. Authorization checks passed in each mode.](../../VERIFICATION.md#namespace-scopes)
+
 Choose where the shared manager runs and which namespaces it can watch. Placement, watch scope, and target mutation authority are separate administrator decisions.
 
 **Tags:** #operator #rbac #namespaces #multi-tenant
@@ -25,48 +27,71 @@ manager rollout. Never install a second manager to change watch scope.
 
 ## Same-namespace manager
 
-Select `same-namespace-values.yaml` during the canonical installation or a
-reviewed chart upgrade.
+Install the manager in `kamiwaza-examples` with `same-namespace-values.yaml`.
+A values change cannot move an existing Helm release to another namespace.
+Use a fresh installation to test a different placement.
 
 Platform namespace users who can modify Deployments, ServiceAccounts, Roles, RoleBindings, ConfigMaps, or Leases may also be able to alter manager authority. Use separate placement when tenant users must not administer the operator.
 
 ## Separate manager with bounded targets
 
-The cluster administrator creates every target namespace first:
+The cluster administrator creates each missing target namespace first. For an existing namespace, verify its UID against the installation record. Do not adopt an unfamiliar namespace.
 
 ```bash
-kubectl create namespace kamiwaza-examples --dry-run=client -o yaml | kubectl apply -f -
-kubectl create namespace kamiwaza-examples-tenant --dry-run=client -o yaml | kubectl apply -f -
+kubectl --context "${EXPECTED_CONTEXT:?}" create namespace kamiwaza-examples
+kubectl --context "$EXPECTED_CONTEXT" create namespace kamiwaza-examples-tenant
 ```
 
 Update the shared release with `bounded-values.yaml` through the chart upgrade
 workflow.
 
-The chart creates one RoleBinding in each watched namespace. The manager has no wildcard or cluster-scoped target permissions in this mode.
+The chart creates a target RoleBinding in each watched namespace. The bounded manager has no cluster-wide target permissions.
 
 ## All-namespace watch
 
-Use only after reviewing the expanded read authority:
+Review the expanded read authority first. The cluster-wide cache can read Pod specifications, ConfigMaps and other workload metadata outside the target list. Do not store credentials in those objects.
 
-Update the shared release with `all-namespaces-values.yaml` through the chart
-upgrade workflow.
+Create both target namespaces first. Update the shared release with `all-namespaces-values.yaml` through the chart upgrade workflow.
 
-This mode uses a cluster-wide cache and a non-sensitive ClusterRole. Secret mutation remains namespaced and limited to approved targets. It is not a fallback for a missing RoleBinding in bounded mode.
+Keep Secret access and workload changes inside the approved namespaces. Do not widen the watch to repair a missing RoleBinding.
 
 ## Verify the selected boundary
 
+Set `MANAGER_NS` to the release namespace. Set `OUTSIDE_NS` to an existing test namespace outside both the manager namespace and the target list. Use an administrator account that can impersonate the manager.
+
 ```bash
-kubectl -n kamiwaza-examples-system get deployment,serviceaccount,role,rolebinding
-kubectl -n kamiwaza-examples get role,rolebinding
-kubectl auth can-i --as=system:serviceaccount:kamiwaza-examples-system:kamiwaza-platform-operator \
-  get kamiwazaplatforms.platform.kamiwaza.ai -n kamiwaza-examples
-kubectl auth can-i --as=system:serviceaccount:kamiwaza-examples-system:kamiwaza-platform-operator \
-  get nodes
-kubectl auth can-i --as=system:serviceaccount:kamiwaza-examples-system:kamiwaza-platform-operator \
-  create pods/exec -n kamiwaza-examples
+set -euo pipefail
+k=(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s)
+operator=kamiwaza-platform-operator
+ns=kamiwaza-examples
+"${k[@]}" -n "${MANAGER_NS:?}" rollout status "deployment/$operator" --timeout=5m
+sa=$("${k[@]}" -n "$MANAGER_NS" get deployment "$operator" -o jsonpath='{.spec.template.spec.serviceAccountName}')
+as_manager="system:serviceaccount:$MANAGER_NS:${sa:?}"
+"${k[@]}" -n "$ns" get kamiwazaplatform kamiwaza \
+  -o jsonpath='{.status.controllerNamespace}{"\t"}{.status.watchAnyNamespace}{"\t"}{.status.adminPolicyRevision}{"\n"}'
+check() {
+  local expected=$1 result status=0
+  shift
+  result=$("${k[@]}" auth can-i --as="$as_manager" "$@") || status=$?
+  printf '%s: %s\n' "$*" "$result"
+  if [[ $expected == yes ]]; then
+    [[ $status == 0 && $result == yes ]]
+  else
+    [[ $status == 1 && $result == no ]]
+  fi
+}
+check yes get kamiwazaplatforms.platform.kamiwaza.ai -n "$ns"
+check no get nodes
+check no create pods/exec -n "$ns"
+check no get secrets -n "${OUTSIDE_NS:?}"
+check no list secrets -n "$OUTSIDE_NS"
+check no create secrets -n "$OUTSIDE_NS"
+check no patch deployments.apps -n "$OUTSIDE_NS"
 ```
 
-For a separately placed bounded manager, the first authorization check must return `yes`; the Node and `pods/exec` checks must return `no`. Adjust the ServiceAccount namespace in these checks for same-namespace placement.
+Compare the reported namespace, watch mode and policy revision with the approved values. Require a current `Ready=True` condition. An API error does not prove denial.
+
+Run `check yes watch modeldeployments.serving.kamiwaza.io -n "$OUTSIDE_NS"` only for all-namespace watch. For either bounded mode, run the same check with `no`. Repeat the checks after you restore the original scope.
 
 ## Invariants
 

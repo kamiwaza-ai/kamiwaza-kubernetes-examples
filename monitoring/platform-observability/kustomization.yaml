@@ -3,4 +3,3 @@ kind: Kustomization
 resources:
   - collector.yaml
   - dashboard.yaml
-  - telemetry-check.yaml

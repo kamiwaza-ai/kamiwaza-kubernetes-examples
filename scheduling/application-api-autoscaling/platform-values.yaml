@@ -1,7 +1,7 @@
-# Overlay for release 3, the kamiwaza-platform chart.
+# Overlay for release 2, the kamiwaza-platform chart.
 #
-# Pass this file after ../../operator/quickstart/platform-values.yaml. Helm
-# merges maps, so every other key keeps its quickstart value.
+# Follow ../../operations/apply-overrides-reinstall/ for the installed release.
+# Use its saved current.yaml as the baseline and reconcile lists before applying.
 spec:
   scaling:
     components:

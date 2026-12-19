@@ -1,9 +1,7 @@
 # Helm values for Loki (log aggregation backend for Grafana).
 #
-# Install:
-#   helm repo add grafana https://grafana.github.io/helm-charts
-#   helm upgrade --install loki grafana/loki --version 7.3.0 \
-#   -n monitoring --create-namespace -f loki-values.yaml
+# Follow “Optional cluster-wide logs on a dedicated cluster” in README.md.
+# Use only after its approval and conflict checks.
 
 deploymentMode: SingleBinary
 

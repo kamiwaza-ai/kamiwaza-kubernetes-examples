@@ -35,6 +35,10 @@ adminPolicy:
   transport:
     issuance:
       mode: AdministratorSupplied
+      # Clear the PlatformIssued settings that base values such as
+      # operator/production-secure set. Helm keeps them otherwise, and the
+      # loader refuses the policy with IssuanceModeUnsatisfied.
+      platformIssued: null
       administratorSupplied:
         # Two authority roles, never one. A leaked client-authority key must not
         # be able to mint a server identity, and revoking client trust must not
@@ -98,11 +102,6 @@ adminPolicy:
               trustDomain: kamiwaza-examples.example.com
               acceptedIdentities:
                 - spiffe://kamiwaza-examples.example.com/ns/kamiwaza-examples/sa/core-api
-        - name: DistributedComputeInternal
-          transport: MeshDelegated
-          evidenceSource: AdminAttested
-          authentication:
-            type: None
 
     egress:
       deniedNetworks:

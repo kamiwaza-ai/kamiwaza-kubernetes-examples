@@ -23,8 +23,9 @@
 # means removing the annotation and setting it once more, which is the
 # acknowledgement that the first one finished.
 #
-# Both respect `maintenanceWindows`. A request made outside the window is
-# deferred to the next one and reported as deferred, never skipped.
+# Both respect the platform's `spec.certificates.maintenanceWindows`. A
+# request made outside the window is deferred to the next one and reported as
+# deferred, never skipped.
 #
 # Rotation is not revocation. An identity issued under the retiring authority
 # stays valid until that anchor is dropped in phase 3, and phase 3 waits for

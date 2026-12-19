@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Declarative read-only LDAP user federation for Keycloak (kamiwaza realm) against the lab directory. See ../docs/OPERATOR_GUIDE.md. apply-keycloak-ldap.sh creates or updates the LDAP provider, the mappers in mappers[], and the group to realm role mappings in group_role_mappings. Mappers project directory attributes and directory group membership only; no mapper manufactures a group or a role the directory does not state.",
+  "description": "Declarative read-only LDAP user federation for Keycloak (kamiwaza realm) against the lab directory. See ../docs/OPERATOR_GUIDE.md. apply-keycloak-ldap.sh creates the LDAP provider, the mappers in mappers[], and the group to realm role mappings in group_role_mappings. Mappers project directory attributes and directory group membership only; no mapper manufactures a group or a role the directory does not state.",
   "realm": "kamiwaza",
   "ldap_provider": {
     "name": "Enterprise LDAP",

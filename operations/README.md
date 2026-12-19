@@ -11,7 +11,7 @@ verification steps.
 | Procedure                                                  | When to use                                                                   |
 | ---------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | [`apply-overrides-reinstall/`](apply-overrides-reinstall/) | Apply a configuration change through the Helm releases, reinstall, uninstall. |
-| [`backup-restore/`](backup-restore/)                       | Back up the databases and etcd, prove the backup, recover from volumes.       |
+| [`backup-restore/`](backup-restore/)                       | Check logical database backups and plan separate snapshot recovery.           |
 
 ## Related
 

@@ -1,5 +1,7 @@
 # Controlled platform upgrade
 
+> [Blocked: the signed 1.3.0 target rejects the required confirmation.](../../VERIFICATION.md#controlled-upgrade)
+
 Request the exact supported forward upgrade and observe preflight, versioned
 Jobs, and staged convergence.
 
@@ -12,14 +14,22 @@ source with active KubeRay `1.6.2` is blocked. No pair has a reviewed reverse
 migration, so no rollback of `spec.version` across a datastore migration is
 supported.
 
+**Not verified end to end:** This procedure needs the exact published source,
+a tested restore, and a healthy target. Do not run it against a fresh
+quickstart or a synthetic source.
+
 The commands use `kamiwaza-examples` for an isolated rehearsal. Replace it only
 after selecting and recording the reviewed production namespace.
 
 ## Prerequisites
 
-- The three Helm releases from the [quickstart](../quickstart/), with the
-  values files copied to `operator-values.local.yaml` and
-  `platform-values.local.yaml`.
+- Both releases with their complete local values. Use the [quickstart](../quickstart/)
+  for setup only. Its `1.5.0` inputs do not match this edge.
+- **Stop with the published `v1.3.0` artifacts.** The platform chart rejects
+  `spec.upgradeConfirmation` and the operator chart's CRD lacks the field.
+  Require a signed target pair that accepts and serves the confirmation
+  before upgrading either release. Do not remove the confirmation or change
+  a chart's version to proceed.
 - [Adoption](../adoption/) of the supported source is complete, or the source
   installation already satisfies the published ownership contract.
 - A current backup exists outside the cluster, including recovery credentials.
@@ -32,70 +42,61 @@ edge and the migration digest in the installed release compatibility artifact.
 
 ```bash
 cat "${OPERATOR_RELEASE_DIR}/dist/compatibility.json"
-kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
   -o custom-columns=DESIRED:.spec.version,CURRENT:.status.currentVersion,TRANSITION:.status.activeTransition.type
-kubectl -n kamiwaza-examples get deployment extension-operator kuberay-operator \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get deployment extension-operator kuberay-operator \
   --ignore-not-found
 ```
 
 The exact source revision, the legacy extension-controller handoff, and the
 KubeRay tombstone state must match the published edge.
 
-## 2. Upgrade the operator release
+## 2. Preview the migration and upgrade the operator
 
-The operator release carries the CRDs. Upgrade it first, so Helm validates the
-platform values against the schema the new manager serves. The overlay
-[operator-values.yaml](operator-values.yaml) sets a new policy revision and
-approves the forward-only target `1.3.0`. Pass it after the complete quickstart
-operator values:
+Use steps 1 and 2 of the [chart upgrade](../chart-upgrades/) to capture **both** installed releases and reconcile the complete `.target.yaml` files. Preserve all authority, identity, pull Secrets and site settings. For this approved migration only, replace the normal unchanged-version requirement with the published target version and matching pins. Before rendering, include `spec.upgradeConfirmation: "1.3.0"` in `platform-values.target.yaml`. Do not add flags after review.
+
+Check the rendered target with Mike Farah yq v4:
 
 ```bash
-helm upgrade kamiwaza-platform-operator \
-  "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  --version "${CHART_VERSION}" \
-  --namespace kamiwaza-examples-system \
-  --values ../quickstart/operator-values.local.yaml \
-  --values operator-values.yaml \
-  --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
-  --set-json 'image.pullSecrets=["kamiwaza-image-pull"]' \
-  --rollback-on-failure \
-  --timeout=10m
+yq eval-all -e '[select(.kind == "KamiwazaPlatform" and .metadata.name == "kamiwaza")] |
+  [(length == 1), (.[0].spec.version == "1.3.0"), (.[0].spec.upgradeConfirmation == .[0].spec.version)] |
+  all' "$work/platform/next.yaml"
 ```
 
-The [chart upgrade](../chart-upgrades/) workflow describes the review steps
-for this release. Do not use a tenant resource to widen this policy.
+Require one matching platform, the approved source edge and migration digest, and a diff limited to the approved change. Stop if the target operator cannot serve both versions. After approval, execute only step 3 of the chart upgrade. Wait for the manager rollout and verify the new schema before proceeding.
 
 ## 3. Request the upgrade
 
-Request the version through the platform release. The `1.3.0` platform chart
-sets `spec.version: 1.3.0` and the reviewed image pins of that release:
-
-```bash
-helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" \
-  --namespace kamiwaza-examples \
-  --values ../quickstart/platform-values.local.yaml \
-  --timeout=5m
-```
+Obtain explicit data-owner approval for the forward-only migration. Recheck both deployed revisions against the change record and confirm the platform preview has not changed. Run step 4 of the chart upgrade with that same `platform_args` array, including the reviewed confirmation. Stop on any drift.
 
 Do not patch the `KamiwazaPlatform` with `kubectl`. The platform release owns
 it, and the next Helm upgrade would revert the patch.
 
-The controller checks, in order: the API compatibility contract, the immutable
-policy, the approved forward-only targets, the source-controller state, the
-migration digest, and the prerequisites. It does this before it changes any
-platform child.
+The controller checks the API compatibility contract, immutable policy,
+target confirmation, source-controller state, migration digest, and
+prerequisites before it changes any platform child.
 
 ## 4. Observe without bypassing blockers
 
 ```bash
-kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza -w
-kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
-  -o jsonpath='{.status.activeTransition}{"\n"}'
-kubectl -n kamiwaza-examples get jobs \
-  -l app.kubernetes.io/managed-by=kamiwaza-platform-operator
-kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
-  -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
+migration_snapshot() {
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+    -o jsonpath='{.status.activeTransition}{"\n"}'
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get jobs \
+    -l app.kubernetes.io/managed-by=kamiwaza-platform-operator
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+    -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
+}
+migration_snapshot
+```
+
+Optional five-minute observation window. A timeout ends only the watch, not the migration. Capture the final transition, Jobs and conditions on either exit. A disconnected watch is not proof of readiness.
+
+```bash
+status=0
+timeout -k 5s 300s kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza -w || status=$?
+migration_snapshot
+if [[ $status != 0 ]]; then printf 'Watch ended with status %s. Review the snapshot before proceeding.\n' "$status" >&2; exit "$status"; fi
 ```
 
 A preflight failure sets the platform to Blocked with a reason such as
@@ -112,8 +113,8 @@ the same deterministic Job and does not advance dependent components.
 ## 5. Verify completion
 
 ```bash
-helm test kamiwaza --namespace kamiwaza-examples --timeout 35m
-kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+helm --kube-context "${EXPECTED_CONTEXT:?}" test kamiwaza --namespace kamiwaza-examples --timeout 35m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
   -o custom-columns=DESIRED:.status.desiredVersion,CURRENT:.status.currentVersion,GENERATION:.metadata.generation,OBSERVED:.status.observedGeneration
 ```
 
@@ -127,16 +128,23 @@ Success requires these results:
 
 ## Rollback boundary
 
-Before the Core database migration Job starts, recovery is possible. Roll back
-the platform release with `helm rollback kamiwaza` to restore the previous
-`spec.version`, then follow the source release procedure. After that Job
-starts, the controller refuses the version rollback
-(`ForwardOnlyDatastoreMigration`). Recovery then requires the administrator's
-pre-upgrade database backup and the edge-specific migration procedure. This
-release publishes no automated downgrade.
+A rollback is allowed only if the release-specific recovery procedure establishes that the Core database migration Job has not started and cannot start during rollback. A missing Job alone is not evidence. Confirm the recorded context, platform UID, namespace, release name, deployed revision and exact source history entry during the exclusive recovery window.
+
+```bash
+set -euo pipefail
+test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
+test "$(kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')" = "${OLD_UID:?}"
+helm --kube-context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples status kamiwaza -o json |
+  jq -e --arg rev "${EXPECTED_REVISION:?}" '.info.status=="deployed" and .name=="kamiwaza" and .namespace=="kamiwaza-examples" and (.version | tostring)==$rev'
+[[ ${SOURCE_REVISION:?Set the approved pre-upgrade revision} =~ ^[1-9][0-9]*$ ]]
+(( SOURCE_REVISION < EXPECTED_REVISION ))
+helm --kube-context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples rollback kamiwaza "$SOURCE_REVISION" --timeout=10m
+```
+
+Follow the source release recovery checks. If migration started (`ForwardOnlyDatastoreMigration`) or its status is uncertain, **do not run rollback**. Use the administrator's pre-upgrade backup and the edge-specific migration procedure. No automated downgrade is published.
 
 ## Cleanup
 
-After the upgrade completes, upgrade the operator release without
-[operator-values.yaml](operator-values.yaml) and with a new
-`adminPolicy.revision`. This withdraws the forward-only approval.
+After verifying convergence, remove `spec.upgradeConfirmation` from the
+platform release values on the next planned update. Do not change the operator
+policy to authorize or withdraw a platform version confirmation.

@@ -281,7 +281,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum(kube_deployment_status_replicas_ready{namespace=\"$namespace\", deployment=~\"keycloak\"}) or vector(0)",
+                        "expr": "sum(kube_deployment_status_replicas_ready{namespace=\"$namespace\", deployment=~\"keycloak\"})",
                         "legendFormat": "ready",
                         "instant": true,
                         "range": false
@@ -336,9 +336,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "configFromData",
+                  "kind": "Transformation",
+                  "group": "configFromData",
                   "spec": {
-                    "id": "configFromData",
                     "options": {
                       "configRefId": "B",
                       "applyTo": {
@@ -446,7 +446,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum(kube_deployment_status_replicas_ready{namespace=\"$namespace\", deployment=~\"spicedb\"}) or vector(0)",
+                        "expr": "sum(kube_deployment_status_replicas_ready{namespace=\"$namespace\", deployment=~\"spicedb\"})",
                         "legendFormat": "ready",
                         "instant": true,
                         "range": false
@@ -501,9 +501,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "configFromData",
+                  "kind": "Transformation",
+                  "group": "configFromData",
                   "spec": {
-                    "id": "configFromData",
                     "options": {
                       "configRefId": "B",
                       "applyTo": {
@@ -697,7 +697,7 @@
                         "name": "${loki_datasource}"
                       },
                       "spec": {
-                        "expr": "sum(count_over_time({namespace=\"$namespace\"} != \"response body\" |~ \"(?i)( 401 | 403 |status[=: \\\"]*40[13]|unauthorized|forbidden|authentication.failed|invalid.token)\" [5m])) / 5 or vector(0)",
+                        "expr": "sum(count_over_time({namespace=\"$namespace\"} != \"response body\" |~ \"(?i)( 401 | 403 |status[=: \\\"]*40[13]|unauthorized|forbidden|authentication.failed|invalid.token)\" [5m])) / 5 or (0 * sum(count_over_time({namespace=\"$namespace\"} [5m])))",
                         "legendFormat": "",
                         "queryType": "instant"
                       }
@@ -869,7 +869,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum(rate(grpc_server_handled_total{job=\"monitoring/authorization\", namespace=\"$namespace\", grpc_code!=\"OK\"}[$__rate_interval])) / sum(rate(grpc_server_handled_total{job=\"monitoring/authorization\", namespace=\"$namespace\"}[$__rate_interval])) or on () vector(0)",
+                        "expr": "(sum(rate(grpc_server_handled_total{job=\"monitoring/authorization\", namespace=\"$namespace\", grpc_code!=\"OK\"}[$__rate_interval])) or (0 * sum(rate(grpc_server_handled_total{job=\"monitoring/authorization\", namespace=\"$namespace\"}[$__rate_interval])))) / (sum(rate(grpc_server_handled_total{job=\"monitoring/authorization\", namespace=\"$namespace\"}[$__rate_interval])) > 0)",
                         "legendFormat": "error ratio"
                       }
                     },
@@ -1084,9 +1084,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "filterFieldsByName",
+                  "kind": "Transformation",
+                  "group": "filterFieldsByName",
                   "spec": {
-                    "id": "filterFieldsByName",
                     "options": {
                       "include": {
                         "names": ["name", "issuer_name", "Value"]
@@ -1095,9 +1095,9 @@
                   }
                 },
                 {
-                  "kind": "organize",
+                  "kind": "Transformation",
+                  "group": "organize",
                   "spec": {
-                    "id": "organize",
                     "options": {
                       "excludeByName": {},
                       "indexByName": {

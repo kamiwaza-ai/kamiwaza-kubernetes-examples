@@ -1,7 +1,7 @@
 # Stage 1 of the migration: the smallest transport policy the operator can
 # raise on a running installation.
 #
-# This is a Helm values file for the operator release (release 2). Apply it on
+# This is a Helm values file for the operator release (release 1). Apply it on
 # top of your existing operator values; see the README for the command.
 #
 # Every plane it does not mention takes its published default: platform-issued
@@ -11,21 +11,25 @@
 # support, every other internal hop `PlatformTLS`, and egress closed because no
 # destination class is declared.
 #
-# "Smallest" is not one field. The operator raises a platform identity for
-# every Core workload that it terminates, and it refuses (HopUnprotected) a
-# workload when no hop that workload carries names an accepted peer identity.
-# The hops below are the minimum that gives each Core workload one:
+# "Smallest" is not one field. The relationship store serves its protected
+# listener with a platform-issued workload identity, so the operator refuses
+# (HopUnprotected) the store, and everything that depends on it, until
+# `issuance.platformIssued.workloadIdentity` is declared. The operator also
+# raises a platform identity for every Core workload that it terminates, and it
+# refuses (HopUnprotected) a workload when no hop that workload carries names
+# an accepted peer identity. The hops below are the minimum that gives each
+# Core workload one:
 #
 #   core-api, core-tasks, core-raycluster-head  CoreToDistributedCompute
 #   core-retrieval-streamer                     CoreToRetrievalStreamer
-#   core-raycluster-worker                      DistributedComputeInternal
 #
-# The Ray workers talk to each other on many ports that no single listener can
-# terminate. The operator accepts only `MeshDelegated` with
-# `evidenceSource: AdminAttested` for that hop while a worker is rendered, so
-# this stage needs a service mesh (or another administrator-owned control)
-# that protects pod-to-pod traffic in the platform namespace. The platform
-# reports the hop as attested, not observed (HopAttestedOnly).
+# No stage declares the Ray internal hop (DistributedComputeInternal), so no
+# stage needs a service mesh. The Ray worker group renders with zero replicas
+# and raises no identity. Its workers talk to each other on many ports that no
+# single listener can terminate, so the operator protects them only with a
+# declared `MeshDelegated` hop. A worker rendered above zero replicas without
+# that hop is refused (HopUnprotected): an Envoy-only installation runs no Ray
+# workers.
 #
 # SPIFFE IDs use the platform domain as the trust domain, because no
 # `issuance.platformIssued.workloadIdentity.trustDomain` is declared. Replace
@@ -39,6 +43,9 @@ adminPolicy:
   transport:
     issuance:
       mode: PlatformIssued
+      platformIssued:
+        workloadIdentity:
+          source: PlatformIssued
 
     internal:
       defaultTransport: PlatformTLS
@@ -74,8 +81,3 @@ adminPolicy:
               trustDomain: kamiwaza-examples.example.com
               acceptedIdentities:
                 - spiffe://kamiwaza-examples.example.com/ns/kamiwaza-examples/sa/core-api
-        - name: DistributedComputeInternal
-          transport: MeshDelegated
-          evidenceSource: AdminAttested
-          authentication:
-            type: None

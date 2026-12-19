@@ -1,4 +1,4 @@
-# Platform values for the PlatformIssued variant (release 3 of the quickstart).
+# Platform values for the PlatformIssued variant (release 2 of the quickstart).
 # spec.version and spec.images.pinned keep the reviewed values the chart ships.
 name: kamiwaza
 
@@ -7,10 +7,13 @@ namespaces:
     name: kw-cert-platform
     create: false
 
-imagePullSecrets:
-  - kamiwaza-image-pull
-
 spec:
+  images:
+    pullSecrets:
+      - name: kamiwaza-image-pull
+  licenseRef:
+    name: kamiwaza-license
+    key: license.lic
   clusterID: kw-cert-platform
   profile: Full
   domain: cert-platform.example.invalid
@@ -20,8 +23,6 @@ spec:
       enabled: false
   dependencies:
     certManager:
-      required: true
-    gatewayAPI:
       required: true
   components:
     identityAndAccess:
@@ -36,3 +37,14 @@ spec:
   adoption:
     mode: Disabled
   deletionPolicy: RetainData
+  # The platform chooses its certificate lifetimes and when renewal may roll
+  # its workloads. The administrator policy bounds each validity.
+  certificates:
+    leaf:
+      validity: 2160h
+      renewBefore: 360h
+    authority:
+      validity: 8760h
+      renewBefore: 720h
+    maintenanceWindows:
+      - "0 2 * * 6"

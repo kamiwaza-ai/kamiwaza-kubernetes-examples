@@ -1,5 +1,7 @@
 # Tomo shared-workroom isolation
 
+> [Core grants and revocation passed. Shared chat and cross-tenant isolation remain untested.](../../VERIFICATION.md#tomo-workrooms)
+
 Deploy the real Tomo application from the Kamiwaza application catalog, then prove that two tenants share the main platform and its published models without sharing private agents, conversations, files, or credentials.
 
 **Tags:** #multi-tenancy #tomo #rebac #workrooms #models
@@ -17,8 +19,8 @@ The current catalog identifier is `kaizen`; the displayed product name may be To
 
 ## Prerequisites
 
-1. A Ready platform with ReBAC enabled and community fallback disabled. Start with the [operator quickstart](../../operator/quickstart/), then apply the selected [authentication profile](../../security/authentication/).
-2. At least one Ready model that an administrator deployed through the Kamiwaza UI or Core API. Core lists only the models it deployed. A `ModelDeployment` that you apply with `kubectl` is not in Core inventory, so Tomo cannot use it. The quickstart declares no model.
+1. A Ready platform with ReBAC enabled and community fallback disabled. Require the approved identity configuration already in force and verify the [tenant claims](#2-verify-tenant-claims-before-deploying-tomo). Do not install a second manager. The authentication variant lab requires a separate cluster.
+2. At least one Ready model listed in the selected Core build and authorized for the test users. Prefer an administrator-deployed model. For a declarative model, verify both Core inventory and a permitted inference request. The quickstart does not deploy a model.
 3. Tomo present in the application catalog for the selected release.
 4. Three test identities:
    - Tenant A owner
@@ -26,17 +28,17 @@ The current catalog identifier is `kaizen`; the displayed product name may be To
    - Tenant B user
 5. The identity provider issues matching `tenant_id` and `tenant` claims. The two Tenant A users receive the same value; the Tenant B user receives a different value.
 
-Register both tenant IDs and configure claim mapping with the [ReBAC tenant registry fragments](../../security/rebac/#tenants), then verify registry enforcement. Relationship edges are no longer bootstrapped by CLI: grant them with the [plan, diff, apply workflow](../../security/rebac/) in that same directory, which previews every change and reports which producers own each edge before anything is written. Do not encode tenant membership in Kubernetes namespace names for this scenario.
+Configure claims with the administrator-supported identity profile. See [ReBAC tenants](../../security/rebac/#tenants). Grant test access through the selected release's supported product workflow. A Kubernetes namespace is not a Core tenant. Stop if the selected release cannot establish the test identities or their access.
 
 ## 1. Verify the main platform and shared model
 
-The commands use the platform namespace `kamiwaza`:
+Set `PLATFORM_NS` from the selected installation receipt. The catalog namespace may differ:
 
 ```bash
-kubectl -n kamiwaza wait \
+kubectl -n "${PLATFORM_NS:?}" wait \
   --for=condition=Ready kamiwazaplatform/kamiwaza \
   --timeout=45m
-kubectl -n kamiwaza get modeldeployments.serving.kamiwaza.io \
+kubectl -n "${PLATFORM_NS:?}" get modeldeployments.serving.kamiwaza.io \
   -o custom-columns='NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,ID:.spec.deploymentId'
 ```
 
@@ -67,20 +69,15 @@ Sign in as an authorized platform application administrator:
 
 Do not replace this step with a hand-written demonstration extension. The platform renders the release's actual Tomo Compose/template contract into its `KamiwazaExtension` resource.
 
-Find the generated resource without assuming its generated name or installation namespace:
+Find the generated resource. Match it to the deployment you just created.
+If several resources match the catalog identifier, do not select the first.
 
 ```bash
 kubectl get kamiwazaextensions.extensions.kamiwaza.io -A \
   -l extensions.kamiwaza.io/name=kaizen
 
-TOMO_NAMESPACE="$(kubectl get kamiwazaextensions.extensions.kamiwaza.io -A \
-  -l extensions.kamiwaza.io/name=kaizen \
-  -o jsonpath='{.items[0].metadata.namespace}')"
-TOMO_EXTENSION="$(kubectl get kamiwazaextensions.extensions.kamiwaza.io -A \
-  -l extensions.kamiwaza.io/name=kaizen \
-  -o jsonpath='{.items[0].metadata.name}')"
-test -n "${TOMO_NAMESPACE}"
-test -n "${TOMO_EXTENSION}"
+test -n "${TOMO_NAMESPACE:?Set the namespace of the reviewed deployment}"
+test -n "${TOMO_EXTENSION:?Set the name of the reviewed deployment}"
 kubectl -n "${TOMO_NAMESPACE}" wait \
   --for=condition=Ready \
   "kamiwazaextension/${TOMO_EXTENSION}" \
@@ -93,8 +90,10 @@ Inspect names and status only; do not print Secret data:
 kubectl -n "${TOMO_NAMESPACE}" get kamiwazaextension "${TOMO_EXTENSION}" \
   -o custom-columns=NAME:.metadata.name,TYPE:.spec.type,VERSION:.spec.extensionRef.version,PHASE:.status.phase
 kubectl -n "${TOMO_NAMESPACE}" get deployment,statefulset,service,pvc \
-  -l "app.kubernetes.io/instance=${TOMO_EXTENSION}"
+  -l "extensions.kamiwaza.io/deployment-id=${TOMO_EXTENSION}"
 ```
+
+For [optional monitoring](../../monitoring/grafana-prometheus/tomo/), check the catalog Pod labels and ports. Do not select an identically named native `Extension`.
 
 ## 4. Prove private tenant isolation
 
@@ -144,9 +143,9 @@ As the Tenant B user, verify that the workroom and all four resources remain una
 ```bash
 kubectl -n "${TOMO_NAMESPACE}" get kamiwazaextension "${TOMO_EXTENSION}" \
   -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\n"}{end}'
-kubectl -n kamiwaza get kamiwazaplatform kamiwaza \
+kubectl -n "${PLATFORM_NS:?}" get kamiwazaplatform kamiwaza \
   -o custom-columns='READY:.status.conditions[?(@.type=="Ready")].status,CURRENT:.status.currentVersion,OBSERVED:.status.observedGeneration'
-kubectl -n kamiwaza get modeldeployments.serving.kamiwaza.io
+kubectl -n "${PLATFORM_NS:?}" get modeldeployments.serving.kamiwaza.io
 ```
 
 The evidence must show one healthy main platform, the real Tomo extension Running, shared models Ready, same-tenant collaboration working, and cross-tenant direct access denied.

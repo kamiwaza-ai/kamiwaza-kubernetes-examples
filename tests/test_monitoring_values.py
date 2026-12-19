@@ -1,3 +1,4 @@
+import json
 import unittest
 from pathlib import Path
 
@@ -12,6 +13,19 @@ PROMETHEUS_VALUES = (
     / "grafana-prometheus"
     / "kube-prometheus-stack-values.yaml"
 )
+
+
+class DashboardTest(unittest.TestCase):
+    def test_grafana_v2_preserves_transform_ids(self):
+        for path in (PROMETHEUS_VALUES.parent / "dashboards").glob("*.json"):
+            panels = json.loads(path.read_text())["spec"]["elements"]
+            for name, panel in panels.items():
+                data = panel["spec"].get("data", {})
+                for transform in data.get("spec", {}).get("transformations", []):
+                    with self.subTest(dashboard=path.name, panel=name):
+                        self.assertEqual(transform["kind"], "Transformation")
+                        self.assertTrue(transform["group"].strip())
+                        self.assertNotIn("id", transform["spec"])
 
 
 class KubePrometheusValuesTest(unittest.TestCase):

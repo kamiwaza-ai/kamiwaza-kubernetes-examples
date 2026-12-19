@@ -1,9 +1,10 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: legacy-service-check
+  generateName: legacy-service-check-
   namespace: kamiwaza-examples
 spec:
+  activeDeadlineSeconds: 240
   backoffLimit: 2
   ttlSecondsAfterFinished: 600
   template:
@@ -17,12 +18,12 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: check
-          image: docker.io/curlimages/curl@sha256:463eaf60785eb2ed151afc79f8567011c3967d5cad7af5f14c336f22fbcbfb85
+          image: docker.io/curlimages/curl@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
           command: [sh, -ec]
           args:
-            [
-              'test "$(curl --fail --silent --show-error --retry 8 --retry-all-errors http://core-api:7777/)" = legacy-source-ready',
-            ]
+            - >-
+              test "$(curl --fail --silent --show-error --connect-timeout 3 --max-time 10
+              --retry-max-time 60 --retry 8 --retry-all-errors http://core-api:7777/)" = legacy-source-ready
           resources:
             requests: { cpu: 10m, memory: 16Mi }
             limits: { cpu: 50m, memory: 32Mi }

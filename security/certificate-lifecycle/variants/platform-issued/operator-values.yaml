@@ -1,5 +1,5 @@
 # Operator values for the PlatformIssued variant. This file replaces the operator
-# values of the shared manager release (release 2 of the quickstart). It is
+# values of the shared manager release (release 1 of the quickstart). It is
 # not a fragment: apply it to a dedicated test installation, because it
 # moves the manager's watch scope to kw-cert-platform.
 #
@@ -26,11 +26,6 @@ adminPolicy:
     allowedClassNames:
       - example-rwo
     allowedSharedClassNames: []
-  routing:
-    gateway:
-      name: kamiwaza-gateway
-      namespace: ""
-      sectionName: https
   trust:
     managementPolicy: CertManager
     issuer:
@@ -45,13 +40,11 @@ adminPolicy:
   images:
     requireDigests: true
     allowedRepositoryPrefixes:
-      - ghcr.io/kamiwaza-internal/
+      - registry.example.invalid/
       - cgr.dev/kamiwaza/
+    # Only the signer in the manager namespace uses this infrastructure credential here.
     pullSecretNames:
       - kamiwaza-image-pull
-  license:
-    secretName: kamiwaza-license
-    fileKey: license.lic
   extensions:
     platformNamespace: kw-cert-platform
     runtimeNamespace: kw-cert-platform
@@ -60,26 +53,18 @@ adminPolicy:
   operations:
     adoptionAllowed: false
     deleteAllAllowed: false
-    genericSecretRotationAllowed: false
-    approvedForwardOnlyUpgradeTargets: []
   transport:
     issuance:
       # The operator holds both authority keys, issues, and renews. Transport
       # issuance needs no certificate controller.
       mode: PlatformIssued
       platformIssued:
-        authorityValidity: 8760h
-        authorityRenewBefore: 720h
-        leafValidity: 2160h
-        leafRenewBefore: 360h
         # Key replacement is the three-phase rotation.
         expirationPolicy: ReplaceKey
         privateKeyPolicy:
           algorithm: ECDSA
           size: 384
           rotationPolicy: Always
-      maintenanceWindows:
-        - "0 2 * * 6"
 
     trust:
       bundleConfigMapName: kamiwaza-trust-bundle
@@ -126,11 +111,6 @@ adminPolicy:
               trustDomain: cert-platform.example.invalid
               acceptedIdentities:
                 - spiffe://cert-platform.example.invalid/ns/kw-cert-platform/sa/core-api
-        - name: DistributedComputeInternal
-          transport: MeshDelegated
-          evidenceSource: AdminAttested
-          authentication:
-            type: None
 
     egress:
       deniedNetworks:

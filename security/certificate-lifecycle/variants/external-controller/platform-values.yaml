@@ -1,4 +1,4 @@
-# Platform values for the ControllerIssued variant (release 3 of the quickstart).
+# Platform values for the ControllerIssued variant (release 2 of the quickstart).
 # spec.version and spec.images.pinned keep the reviewed values the chart ships.
 name: kamiwaza
 
@@ -7,10 +7,13 @@ namespaces:
     name: kw-cert-controller
     create: false
 
-imagePullSecrets:
-  - kamiwaza-image-pull
-
 spec:
+  images:
+    pullSecrets:
+      - name: kamiwaza-image-pull
+  licenseRef:
+    name: kamiwaza-license
+    key: license.lic
   clusterID: kw-cert-controller
   profile: Full
   domain: cert-controller.example.invalid
@@ -20,8 +23,6 @@ spec:
       enabled: false
   dependencies:
     certManager:
-      required: true
-    gatewayAPI:
       required: true
   components:
     identityAndAccess:
@@ -36,3 +37,9 @@ spec:
   adoption:
     mode: Disabled
   deletionPolicy: RetainData
+  # The platform chooses the lifetime the controller issues each service
+  # certificate with. The administrator policy bounds the validity.
+  certificates:
+    leaf:
+      validity: 2160h
+      renewBefore: 360h

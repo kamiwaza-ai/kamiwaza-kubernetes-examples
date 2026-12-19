@@ -156,6 +156,72 @@
       {
         "kind": "QueryVariable",
         "spec": {
+          "name": "manager_namespace",
+          "label": "Manager namespace",
+          "hide": "dontHide",
+          "refresh": "onTimeRangeChanged",
+          "skipUrlSync": false,
+          "current": {
+            "text": "",
+            "value": ""
+          },
+          "options": [],
+          "multi": false,
+          "includeAll": false,
+          "allowCustomValue": false,
+          "regex": "",
+          "sort": "alphabeticalAsc",
+          "definition": "label_values(kube_deployment_spec_replicas{deployment=\"kamiwaza-platform-operator\"}, namespace)",
+          "query": {
+            "kind": "DataQuery",
+            "group": "prometheus",
+            "version": "v0",
+            "datasource": {
+              "name": "${datasource}"
+            },
+            "spec": {
+              "query": "label_values(kube_deployment_spec_replicas{deployment=\"kamiwaza-platform-operator\"}, namespace)",
+              "refId": "PrometheusVariableQueryEditor-VariableQuery"
+            }
+          }
+        }
+      },
+      {
+        "kind": "QueryVariable",
+        "spec": {
+          "name": "extension_namespace",
+          "label": "Extension namespace",
+          "hide": "dontHide",
+          "refresh": "onTimeRangeChanged",
+          "skipUrlSync": false,
+          "current": {
+            "text": "",
+            "value": ""
+          },
+          "options": [],
+          "multi": false,
+          "includeAll": false,
+          "allowCustomValue": false,
+          "regex": "",
+          "sort": "alphabeticalAsc",
+          "definition": "label_values(kamiwaza_extension_info, namespace)",
+          "query": {
+            "kind": "DataQuery",
+            "group": "prometheus",
+            "version": "v0",
+            "datasource": {
+              "name": "${datasource}"
+            },
+            "spec": {
+              "query": "label_values(kamiwaza_extension_info, namespace)",
+              "refId": "PrometheusVariableQueryEditor-VariableQuery"
+            }
+          }
+        }
+      },
+      {
+        "kind": "QueryVariable",
+        "spec": {
           "name": "extension",
           "label": "Extension",
           "hide": "dontHide",
@@ -171,7 +237,7 @@
           "allowCustomValue": false,
           "regex": "",
           "sort": "alphabeticalAsc",
-          "definition": "label_values(kamiwaza_extension_info{namespace=\"$namespace\"}, name)",
+          "definition": "label_values(kamiwaza_extension_info{namespace=\"$extension_namespace\"}, name)",
           "query": {
             "kind": "DataQuery",
             "group": "prometheus",
@@ -180,7 +246,7 @@
               "name": "${datasource}"
             },
             "spec": {
-              "query": "label_values(kamiwaza_extension_info{namespace=\"$namespace\"}, name)",
+              "query": "label_values(kamiwaza_extension_info{namespace=\"$extension_namespace\"}, name)",
               "refId": "PrometheusVariableQueryEditor-VariableQuery"
             }
           },
@@ -211,7 +277,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "count(kamiwaza_extension_condition{namespace=\"$namespace\", name=~\"$extension\", type=\"Ready\"} == 1) or vector(0)",
+                        "expr": "count(kamiwaza_extension_condition{namespace=\"$extension_namespace\", name=~\"$extension\", type=\"Ready\"} == 1) or vector(0)",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -280,7 +346,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "count(kamiwaza_extension_condition{namespace=\"$namespace\", name=~\"$extension\", type=\"Ready\"} == 0) or vector(0)",
+                        "expr": "count(kamiwaza_extension_condition{namespace=\"$extension_namespace\", name=~\"$extension\", type=\"Ready\"} == 0) or vector(0)",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -361,7 +427,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "count((kube_pod_status_phase{namespace=\"$namespace\", phase=\"Running\"} == 1) * on (namespace, pod) group_left (label_kamiwaza_ai_extension) max by (namespace, pod, label_kamiwaza_ai_extension) (kube_pod_labels{namespace=\"$namespace\", label_kamiwaza_ai_extension=~\"$extension\"})) or vector(0)",
+                        "expr": "count((kube_pod_status_phase{namespace=\"$extension_namespace\", phase=\"Running\"} == 1) * on (namespace, pod) group_left (extension) max by (namespace, pod, extension) (kamiwaza_extension_pod_labels{namespace=\"$extension_namespace\", extension=~\"$extension\"})) or vector(0)",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -430,7 +496,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "count((kube_pod_status_phase{namespace=\"$namespace\", phase=~\"Pending|Failed|Unknown\"} == 1) * on (namespace, pod) group_left (label_kamiwaza_ai_extension) max by (namespace, pod, label_kamiwaza_ai_extension) (kube_pod_labels{namespace=\"$namespace\", label_kamiwaza_ai_extension=~\"$extension\"})) or vector(0)",
+                        "expr": "count((kube_pod_status_phase{namespace=\"$extension_namespace\", phase=~\"Pending|Failed|Unknown\"} == 1) * on (namespace, pod) group_left (extension) max by (namespace, pod, extension) (kamiwaza_extension_pod_labels{namespace=\"$extension_namespace\", extension=~\"$extension\"})) or vector(0)",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -580,7 +646,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "max by (name) (kamiwaza_extension_condition{namespace=\"$namespace\", name=~\"$extension\", type=\"Ready\"})",
+                        "expr": "max by (name) (kamiwaza_extension_condition{namespace=\"$extension_namespace\", name=~\"$extension\", type=\"Ready\"})",
                         "legendFormat": "{{name}}"
                       }
                     },
@@ -670,7 +736,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "kamiwaza_extension_condition{namespace=\"$namespace\", name=~\"$extension\"}",
+                        "expr": "kamiwaza_extension_condition{namespace=\"$extension_namespace\", name=~\"$extension\"}",
                         "legendFormat": "",
                         "instant": true,
                         "range": false,
@@ -684,9 +750,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "filterFieldsByName",
+                  "kind": "Transformation",
+                  "group": "filterFieldsByName",
                   "spec": {
-                    "id": "filterFieldsByName",
                     "options": {
                       "include": {
                         "names": ["name", "type", "Value", "reason"]
@@ -695,9 +761,9 @@
                   }
                 },
                 {
-                  "kind": "organize",
+                  "kind": "Transformation",
+                  "group": "organize",
                   "spec": {
-                    "id": "organize",
                     "options": {
                       "excludeByName": {},
                       "indexByName": {
@@ -816,8 +882,8 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "100 * max by (label_kamiwaza_ai_extension) ((sum by (namespace, pod, container) (rate(container_cpu_usage_seconds_total{namespace=\"$namespace\", container!=\"\"}[$__rate_interval])) / on (namespace, pod, container) max by (namespace, pod, container) (kube_pod_container_resource_limits{namespace=\"$namespace\", resource=\"cpu\"})) * on (namespace, pod) group_left (label_kamiwaza_ai_extension) max by (namespace, pod, label_kamiwaza_ai_extension) (kube_pod_labels{namespace=\"$namespace\", label_kamiwaza_ai_extension=~\"$extension\"}))",
-                        "legendFormat": "{{label_kamiwaza_ai_extension}}"
+                        "expr": "100 * max by (extension) ((sum by (namespace, pod, container) (rate(container_cpu_usage_seconds_total{namespace=\"$extension_namespace\", container!=\"\"}[$__rate_interval])) / on (namespace, pod, container) max by (namespace, pod, container) (kube_pod_container_resource_limits{namespace=\"$extension_namespace\", resource=\"cpu\"})) * on (namespace, pod) group_left (extension) max by (namespace, pod, extension) (kamiwaza_extension_pod_labels{namespace=\"$extension_namespace\", extension=~\"$extension\"}))",
+                        "legendFormat": "{{extension}}"
                       }
                     },
                     "refId": "A",
@@ -916,8 +982,8 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "100 * max by (label_kamiwaza_ai_extension) ((sum by (namespace, pod, container) (container_memory_working_set_bytes{namespace=\"$namespace\", container!=\"\"}) / on (namespace, pod, container) max by (namespace, pod, container) (kube_pod_container_resource_limits{namespace=\"$namespace\", resource=\"memory\"})) * on (namespace, pod) group_left (label_kamiwaza_ai_extension) max by (namespace, pod, label_kamiwaza_ai_extension) (kube_pod_labels{namespace=\"$namespace\", label_kamiwaza_ai_extension=~\"$extension\"}))",
-                        "legendFormat": "{{label_kamiwaza_ai_extension}}"
+                        "expr": "100 * max by (extension) ((sum by (namespace, pod, container) (container_memory_working_set_bytes{namespace=\"$extension_namespace\", container!=\"\"}) / on (namespace, pod, container) max by (namespace, pod, container) (kube_pod_container_resource_limits{namespace=\"$extension_namespace\", resource=\"memory\"})) * on (namespace, pod) group_left (extension) max by (namespace, pod, extension) (kamiwaza_extension_pod_labels{namespace=\"$extension_namespace\", extension=~\"$extension\"}))",
+                        "legendFormat": "{{extension}}"
                       }
                     },
                     "refId": "A",
@@ -1016,7 +1082,7 @@
                         "name": "${loki_datasource}"
                       },
                       "spec": {
-                        "expr": "{namespace=\"$namespace\", extension=~\"$extension\"} |~ \"(?i)(error|warn|fail|exception|traceback)\" | drop service_name, stream",
+                        "expr": "{namespace=\"$extension_namespace\", extension=~\"$extension\"} |~ \"(?i)(error|warn|fail|exception|traceback)\" | drop service_name, stream",
                         "legendFormat": ""
                       }
                     },
@@ -1078,7 +1144,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum(kube_deployment_status_replicas_ready{deployment=~\"kamiwaza-platform-operator\"}) or vector(0)",
+                        "expr": "sum(kube_deployment_status_replicas_ready{namespace=\"$manager_namespace\", deployment=~\"kamiwaza-platform-operator\"})",
                         "legendFormat": "ready",
                         "instant": true,
                         "range": false
@@ -1099,7 +1165,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum(kube_deployment_spec_replicas{deployment=~\"kamiwaza-platform-operator\"})",
+                        "expr": "sum(kube_deployment_spec_replicas{namespace=\"$manager_namespace\", deployment=~\"kamiwaza-platform-operator\"})",
                         "legendFormat": "desired",
                         "instant": true,
                         "range": false
@@ -1120,7 +1186,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum(kube_deployment_spec_replicas{deployment=~\"kamiwaza-platform-operator\"})",
+                        "expr": "sum(kube_deployment_spec_replicas{namespace=\"$manager_namespace\", deployment=~\"kamiwaza-platform-operator\"})",
                         "legendFormat": "desired",
                         "instant": true,
                         "range": false
@@ -1133,9 +1199,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "configFromData",
+                  "kind": "Transformation",
+                  "group": "configFromData",
                   "spec": {
-                    "id": "configFromData",
                     "options": {
                       "configRefId": "B",
                       "applyTo": {
@@ -1243,7 +1309,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "max(leader_election_master_status{name=~\"kamiwaza-platform-operator.*\"}) or vector(0)",
+                        "expr": "max(leader_election_master_status{namespace=\"$manager_namespace\", name=~\"kamiwaza-platform-operator.*\"})",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -1324,7 +1390,7 @@
         "spec": {
           "id": 13,
           "title": "Blocked platforms",
-          "description": "Platform roots reporting a blocked condition",
+          "description": "Platform roots reporting a blocked condition. No data means operator telemetry is unavailable, not zero.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -1341,7 +1407,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "max(kamiwaza_operator_blocked_platforms) or vector(0)",
+                        "expr": "max(kamiwaza_operator_blocked_platforms{namespace=\"$manager_namespace\"})",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -1377,6 +1443,7 @@
               },
               "fieldConfig": {
                 "defaults": {
+                  "noValue": "Telemetry unavailable",
                   "color": {
                     "mode": "thresholds"
                   },
@@ -1422,7 +1489,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "min(kamiwaza_operator_certificate_authority_expiry_timestamp_seconds - time())",
+                        "expr": "min(kamiwaza_operator_certificate_authority_expiry_timestamp_seconds{namespace=\"$manager_namespace\"} - time())",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -1508,7 +1575,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum by (controller) (rate(kamiwaza_operator_reconciliations_total[$__rate_interval]))",
+                        "expr": "sum by (controller) (rate(kamiwaza_operator_reconciliations_total{namespace=\"$manager_namespace\"}[$__rate_interval]))",
                         "legendFormat": "{{controller}}"
                       }
                     },
@@ -1595,7 +1662,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum by (controller) (rate(kamiwaza_operator_reconciliations_total{result=\"error\"}[$__rate_interval])) / sum by (controller) (rate(kamiwaza_operator_reconciliations_total[$__rate_interval]))",
+                        "expr": "sum by (controller) (rate(kamiwaza_operator_reconciliations_total{namespace=\"$manager_namespace\", result=\"error\"}[$__rate_interval])) / sum by (controller) (rate(kamiwaza_operator_reconciliations_total{namespace=\"$manager_namespace\"}[$__rate_interval]))",
                         "legendFormat": "{{controller}}"
                       }
                     },
@@ -1696,7 +1763,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "histogram_quantile(0.95, sum by (le, controller) (rate(kamiwaza_operator_reconcile_duration_seconds_bucket[$__rate_interval])))",
+                        "expr": "histogram_quantile(0.95, sum by (le, controller) (rate(kamiwaza_operator_reconcile_duration_seconds_bucket{namespace=\"$manager_namespace\"}[$__rate_interval])))",
                         "legendFormat": "{{controller}}"
                       }
                     },
@@ -1783,7 +1850,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum by (controller, condition, reason) (increase(kamiwaza_operator_condition_transitions_total[$__rate_interval])) > 0",
+                        "expr": "sum by (controller, condition, reason) (increase(kamiwaza_operator_condition_transitions_total{namespace=\"$manager_namespace\"}[$__rate_interval])) > 0",
                         "legendFormat": "{{controller}} · {{condition}} · {{reason}}"
                       }
                     },
@@ -1869,7 +1936,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "100 * max by (pod) (sum by (namespace, pod, container) (rate(container_cpu_usage_seconds_total{container=\"manager\", pod=~\"kamiwaza-platform-operator-.*\"}[$__rate_interval])) / on (namespace, pod, container) max by (namespace, pod, container) (kube_pod_container_resource_limits{container=\"manager\", resource=\"cpu\"}))",
+                        "expr": "100 * max by (pod) (sum by (namespace, pod, container) (rate(container_cpu_usage_seconds_total{namespace=\"$manager_namespace\", container=\"manager\", pod=~\"kamiwaza-platform-operator-.*\"}[$__rate_interval])) / on (namespace, pod, container) max by (namespace, pod, container) (kube_pod_container_resource_limits{namespace=\"$manager_namespace\", container=\"manager\", resource=\"cpu\"}))",
                         "legendFormat": "{{pod}}"
                       }
                     },
@@ -1969,7 +2036,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "100 * max by (pod) (sum by (namespace, pod, container) (container_memory_working_set_bytes{container=\"manager\", pod=~\"kamiwaza-platform-operator-.*\"}) / on (namespace, pod, container) max by (namespace, pod, container) (kube_pod_container_resource_limits{container=\"manager\", resource=\"memory\"}))",
+                        "expr": "100 * max by (pod) (sum by (namespace, pod, container) (container_memory_working_set_bytes{namespace=\"$manager_namespace\", container=\"manager\", pod=~\"kamiwaza-platform-operator-.*\"}) / on (namespace, pod, container) max by (namespace, pod, container) (kube_pod_container_resource_limits{namespace=\"$manager_namespace\", container=\"manager\", resource=\"memory\"}))",
                         "legendFormat": "{{pod}}"
                       }
                     },
@@ -2069,7 +2136,7 @@
                         "name": "${loki_datasource}"
                       },
                       "spec": {
-                        "expr": "{app=\"kamiwaza-platform-operator\"} |~ \"\\\"level\\\":\\\"(error|warn)\" | drop service_name, stream",
+                        "expr": "{namespace=\"$manager_namespace\", app=\"kamiwaza-platform-operator\"} |~ \"\\\"level\\\":\\\"(error|warn)\" | drop service_name, stream",
                         "legendFormat": ""
                       }
                     },

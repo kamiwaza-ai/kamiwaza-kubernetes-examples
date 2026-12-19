@@ -1,4 +1,4 @@
-# Overlay for release 2, the kamiwaza-platform-operator chart.
+# Overlay for release 1, the kamiwaza-platform-operator chart.
 #
 # Use it only for the DeleteAll step, on a disposable installation. Pass it
 # after the quickstart values:
@@ -17,5 +17,3 @@ adminPolicy:
     # every operations key from the quickstart values.
     adoptionAllowed: false
     deleteAllAllowed: true
-    genericSecretRotationAllowed: false
-    approvedForwardOnlyUpgradeTargets: []

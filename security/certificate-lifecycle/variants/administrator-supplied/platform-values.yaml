@@ -1,4 +1,4 @@
-# Platform values for the AdministratorSupplied variant (release 3 of the quickstart).
+# Platform values for the AdministratorSupplied variant (release 2 of the quickstart).
 # spec.version and spec.images.pinned keep the reviewed values the chart ships.
 name: kamiwaza
 
@@ -7,10 +7,13 @@ namespaces:
     name: kw-cert-supplied
     create: false
 
-imagePullSecrets:
-  - kamiwaza-image-pull
-
 spec:
+  images:
+    pullSecrets:
+      - name: kamiwaza-image-pull
+  licenseRef:
+    name: kamiwaza-license
+    key: license.lic
   clusterID: kw-cert-supplied
   profile: Full
   domain: cert-supplied.example.invalid
@@ -20,8 +23,6 @@ spec:
       enabled: false
   dependencies:
     certManager:
-      required: true
-    gatewayAPI:
       required: true
   components:
     identityAndAccess:

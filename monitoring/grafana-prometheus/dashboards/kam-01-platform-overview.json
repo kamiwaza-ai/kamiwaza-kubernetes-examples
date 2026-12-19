@@ -152,6 +152,39 @@
             }
           }
         }
+      },
+      {
+        "kind": "QueryVariable",
+        "spec": {
+          "name": "platform",
+          "label": "Platform name",
+          "hide": "dontHide",
+          "refresh": "onTimeRangeChanged",
+          "skipUrlSync": false,
+          "current": {
+            "text": "",
+            "value": ""
+          },
+          "options": [],
+          "multi": false,
+          "includeAll": false,
+          "allowCustomValue": false,
+          "regex": "",
+          "sort": "alphabeticalAsc",
+          "definition": "label_values(kamiwaza_platform_condition{namespace=\"$namespace\"}, name)",
+          "query": {
+            "kind": "DataQuery",
+            "group": "prometheus",
+            "version": "v0",
+            "datasource": {
+              "name": "${datasource}"
+            },
+            "spec": {
+              "query": "label_values(kamiwaza_platform_condition{namespace=\"$namespace\"}, name)",
+              "refId": "PrometheusVariableQueryEditor-VariableQuery"
+            }
+          }
+        }
       }
     ],
     "elements": {
@@ -177,7 +210,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "max(kamiwaza_platform_condition{namespace=\"$namespace\", type=\"Ready\"}) or vector(0)",
+                        "expr": "max(kamiwaza_platform_condition{namespace=\"$namespace\", name=\"$platform\", type=\"Ready\"})",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -213,6 +246,7 @@
               },
               "fieldConfig": {
                 "defaults": {
+                  "noValue": "Telemetry unavailable",
                   "color": {
                     "mode": "thresholds"
                   },
@@ -275,7 +309,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "count(kamiwaza_platform_component_state{namespace=\"$namespace\", state=\"Blocked\"} == 1) or vector(0)",
+                        "expr": "sum(kamiwaza_platform_component_state{namespace=\"$namespace\", name=\"$platform\", state=\"Blocked\"} == bool 1)",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -311,6 +345,7 @@
               },
               "fieldConfig": {
                 "defaults": {
+                  "noValue": "Telemetry unavailable",
                   "color": {
                     "mode": "thresholds"
                   },
@@ -356,7 +391,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "count(kamiwaza_platform_component_state{namespace=\"$namespace\", state=\"Progressing\"} == 1) or vector(0)",
+                        "expr": "sum(kamiwaza_platform_component_state{namespace=\"$namespace\", name=\"$platform\", state=\"Progressing\"} == bool 1)",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -392,6 +427,7 @@
               },
               "fieldConfig": {
                 "defaults": {
+                  "noValue": "Telemetry unavailable",
                   "color": {
                     "mode": "thresholds"
                   },
@@ -437,7 +473,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "count(kamiwaza_model_deployment_condition{namespace=\"$namespace\", type=\"Ready\"} == 0) or vector(0)",
+                        "expr": "sum(kamiwaza_model_deployment_condition{namespace=\"$namespace\", type=\"Ready\"} == bool 0)",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -473,6 +509,7 @@
               },
               "fieldConfig": {
                 "defaults": {
+                  "noValue": "Telemetry unavailable",
                   "color": {
                     "mode": "thresholds"
                   },
@@ -525,7 +562,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "count(kamiwaza_extension_condition{namespace=\"$namespace\", type=\"Ready\"} == 0) or vector(0)",
+                        "expr": "sum(kamiwaza_extension_condition{namespace=\"$namespace\", type=\"Ready\"} == bool 0)",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -561,6 +598,7 @@
               },
               "fieldConfig": {
                 "defaults": {
+                  "noValue": "Telemetry unavailable",
                   "color": {
                     "mode": "thresholds"
                   },
@@ -613,7 +651,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "(count(kube_pod_status_phase{namespace=\"$namespace\", phase=~\"Pending|Unknown\"} == 1) or vector(0)) + (count(kube_pod_container_status_waiting_reason{namespace=\"$namespace\", reason=\"CrashLoopBackOff\"}) or vector(0))",
+                        "expr": "sum(kube_pod_status_phase{namespace=\"$namespace\", phase=~\"Pending|Unknown\"} == bool 1) + (sum(kube_pod_container_status_waiting_reason{namespace=\"$namespace\", reason=\"CrashLoopBackOff\"} == bool 1) or (0 * count(kube_pod_container_info{namespace=\"$namespace\"})))",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -649,6 +687,7 @@
               },
               "fieldConfig": {
                 "defaults": {
+                  "noValue": "Telemetry unavailable",
                   "color": {
                     "mode": "thresholds"
                   },
@@ -715,9 +754,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "filterFieldsByName",
+                  "kind": "Transformation",
+                  "group": "filterFieldsByName",
                   "spec": {
-                    "id": "filterFieldsByName",
                     "options": {
                       "include": {
                         "names": ["alertname", "severity", "namespace", "Value"]
@@ -726,9 +765,9 @@
                   }
                 },
                 {
-                  "kind": "organize",
+                  "kind": "Transformation",
+                  "group": "organize",
                   "spec": {
-                    "id": "organize",
                     "options": {
                       "excludeByName": {},
                       "indexByName": {
@@ -846,7 +885,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "min(etcd_server_has_leader{job=\"core-etcd\", namespace=\"$namespace\"}) or vector(0)",
+                        "expr": "min(etcd_server_has_leader{job=\"core-etcd\", namespace=\"$namespace\"})",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -882,6 +921,7 @@
               },
               "fieldConfig": {
                 "defaults": {
+                  "noValue": "Telemetry unavailable",
                   "color": {
                     "mode": "thresholds"
                   },
@@ -934,7 +974,7 @@
         "spec": {
           "id": 9,
           "title": "Database",
-          "description": "The PostgreSQL exporter reaches the application database",
+          "description": "The PostgreSQL exporter reaches the selected namespace’s application database. No data means telemetry unavailable.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -951,7 +991,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "max(pg_up{job=\"postgres-exporter\"}) or vector(0)",
+                        "expr": "max(pg_up{namespace=\"$namespace\", job=\"postgres-exporter\"})",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -987,6 +1027,7 @@
               },
               "fieldConfig": {
                 "defaults": {
+                  "noValue": "Telemetry unavailable",
                   "color": {
                     "mode": "thresholds"
                   },
@@ -1056,7 +1097,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum(kube_deployment_status_replicas_ready{namespace=\"$namespace\", deployment=~\"keycloak\"}) or vector(0)",
+                        "expr": "sum(kube_deployment_status_replicas_ready{namespace=\"$namespace\", deployment=~\"keycloak\"})",
                         "legendFormat": "ready",
                         "instant": true,
                         "range": false
@@ -1111,9 +1152,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "configFromData",
+                  "kind": "Transformation",
+                  "group": "configFromData",
                   "spec": {
-                    "id": "configFromData",
                     "options": {
                       "configRefId": "B",
                       "applyTo": {
@@ -1159,6 +1200,7 @@
               },
               "fieldConfig": {
                 "defaults": {
+                  "noValue": "Telemetry unavailable",
                   "color": {
                     "mode": "thresholds"
                   },
@@ -1228,7 +1270,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum(kube_deployment_status_replicas_ready{namespace=\"$namespace\", deployment=~\"spicedb\"}) or vector(0)",
+                        "expr": "sum(kube_deployment_status_replicas_ready{namespace=\"$namespace\", deployment=~\"spicedb\"})",
                         "legendFormat": "ready",
                         "instant": true,
                         "range": false
@@ -1283,9 +1325,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "configFromData",
+                  "kind": "Transformation",
+                  "group": "configFromData",
                   "spec": {
-                    "id": "configFromData",
                     "options": {
                       "configRefId": "B",
                       "applyTo": {
@@ -1331,6 +1373,7 @@
               },
               "fieldConfig": {
                 "defaults": {
+                  "noValue": "Telemetry unavailable",
                   "color": {
                     "mode": "thresholds"
                   },
@@ -1400,7 +1443,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum(kube_deployment_status_replicas_ready{namespace=\"$namespace\", deployment=~\"core-api\"}) or vector(0)",
+                        "expr": "sum(kube_deployment_status_replicas_ready{namespace=\"$namespace\", deployment=~\"core-api\"})",
                         "legendFormat": "ready",
                         "instant": true,
                         "range": false
@@ -1455,9 +1498,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "configFromData",
+                  "kind": "Transformation",
+                  "group": "configFromData",
                   "spec": {
-                    "id": "configFromData",
                     "options": {
                       "configRefId": "B",
                       "applyTo": {
@@ -1503,6 +1546,7 @@
               },
               "fieldConfig": {
                 "defaults": {
+                  "noValue": "Telemetry unavailable",
                   "color": {
                     "mode": "thresholds"
                   },
@@ -1572,7 +1616,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum(kube_deployment_status_replicas_ready{namespace=\"$namespace\", deployment=~\"core-raycluster-.*\"}) or vector(0)",
+                        "expr": "sum(kube_deployment_status_replicas_ready{namespace=\"$namespace\", deployment=~\"core-raycluster-.*\"})",
                         "legendFormat": "ready",
                         "instant": true,
                         "range": false
@@ -1627,9 +1671,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "configFromData",
+                  "kind": "Transformation",
+                  "group": "configFromData",
                   "spec": {
-                    "id": "configFromData",
                     "options": {
                       "configRefId": "B",
                       "applyTo": {
@@ -1675,6 +1719,7 @@
               },
               "fieldConfig": {
                 "defaults": {
+                  "noValue": "Telemetry unavailable",
                   "color": {
                     "mode": "thresholds"
                   },
@@ -1744,7 +1789,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum(kube_deployment_status_replicas_ready{deployment=~\"kamiwaza-platform-operator\"}) or vector(0)",
+                        "expr": "sum(kube_deployment_status_replicas_ready{deployment=~\"kamiwaza-platform-operator\"})",
                         "legendFormat": "ready",
                         "instant": true,
                         "range": false
@@ -1799,9 +1844,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "configFromData",
+                  "kind": "Transformation",
+                  "group": "configFromData",
                   "spec": {
-                    "id": "configFromData",
                     "options": {
                       "configRefId": "B",
                       "applyTo": {
@@ -1847,6 +1892,7 @@
               },
               "fieldConfig": {
                 "defaults": {
+                  "noValue": "Telemetry unavailable",
                   "color": {
                     "mode": "thresholds"
                   },
@@ -1916,7 +1962,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "((kamiwaza_platform_component_state{namespace=\"$namespace\", state=~\"Progressing|Blocked\"} == 1) * on (namespace, name, component) group_left (reason) kamiwaza_platform_component_reason{namespace=\"$namespace\"})",
+                        "expr": "((kamiwaza_platform_component_state{namespace=\"$namespace\", name=\"$platform\", state=~\"Progressing|Blocked\"} == 1) * on (namespace, name, component) group_left (reason) kamiwaza_platform_component_reason{namespace=\"$namespace\", name=\"$platform\"})",
                         "legendFormat": "",
                         "instant": true,
                         "range": false,
@@ -1930,9 +1976,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "filterFieldsByName",
+                  "kind": "Transformation",
+                  "group": "filterFieldsByName",
                   "spec": {
-                    "id": "filterFieldsByName",
                     "options": {
                       "include": {
                         "names": ["component", "state", "reason"]
@@ -1941,9 +1987,9 @@
                   }
                 },
                 {
-                  "kind": "organize",
+                  "kind": "Transformation",
+                  "group": "organize",
                   "spec": {
-                    "id": "organize",
                     "options": {
                       "excludeByName": {},
                       "indexByName": {
@@ -2059,7 +2105,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "max by (component) ((kamiwaza_platform_component_state{namespace=\"$namespace\", component=~\".+\", state=\"DisabledByPlan\"} == 1) * 0 or (kamiwaza_platform_component_state{namespace=\"$namespace\", component=~\".+\", state=~\"Ready|ExternalReady\"} == 1) * 1 or (kamiwaza_platform_component_state{namespace=\"$namespace\", component=~\".+\", state=\"Progressing\"} == 1) * 2 or (kamiwaza_platform_component_state{namespace=\"$namespace\", component=~\".+\", state=\"Blocked\"} == 1) * 3)",
+                        "expr": "max by (component) ((kamiwaza_platform_component_state{namespace=\"$namespace\", name=\"$platform\", component=~\".+\", state=\"DisabledByPlan\"} == 1) * 0 or (kamiwaza_platform_component_state{namespace=\"$namespace\", name=\"$platform\", component=~\".+\", state=~\"Ready|ExternalReady\"} == 1) * 1 or (kamiwaza_platform_component_state{namespace=\"$namespace\", name=\"$platform\", component=~\".+\", state=\"Progressing\"} == 1) * 2 or (kamiwaza_platform_component_state{namespace=\"$namespace\", name=\"$platform\", component=~\".+\", state=\"Blocked\"} == 1) * 3)",
                         "legendFormat": "{{component}}"
                       }
                     },
@@ -2159,7 +2205,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "(kamiwaza_platform_component_state{namespace=\"$namespace\"} == 1) * on (namespace, name, component) group_left (reason) kamiwaza_platform_component_reason{namespace=\"$namespace\"}",
+                        "expr": "(kamiwaza_platform_component_state{namespace=\"$namespace\", name=\"$platform\"} == 1) * on (namespace, name, component) group_left (reason) kamiwaza_platform_component_reason{namespace=\"$namespace\", name=\"$platform\"}",
                         "legendFormat": "",
                         "instant": true,
                         "range": false,
@@ -2173,9 +2219,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "filterFieldsByName",
+                  "kind": "Transformation",
+                  "group": "filterFieldsByName",
                   "spec": {
-                    "id": "filterFieldsByName",
                     "options": {
                       "include": {
                         "names": ["component", "state", "reason"]
@@ -2184,9 +2230,9 @@
                   }
                 },
                 {
-                  "kind": "organize",
+                  "kind": "Transformation",
+                  "group": "organize",
                   "spec": {
-                    "id": "organize",
                     "options": {
                       "excludeByName": {},
                       "indexByName": {
@@ -2313,7 +2359,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "kamiwaza_platform_version_info{namespace=\"$namespace\"}",
+                        "expr": "kamiwaza_platform_version_info{namespace=\"$namespace\", name=\"$platform\"}",
                         "legendFormat": "{{current_version}} · operator {{operator_version}}",
                         "instant": true,
                         "range": false

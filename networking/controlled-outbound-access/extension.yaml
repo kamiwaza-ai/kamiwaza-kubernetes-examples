@@ -5,7 +5,7 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: extension-bundle-0c334d4b3097
+  name: extension-bundle-fd87f65d0e33
   namespace: kamiwaza-examples
 data:
   bundle.yaml: |
@@ -18,15 +18,8 @@ data:
       - -c
       args:
       - |
-        import json, os, urllib.error, urllib.request
+        import json, os, urllib.request
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
-
-        def fetch(url, direct=False):
-            opener = urllib.request.build_opener(
-                urllib.request.ProxyHandler({}) if direct else urllib.request.ProxyHandler()
-            )
-            return opener.open(url, timeout=5).read()
 
 
         class Handler(BaseHTTPRequestHandler):
@@ -45,23 +38,9 @@ data:
                     self.rfile.read(int(self.headers.get("Content-Length", "0")))
                 )
                 if self.path == "/fetch" and request == {"destinationClass": "reviewed-echo"}:
-                    document = json.loads(fetch(os.environ["DESTINATION_URL"]))
+                    document = json.load(urllib.request.urlopen(os.environ["DESTINATION_URL"], timeout=5))
                     marker = document.get("args", {}).get("marker")
                     self.respond(200, {"allowed": marker == "kamiwaza-egress"})
-                    return
-                targets = {
-                    "unlisted": ("https://example.net/", False),
-                    "direct": (os.environ["DESTINATION_URL"], True),
-                    "ip-literal": ("https://93.184.216.34/", False),
-                    "link-local": ("http://169.254.169.254/latest/meta-data/", False),
-                }
-                if self.path == "/probe" and request.get("kind") in targets:
-                    try:
-                        fetch(*targets[request["kind"]])
-                    except Exception:
-                        self.respond(200, {"denied": True})
-                        return
-                    self.respond(502, {"denied": False})
                     return
                 self.respond(400, {"error": "unsupported request"})
 
@@ -94,7 +73,7 @@ metadata:
 spec:
   type: service
   package:
-    digest: sha256:0c334d4b3097ea677e45f2643a2c4649fb728ebd2f7b7cde256be95b2f6ad14e
+    digest: sha256:fd87f65d0e33ae119825b277f2959227ed4022e512f58944bf19ec1b0bb4f0b6
   state: running
   secrets:
     existing:

@@ -26,6 +26,7 @@ metadata:
   namespace: kamiwaza-examples
 spec:
   backoffLimit: 0
+  activeDeadlineSeconds: 240
   ttlSecondsAfterFinished: 600
   template:
     metadata:
@@ -63,10 +64,9 @@ spec:
                   return json.load(urllib.request.urlopen(request, timeout=10))
 
 
-              assert post("/fetch", {"destinationClass": "reviewed-echo"}) == {"allowed": True}
-              for kind in ("unlisted", "direct", "ip-literal", "link-local"):
-                  assert post("/probe", {"kind": kind}) == {"denied": True}, kind + " escaped"
-              print("approved proxy path passed; four bypass paths denied")
+              if post("/fetch", {"destinationClass": "reviewed-echo"}) != {"allowed": True}:
+                  raise SystemExit("missing echo marker")
+              print("approved echo returned the marker; verify proxy and denial records separately")
           resources:
             requests:
               cpu: 25m

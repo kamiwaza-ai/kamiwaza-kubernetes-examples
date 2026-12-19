@@ -1,0 +1,364 @@
+ts	id	event	commit	hash	note	result
+2026-12-15T11:55:36Z	waived-verification-md	waive	e0877b4		Markdown inventory and explanatory prose only; covered by a directory and local-link check, no executable logic.	waived
+2026-12-15T11:55:36Z	waived-readme-md	waive	e0877b4		Markdown inventory and explanatory prose only; covered by a directory and local-link check, no executable logic.	waived
+2026-12-15T12:17:29Z	inventory	add	647ddb7	fdd4c7e01c06a781	Each scenario, supporting directory and named runbook has one verification entry.	unchecked
+2026-12-15T12:18:13Z	ldap-write	add	647ddb7	8d21c00956ad54e7	The bootstrap accepts only LDAP write refusal 50 as proof of read-only access.	unchecked
+2026-12-15T12:18:14Z	inventory	run	647ddb7	fdd4c7e01c06a781	exit 0, 0.1 s	holds
+2026-12-15T12:18:15Z	inventory	mutate	647ddb7	fdd4c7e01c06a781	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/inventory.txt	killed 3 of 3
+2026-12-15T12:18:15Z	ldap-write	run	647ddb7	8d21c00956ad54e7	exit 0, 0.2 s	holds
+2026-12-15T12:18:16Z	ldap-write	mutate	647ddb7	8d21c00956ad54e7	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/ldap-write.txt	killed 1 of 1
+2026-12-15T12:28:06Z	webhook-recovery	add	647ddb7	8f4f93e34879146e	Reject preexisting event records and separate offline submission from delivery observation.	unchecked
+2026-12-15T12:28:07Z	inventory	run	647ddb7	d58f831fdbe3588a	exit 0, 0.1 s	holds
+2026-12-15T12:28:07Z	inventory	sync	647ddb7	d58f831fdbe3588a	Reviewed changes to native outcome checks and directory coverage. Checked installed workflow tests.	holds
+2026-12-15T12:28:09Z	inventory	mutate	647ddb7	d58f831fdbe3588a	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/inventory.txt	killed 3 of 3
+2026-12-15T12:28:09Z	ldap-write	run	647ddb7	92f1b8df75d7c554	exit 0, 0.3 s	holds
+2026-12-15T12:28:10Z	ldap-write	sync	647ddb7	92f1b8df75d7c554	Reviewed changes to native outcome checks and directory coverage. Checked installed workflow tests.	holds
+2026-12-15T12:28:11Z	ldap-write	mutate	647ddb7	92f1b8df75d7c554	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/ldap-write.txt	killed 1 of 1
+2026-12-15T12:28:11Z	webhook-recovery	run	647ddb7	8f4f93e34879146e	exit 0, 0.3 s	holds
+2026-12-15T12:28:13Z	webhook-recovery	mutate	647ddb7	8f4f93e34879146e	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/webhook-recovery.txt	killed 2 of 2
+2026-12-15T12:46:01Z	job-contracts	add	1cdd4c9	433fe6ea240c34ab	Require secure spec agreement, fresh workflow results and new telemetry.	unchecked
+2026-12-15T12:46:01Z	inventory	run	1cdd4c9	849ded2eeffb21ea	exit 0, 0.1 s	holds
+2026-12-15T12:46:02Z	inventory	sync	1cdd4c9	849ded2eeffb21ea	Check visible entries and both local link sources	holds
+2026-12-15T12:46:03Z	inventory	mutate	1cdd4c9	849ded2eeffb21ea	killed 7, survived 0, invalid 0. 7 planted. Report in verify/mutation/inventory.txt	killed 7 of 7
+2026-12-15T12:46:03Z	webhook-recovery	run	1cdd4c9	9eefc9694a3a4a9d	exit 0, 0.2 s	holds
+2026-12-15T12:46:03Z	webhook-recovery	sync	1cdd4c9	9eefc9694a3a4a9d	Count receiver totals and fail all incorrect responses	holds
+2026-12-15T12:46:04Z	webhook-recovery	mutate	1cdd4c9	9eefc9694a3a4a9d	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/webhook-recovery.txt	killed 2 of 2
+2026-12-15T12:46:04Z	job-contracts	run	1cdd4c9	433fe6ea240c34ab	exit 0, 0.2 s	holds
+2026-12-15T12:46:05Z	job-contracts	sync	1cdd4c9	433fe6ea240c34ab	Test embedded scripts against false positives	holds
+2026-12-15T12:46:06Z	job-contracts	mutate	1cdd4c9	433fe6ea240c34ab	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/job-contracts.txt	killed 3 of 3
+2026-12-15T12:47:45Z	inventory	run	0122bab	849ded2eeffb21ea	exit 0, 0.1 s	holds
+2026-12-15T12:47:45Z	ldap-write	run	0122bab	92f1b8df75d7c554	exit 0, 0.1 s	holds
+2026-12-15T12:47:45Z	webhook-recovery	run	0122bab	9eefc9694a3a4a9d	exit 0, 0.1 s	holds
+2026-12-15T12:47:45Z	job-contracts	run	0122bab	433fe6ea240c34ab	exit 0, 0.2 s	holds
+2026-12-15T12:51:40Z	inventory	amend	0122bab	9378d75bf14f018e	was {"property":"Each scenario, supporting directory and named runbook has one verification entry.","covers":"tests/test_scenario_inventory.py,README.md,VERIFICATION.md","command":"python3 -m unittest discover -s tests -p test_scenario_inventory.py","level":"exhaustive"} evidence: The direct guide links now target headings rather than a padded table.	unchecked
+2026-12-15T12:51:40Z	inventory	run	0122bab	9378d75bf14f018e	exit 0, 0.1 s	holds
+2026-12-15T12:51:40Z	inventory	sync	0122bab	9378d75bf14f018e	Checked all direct links, visible entries and pending requirements	holds
+2026-12-15T12:51:41Z	inventory	mutate	0122bab	9378d75bf14f018e	killed 8, survived 0, invalid 0. 8 planted. Report in verify/mutation/inventory.txt	killed 8 of 8
+2026-12-15T12:57:03Z	inventory	amend	b1e03b4	e30ae865fa9e3b9f	was {"property":"Every retained guide links to its own visible verification entry. Every scenario names evidence and an outstanding prerequisite.","covers":"tests/test_scenario_inventory.py,README.md,VERIFICATION.md,extensions/http-webhook-connector/README.md,extensions/isolated-tool-sandbox/README.md,extensions/persistent-multiservice/README.md,models/hosted-provider/README.md,models/local-serving/README.md,monitoring/grafana-prometheus/README.md,monitoring/grafana-prometheus/dashboards/README.md,monitoring/grafana-prometheus/tomo/README.md,monitoring/platform-observability/README.md,multi-tenancy/tomo-shared-workrooms/README.md,networking/controlled-outbound-access/README.md,networking/external-access/README.md,networking/gateway-api-external-access/README.md,operations/apply-overrides-reinstall/README.md,operations/backup-restore/README.md,operator/adoption/README.md,operator/chart-upgrades/README.md,operator/deletion/README.md,operator/deployment-profiles/README.md,operator/drift-repair/README.md,operator/extensions/README.md,operator/failure-diagnosis/README.md,operator/first-chat/README.md,operator/lifecycle-journeys/README.md,operator/metadata-catalog/README.md,operator/model-serving/README.md,operator/namespace-scopes/README.md,operator/production-secure/README.md,operator/quickstart/README.md,operator/registry/README.md,operator/retention-recovery/README.md,operator/reviewed-image-inventory/README.md,operator/transport-scopes/README.md,operator/upgrades/README.md,scheduling/application-api-autoscaling/README.md,scheduling/multi-zone/README.md,security/authentication/README.md,security/certificate-lifecycle/README.md,security/consent-banner/README.md,security/egress/README.md,security/external-edge/README.md,security/failure-modes/README.md,security/ldap/README.md,security/ldap/keycloak-federation/README.md,security/ldap/ldap-samples/README.md,security/migration/README.md,security/rebac/README.md,security/rotation-drain/README.md,security/tls-trust/README.md,troubleshooting/diagnostic-commands/README.md,troubleshooting/healthcheck-probe/README.md","command":"python3 -m unittest discover -s tests -p test_scenario_inventory.py","level":"exhaustive"} evidence: Changed the report labels and category navigation following the fourth review.	unchecked
+2026-12-15T12:57:03Z	inventory	run	b1e03b4	e30ae865fa9e3b9f	exit 0, 0.1 s	holds
+2026-12-15T12:57:03Z	inventory	sync	b1e03b4	e30ae865fa9e3b9f	Verified scenarios, supporting guides, named runbook, categories and environment-specific evidence	holds
+2026-12-15T12:57:10Z	inventory	mutate	b1e03b4	e30ae865fa9e3b9f	killed 9, survived 0, invalid 0. 9 planted. Report in verify/mutation/inventory.txt	killed 9 of 9
+2026-12-15T13:08:50Z	job-contracts	amend	8e567e4	4558ef0b08e5ef9a	was {"property":"Require secure spec agreement, fresh workflow results and new telemetry.","covers":"tests/test_example_jobs.py,operator/production-secure/policy-check.yaml,extensions/persistent-multiservice/workflow-check.yaml,monitoring/platform-observability/telemetry-check.yaml","command":"python3 -m unittest discover -s tests -p test_example_jobs.py","level":"sampled"} evidence: Final review required a first success before disruption and successful samples across replacement.	unchecked
+2026-12-15T13:08:51Z	job-contracts	run	8e567e4	4558ef0b08e5ef9a	exit 0, 1.7 s	holds
+2026-12-15T13:08:53Z	job-contracts	sync	8e567e4	4558ef0b08e5ef9a	Checked progress markers and non-200 response handling in the continuity Job	holds
+2026-12-15T13:09:02Z	job-contracts	mutate	8e567e4	4558ef0b08e5ef9a	killed 4, survived 0, invalid 0. 4 planted. Report in verify/mutation/job-contracts.txt	killed 4 of 4
+2026-12-15T13:09:04Z	inventory	run	8e567e4	a858d637267d36a6	exit 0, 0.7 s	holds
+2026-12-15T13:09:06Z	inventory	sync	8e567e4	a858d637267d36a6	Checked final review edits including deployment prerequisites and native dry-run labels	holds
+2026-12-15T13:09:09Z	inventory	mutate	8e567e4	a858d637267d36a6	killed 9, survived 0, invalid 0. 9 planted. Report in verify/mutation/inventory.txt	killed 9 of 9
+2026-12-15T13:09:10Z	inventory	run	8e567e4	a858d637267d36a6	exit 0, 0.3 s	holds
+2026-12-15T13:09:10Z	ldap-write	run	8e567e4	92f1b8df75d7c554	exit 0, 0.4 s	holds
+2026-12-15T13:09:10Z	webhook-recovery	run	8e567e4	9eefc9694a3a4a9d	exit 0, 0.5 s	holds
+2026-12-15T13:09:11Z	job-contracts	run	8e567e4	4558ef0b08e5ef9a	exit 0, 0.6 s	holds
+2026-12-15T14:01:26Z	workstation	add	43b1859	9612bf973d481717	Failed reads never authorize cleanup or a green report. Source namespaces and directory receipts isolate independent installs.	unchecked
+2026-12-15T14:02:40Z	inventory	run	43b1859	299c1f486ddb9241	exit 0, 0.1 s	holds
+2026-12-15T14:02:40Z	inventory	sync	43b1859	299c1f486ddb9241	Reject empty visible results and prerequisites in the revised guides	holds
+2026-12-15T14:02:42Z	inventory	mutate	43b1859	299c1f486ddb9241	killed 11, survived 0, invalid 0. 11 planted. Report in verify/mutation/inventory.txt	killed 11 of 11
+2026-12-15T14:02:42Z	job-contracts	run	43b1859	525778af5717657c	exit 0, 0.2 s	holds
+2026-12-15T14:02:42Z	job-contracts	sync	43b1859	525778af5717657c	Require a sole stable worker and allow successful 2xx probes	holds
+2026-12-15T14:02:44Z	job-contracts	mutate	43b1859	525778af5717657c	killed 5, survived 0, invalid 0. 5 planted. Report in verify/mutation/job-contracts.txt	killed 5 of 5
+2026-12-15T14:02:44Z	workstation	run	43b1859	9612bf973d481717	exit 0, 0.4 s	holds
+2026-12-15T14:02:45Z	workstation	sync	43b1859	9612bf973d481717	Read failure, namespace collision, diagnostics and ownership refusal in offline clients	holds
+2026-12-15T14:02:47Z	workstation	mutate	43b1859	9612bf973d481717	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/workstation.txt	killed 3 of 3
+2026-12-15T14:24:14Z	workstation	amend	7bce3eb	d849a097efcb4720	was {"property":"Failed reads never authorize cleanup or a green report. Source namespaces and directory receipts isolate independent installs.","covers":"tests/test_workstation_checks.py,monitoring/grafana-prometheus/tomo/connect-tomo.sh,monitoring/grafana-prometheus/tomo/reporting.sql,security/ldap/keycloak-federation/keycloak-declarative-common.sh,security/ldap/keycloak-federation/apply-keycloak-ldap.sh,security/ldap/keycloak-federation/validate-keycloak-ldap.sh,security/ldap/keycloak-federation/revert-keycloak-ldap.sh,troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh","command":"python3 -m unittest discover -s tests -p test_workstation_checks.py","level":"sampled"} evidence: Round 7: added missing database and manifest controls.	unchecked
+2026-12-15T14:24:14Z	inventory	run	7bce3eb	a0bf8931f2bd84c2	exit 0, 0.1 s	holds
+2026-12-15T14:24:15Z	inventory	sync	7bce3eb	a0bf8931f2bd84c2	HTML entities and both fenced code delimiters must not count as visible evidence	holds
+2026-12-15T14:24:16Z	inventory	mutate	7bce3eb	a0bf8931f2bd84c2	killed 13, survived 0, invalid 0. 13 planted. Report in verify/mutation/inventory.txt	killed 13 of 13
+2026-12-15T14:24:16Z	workstation	run	7bce3eb	d849a097efcb4720	exit 0, 0.3 s	holds
+2026-12-15T14:24:17Z	workstation	sync	7bce3eb	d849a097efcb4720	Missing database fails, disabled component is reported, false and invalid manifest settings checked	holds
+2026-12-15T14:24:18Z	workstation	mutate	7bce3eb	d849a097efcb4720	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/workstation.txt	killed 3 of 3
+2026-12-15T14:24:25Z	ldap-write	run	7bce3eb	e8f451b7cff84088	exit 0, 0.1 s	holds
+2026-12-15T14:24:25Z	ldap-write	sync	7bce3eb	e8f451b7cff84088	Reworded Job claim to match the specific description write refusal	holds
+2026-12-15T14:24:25Z	ldap-write	mutate	7bce3eb	e8f451b7cff84088	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/ldap-write.txt	killed 1 of 1
+2026-12-15T14:37:30Z	workstation	amend	b29f1b7	984b8fe0b8e2109a	was {"property":"Scope monitoring by source, honor explicit false for directory operations and distinguish missing databases and failed reads from healthy resources.","covers":"tests/test_workstation_checks.py,monitoring/grafana-prometheus/tomo/connect-tomo.sh,monitoring/grafana-prometheus/tomo/reporting.sql,security/ldap/keycloak-federation/keycloak-declarative-common.sh,security/ldap/keycloak-federation/apply-keycloak-ldap.sh,security/ldap/keycloak-federation/validate-keycloak-ldap.sh,security/ldap/keycloak-federation/revert-keycloak-ldap.sh,troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh","command":"python3 -m unittest discover -s tests -p test_workstation_checks.py","level":"sampled"} evidence: Round 8 covers guarded check cleanup, TLS prerequisites and explicit platform selection.	unchecked
+2026-12-15T14:37:31Z	inventory	run	b29f1b7	192e88366f9a7198	exit 0, 0.1 s	holds
+2026-12-15T14:37:31Z	inventory	sync	b29f1b7	192e88366f9a7198	Reject inactive backlinks and reference-only measurements	holds
+2026-12-15T14:37:33Z	inventory	mutate	b29f1b7	192e88366f9a7198	killed 15, survived 0, invalid 0. 15 planted. Report in verify/mutation/inventory.txt	killed 15 of 15
+2026-12-15T14:37:33Z	workstation	run	b29f1b7	984b8fe0b8e2109a	exit 0, 0.4 s	holds
+2026-12-15T14:37:33Z	workstation	sync	b29f1b7	984b8fe0b8e2109a	Expired and replaced Jobs, target ambiguity, TLS prerequisite and earlier controls	holds
+2026-12-15T14:37:36Z	workstation	mutate	b29f1b7	984b8fe0b8e2109a	killed 5, survived 0, invalid 0. 5 planted. Report in verify/mutation/workstation.txt	killed 5 of 5
+2026-12-15T14:37:36Z	job-contracts	run	b29f1b7	82eadd0e5c4cbadd	exit 0, 0.3 s	holds
+2026-12-15T14:37:37Z	job-contracts	sync	b29f1b7	82eadd0e5c4cbadd	Observe the exact checked platform identity and current generation	holds
+2026-12-15T14:37:38Z	job-contracts	mutate	b29f1b7	82eadd0e5c4cbadd	killed 5, survived 0, invalid 0. 5 planted. Report in verify/mutation/job-contracts.txt	killed 5 of 5
+2026-12-15T18:05:37Z	workstation	amend	94ee70d	0faefd48cb86f9de	was {"property":"Scope monitoring and diagnostics by source, enforce check receipts, honor explicit false for directory operations and distinguish missing databases and failed reads from healthy resources.","covers":"tests/test_workstation_checks.py,extensions/remove-check.sh,monitoring/grafana-prometheus/tomo/connect-tomo.sh,monitoring/grafana-prometheus/tomo/reporting.sql,security/ldap/keycloak-federation/keycloak-declarative-common.sh,security/ldap/keycloak-federation/apply-keycloak-ldap.sh,security/ldap/keycloak-federation/validate-keycloak-ldap.sh,security/ldap/keycloak-federation/revert-keycloak-ldap.sh,troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh","command":"python3 -m unittest discover -s tests -p test_workstation_checks.py","level":"sampled"} evidence: Bounded diagnostics and quickstart API reads, fixture groups and metrics opt-in	unchecked
+2026-12-15T18:05:38Z	workstation	run	94ee70d	0faefd48cb86f9de	exit 0, 0.9 s	holds
+2026-12-15T18:05:39Z	workstation	sync	94ee70d	0faefd48cb86f9de	Verify explicit local credential selection, empty fixture groups, metrics-only mode, and bounded probes	holds
+2026-12-15T18:05:44Z	workstation	mutate	94ee70d	0faefd48cb86f9de	killed 5, survived 0, invalid 0. 5 planted. Report in verify/mutation/workstation.txt	killed 5 of 5
+2026-12-15T18:05:45Z	inventory	run	94ee70d	2d67406c3a4f35df	exit 0, 0.1 s	holds
+2026-12-15T18:05:45Z	inventory	sync	94ee70d	2d67406c3a4f35df	Reject indented link handoffs; preview complete installed release changes	holds
+2026-12-15T18:05:47Z	inventory	mutate	94ee70d	2d67406c3a4f35df	killed 16, survived 0, invalid 0. 16 planted. Report in verify/mutation/inventory.txt	killed 16 of 16
+2026-12-15T18:20:52Z	job-contracts	amend	cb1500b	0d34d8bdaa09952a	was {"property":"Require secure policy agreement, fresh workflow results, new telemetry and a successful continuity sample for every marker.","covers":"tests/test_example_jobs.py,operator/production-secure/policy-check.yaml,extensions/persistent-multiservice/workflow-check.yaml,monitoring/platform-observability/telemetry-check.yaml,scheduling/multi-zone/service-continuity-check.yaml","command":"python3 -m unittest discover -s tests -p test_example_jobs.py","level":"sampled"} evidence: Worker isolation and selected built-in realm checked alongside prior Job contracts	unchecked
+2026-12-15T18:20:52Z	job-contracts	run	cb1500b	0d34d8bdaa09952a	exit 0, 0.2 s	holds
+2026-12-15T18:20:53Z	job-contracts	sync	cb1500b	0d34d8bdaa09952a	Require effective isolation on each worker container and exact discovery, key and denial evidence	holds
+2026-12-15T18:20:55Z	job-contracts	mutate	cb1500b	0d34d8bdaa09952a	killed 7, survived 0, invalid 0. 7 planted. Report in verify/mutation/job-contracts.txt	killed 7 of 7
+2026-12-15T18:20:55Z	workstation	run	cb1500b	fd0f5ac60ff9b680	exit 0, 0.5 s	holds
+2026-12-15T18:20:55Z	workstation	sync	cb1500b	fd0f5ac60ff9b680	Reject catalog ambiguity, bound remote reads, and require unchanged release identity and empty client mappings	holds
+2026-12-15T18:21:00Z	workstation	mutate	cb1500b	fd0f5ac60ff9b680	killed 7, survived 0, invalid 0. 7 planted. Report in verify/mutation/workstation.txt	killed 7 of 7
+2026-12-15T18:21:00Z	inventory	run	cb1500b	ebd6b011861b9457	exit 0, 0.1 s	holds
+2026-12-15T18:21:00Z	inventory	sync	cb1500b	ebd6b011861b9457	Require an opening evidence handoff before procedure text	holds
+2026-12-15T18:21:02Z	inventory	mutate	cb1500b	ebd6b011861b9457	killed 19, survived 0, invalid 0. 19 planted. Report in verify/mutation/inventory.txt	killed 19 of 19
+2026-12-15T18:34:48Z	webhook-recovery	amend	41262a2	d21006e6d60f7896	was {"property":"Reject preexisting event records and separate offline submission from delivery observation.","covers":"extensions/http-webhook-connector/webhook-check.yaml,tests/test_webhook_check.py","command":"python3 -m unittest discover -s tests -p test_webhook_check.py","level":"sampled"} evidence: Simultaneous duplicate submissions store one key and report one creation	unchecked
+2026-12-15T18:34:48Z	webhook-recovery	run	41262a2	d21006e6d60f7896	exit 0, 0.2 s	holds
+2026-12-15T18:34:48Z	webhook-recovery	sync	41262a2	d21006e6d60f7896	Use an atomic key constraint for concurrent retries	holds
+2026-12-15T18:34:49Z	webhook-recovery	mutate	41262a2	d21006e6d60f7896	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/webhook-recovery.txt	killed 3 of 3
+2026-12-15T18:34:50Z	job-contracts	run	41262a2	8aa9f3e0550a8184	exit 0, 0.3 s	holds
+2026-12-15T18:34:50Z	job-contracts	sync	41262a2	8aa9f3e0550a8184	Use a fresh generated name for the authentication Job	holds
+2026-12-15T18:34:52Z	job-contracts	mutate	41262a2	8aa9f3e0550a8184	killed 7, survived 0, invalid 0. 7 planted. Report in verify/mutation/job-contracts.txt	killed 7 of 7
+2026-12-15T18:34:52Z	inventory	run	41262a2	f625bc0073623a6b	exit 0, 0.1 s	holds
+2026-12-15T18:34:53Z	inventory	sync	41262a2	f625bc0073623a6b	Match the reviewed retained identities and totals independent of the current tree	holds
+2026-12-15T18:34:55Z	inventory	mutate	41262a2	f625bc0073623a6b	killed 20, survived 0, invalid 0. 20 planted. Report in verify/mutation/inventory.txt	killed 20 of 20
+2026-12-15T18:34:55Z	workstation	run	41262a2	bf3aaed009f12917	exit 0, 0.8 s	holds
+2026-12-15T18:34:56Z	workstation	sync	41262a2	bf3aaed009f12917	Require approved platform and database identity and a complete directory sync	holds
+2026-12-15T18:35:06Z	workstation	mutate	41262a2	bf3aaed009f12917	killed 9, survived 0, invalid 0. 9 planted. Report in verify/mutation/workstation.txt	killed 9 of 9
+2026-12-15T18:48:17Z	workstation	run	9302389	4a86a8ff7accc2cb	exit 0, 0.9 s	holds
+2026-12-15T18:48:18Z	workstation	sync	9302389	4a86a8ff7accc2cb	Check complete provider import, both deployed Pod-label domains and current platform conditions	holds
+2026-12-15T18:48:36Z	workstation	mutate	9302389	4a86a8ff7accc2cb	killed 11, survived 0, invalid 0. 11 planted. Report in verify/mutation/workstation.txt	killed 11 of 11
+2026-12-15T18:48:36Z	inventory	run	9302389	415e4aede1791b4f	exit 0, 0.1 s	holds
+2026-12-15T18:48:36Z	inventory	sync	9302389	415e4aede1791b4f	Reject inline code around a paragraph evidence link	holds
+2026-12-15T18:48:38Z	inventory	mutate	9302389	415e4aede1791b4f	killed 21, survived 0, invalid 0. 21 planted. Report in verify/mutation/inventory.txt	killed 21 of 21
+2026-12-15T19:27:04Z	inventory	run	a126538	1329a4192e790d9e	exit 0, 0.1 s	holds
+2026-12-15T19:27:04Z	inventory	sync	a126538	1329a4192e790d9e	Treat code as label text without interpreting code as a link	holds
+2026-12-15T19:27:05Z	inventory	mutate	a126538	1329a4192e790d9e	killed 22, survived 0, invalid 0. 22 planted. Report in verify/mutation/inventory.txt	killed 22 of 22
+2026-12-15T19:27:06Z	workstation	run	a126538	24a6827cd929b702	exit 0, 3.8 s	holds
+2026-12-15T19:27:10Z	workstation	sync	a126538	24a6827cd929b702	Exercise the approved deletion context and reporting connection limit	holds
+2026-12-15T19:27:55Z	workstation	mutate	a126538	24a6827cd929b702	killed 11, survived 0, invalid 0. 11 planted. Report in verify/mutation/workstation.txt	killed 11 of 11
+2026-12-15T19:39:43Z	workstation	amend	b3b45b8	bd15f840935b50b4	was {"property":"Scope monitoring and diagnostics by source, enforce check receipts, honor explicit false for directory operations and distinguish missing databases and failed reads from healthy resources.","covers":"tests/test_workstation_checks.py,extensions/remove-check.sh,monitoring/grafana-prometheus/tomo/connect-tomo.sh,monitoring/grafana-prometheus/tomo/reporting.sql,security/ldap/keycloak-federation/keycloak-declarative-common.sh,security/ldap/keycloak-federation/apply-keycloak-ldap.sh,security/ldap/keycloak-federation/validate-keycloak-ldap.sh,security/ldap/keycloak-federation/revert-keycloak-ldap.sh,troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh,operator/quickstart/verify.sh","command":"python3 -m unittest discover -s tests -p test_workstation_checks.py","level":"sampled"} evidence: The executable guide blocks are test inputs. The digest identifies their exact input bundle; PostgreSQL drift ran in pg_virtualenv.	unchecked
+2026-12-15T19:39:44Z	job-contracts	amend	b3b45b8	a6a009a44bdcdbe1	was {"property":"Require secure policy agreement, fresh workflow results, new telemetry and a successful continuity sample for every marker.","covers":"tests/test_example_jobs.py,operator/production-secure/policy-check.yaml,extensions/persistent-multiservice/workflow-check.yaml,monitoring/platform-observability/telemetry-check.yaml,scheduling/multi-zone/service-continuity-check.yaml,extensions/isolated-tool-sandbox/tool-check.yaml,security/authentication/variants/built-in/auth-checks.yaml","command":"python3 -m unittest discover -s tests -p test_example_jobs.py","level":"sampled"} evidence: The source check must terminate before the workstation wait expires	unchecked
+2026-12-15T19:39:44Z	inventory	run	b3b45b8	ec20274def8b5bd1	exit 0, 0.2 s	holds
+2026-12-15T19:39:44Z	inventory	sync	b3b45b8	ec20274def8b5bd1	Resolve all guide fragments from the containing source	holds
+2026-12-15T19:39:49Z	inventory	mutate	b3b45b8	ec20274def8b5bd1	killed 23, survived 0, invalid 0. 23 planted. Report in verify/mutation/inventory.txt	killed 23 of 23
+2026-12-15T19:39:49Z	job-contracts	run	b3b45b8	a6a009a44bdcdbe1	exit 0, 0.4 s	holds
+2026-12-15T19:39:50Z	job-contracts	sync	b3b45b8	a6a009a44bdcdbe1	Confirm source check deadline and HTTP bounds	holds
+2026-12-15T19:39:54Z	job-contracts	mutate	b3b45b8	a6a009a44bdcdbe1	killed 8, survived 0, invalid 0. 8 planted. Report in verify/mutation/job-contracts.txt	killed 8 of 8
+2026-12-15T19:39:54Z	workstation	run	b3b45b8	bd15f840935b50b4	exit 0, 4.8 s	holds
+2026-12-15T19:39:59Z	workstation	sync	b3b45b8	bd15f840935b50b4	Verified release contexts, retention and enabled components. PostgreSQL limit regression executed in pg_virtualenv.	holds
+2026-12-15T19:40:52Z	workstation	mutate	b3b45b8	bd15f840935b50b4	killed 11, survived 0, invalid 0. 11 planted. Report in verify/mutation/workstation.txt	killed 11 of 11
+2026-12-15T19:53:27Z	workstation	amend	54486b2	6ebe9cbfb1671324	was {"property":"Scope monitoring and diagnostics by source, enforce check receipts, honor explicit false for directory operations and distinguish missing databases and failed reads from healthy resources.","covers":"tests/test_workstation_checks.py,extensions/remove-check.sh,monitoring/grafana-prometheus/tomo/connect-tomo.sh,monitoring/grafana-prometheus/tomo/reporting.sql,security/ldap/keycloak-federation/keycloak-declarative-common.sh,security/ldap/keycloak-federation/apply-keycloak-ldap.sh,security/ldap/keycloak-federation/validate-keycloak-ldap.sh,security/ldap/keycloak-federation/revert-keycloak-ldap.sh,troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh,operator/quickstart/verify.sh,operator/deletion/README.md,operator/retention-recovery/README.md,operator/upgrades/README.md,operations/apply-overrides-reinstall/README.md","command":"python3 -m unittest discover -s tests -p test_workstation_checks.py","level":"sampled"} evidence: The certificate teardown and common manifest comparison are exercised by the workstation tests	unchecked
+2026-12-15T19:53:27Z	inventory	run	54486b2	82b3bbd09f540432	exit 0, 0.1 s	holds
+2026-12-15T19:53:27Z	inventory	sync	54486b2	82b3bbd09f540432	Check new review and recovery instructions	holds
+2026-12-15T19:53:30Z	inventory	mutate	54486b2	82b3bbd09f540432	killed 23, survived 0, invalid 0. 23 planted. Report in verify/mutation/inventory.txt	killed 23 of 23
+2026-12-15T19:53:30Z	webhook-recovery	run	54486b2	f066e76185064a5e	exit 0, 0.2 s	holds
+2026-12-15T19:53:31Z	webhook-recovery	sync	54486b2	f066e76185064a5e	The webhook check must finish before the client wait	holds
+2026-12-15T19:53:32Z	webhook-recovery	mutate	54486b2	f066e76185064a5e	killed 4, survived 0, invalid 0. 4 planted. Report in verify/mutation/webhook-recovery.txt	killed 4 of 4
+2026-12-15T19:53:32Z	workstation	run	54486b2	6ebe9cbfb1671324	exit 0, 4.2 s	holds
+2026-12-15T19:53:36Z	workstation	sync	54486b2	6ebe9cbfb1671324	Check private diff, certificate release identity and model generation	holds
+2026-12-15T19:54:59Z	workstation	mutate	54486b2	6ebe9cbfb1671324	killed 13, survived 0, invalid 0. 13 planted. Report in verify/mutation/workstation.txt	killed 13 of 13
+2026-12-15T20:07:23Z	inventory	run	4f8332b	3dab7fd85308b9ed	exit 0, 0.1 s	holds
+2026-12-15T20:07:23Z	inventory	sync	4f8332b	3dab7fd85308b9ed	Check updated recovery instructions	holds
+2026-12-15T20:07:26Z	inventory	mutate	4f8332b	3dab7fd85308b9ed	killed 23, survived 0, invalid 0. 23 planted. Report in verify/mutation/inventory.txt	killed 23 of 23
+2026-12-15T20:07:26Z	workstation	run	4f8332b	c4196dd26b7c281e	exit 0, 6.8 s	holds
+2026-12-15T20:07:33Z	workstation	sync	4f8332b	c4196dd26b7c281e	Reconnected the intended synthetic datasource and refused changed users, destinations, identities and extra documents; isolated PostgreSQL checks ran	holds
+2026-12-15T20:09:18Z	workstation	mutate	4f8332b	c4196dd26b7c281e	killed 14, survived 0, invalid 0. 14 planted. Report in verify/mutation/workstation.txt	killed 14 of 14
+2026-12-15T20:09:45Z	inventory	run	4f8332b	9fd3027a861dbb1c	exit 0, 0.1 s	holds
+2026-12-15T20:09:45Z	inventory	sync	4f8332b	9fd3027a861dbb1c	Aggregate the reviewed target and confirmation gates in the published migration check	holds
+2026-12-15T20:09:47Z	inventory	mutate	4f8332b	9fd3027a861dbb1c	killed 23, survived 0, invalid 0. 23 planted. Report in verify/mutation/inventory.txt	killed 23 of 23
+2026-12-15T20:09:47Z	workstation	run	4f8332b	ddb0a29c99ee27c4	exit 0, 6.7 s	holds
+2026-12-15T20:09:54Z	workstation	sync	4f8332b	ddb0a29c99ee27c4	The upgrade handoff passed against the Helm upgrade render using yq v4	holds
+2026-12-15T20:11:34Z	workstation	mutate	4f8332b	ddb0a29c99ee27c4	killed 14, survived 0, invalid 0. 14 planted. Report in verify/mutation/workstation.txt	killed 14 of 14
+2026-12-15T20:27:38Z	inventory	run	032bc8e	c2e6a68e63366fe1	exit 0, 0.1 s	holds
+2026-12-15T20:27:38Z	inventory	sync	032bc8e	c2e6a68e63366fe1	Root category links must be active, not code spans	holds
+2026-12-15T20:27:40Z	inventory	mutate	032bc8e	c2e6a68e63366fe1	killed 24, survived 0, invalid 0. 24 planted. Report in verify/mutation/inventory.txt	killed 24 of 24
+2026-12-15T20:27:40Z	workstation	run	032bc8e	e989563fbc3d8a69	exit 0, 8 s	holds
+2026-12-15T20:27:48Z	workstation	sync	032bc8e	e989563fbc3d8a69	Verify original connection and manager capacity, authenticated teardown responses and completed platform deletion	holds
+2026-12-15T20:30:37Z	workstation	mutate	032bc8e	e989563fbc3d8a69	killed 20, survived 0, invalid 0. 20 planted. Report in verify/mutation/workstation.txt	killed 20 of 20
+2026-12-15T20:46:06Z	inventory	run	8ba0afe	67d2be3331dd61fb	exit 0, 0.1 s	holds
+2026-12-15T20:46:07Z	inventory	sync	8ba0afe	67d2be3331dd61fb	Reject image and escaped category links	holds
+2026-12-15T20:46:10Z	inventory	mutate	8ba0afe	67d2be3331dd61fb	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-15T20:46:10Z	workstation	run	8ba0afe	73b69d1b0e605b76	exit 0, 8.7 s	holds
+2026-12-15T20:46:19Z	workstation	sync	8ba0afe	73b69d1b0e605b76	Require a pinned local federation channel, exact mapper readback and preserved retry receipts	holds
+2026-12-15T20:49:40Z	workstation	mutate	8ba0afe	73b69d1b0e605b76	killed 23, survived 0, invalid 0. 23 planted. Report in verify/mutation/workstation.txt	killed 23 of 23
+2026-12-15T21:09:41Z	inventory	run	0e192ec	dc827a187033852e	exit 0, 0.1 s	holds
+2026-12-15T21:09:41Z	inventory	sync	0e192ec	dc827a187033852e	Verify all guide links against the committed release mirror instructions	holds
+2026-12-15T21:09:44Z	inventory	mutate	0e192ec	dc827a187033852e	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-15T21:09:44Z	workstation	run	0e192ec	5cfbc6e4b6102762	exit 0, 8.3 s	holds
+2026-12-15T21:09:53Z	workstation	sync	0e192ec	5cfbc6e4b6102762	Verify receipt conversion, retries with no existing-object writes, and bounded extension cleanup	holds
+2026-12-15T21:13:27Z	workstation	mutate	0e192ec	5cfbc6e4b6102762	killed 24, survived 0, invalid 0. 24 planted. Report in verify/mutation/workstation.txt	killed 24 of 24
+2026-12-15T21:26:48Z	inventory	run	fd3e6f7	45749443c16b7d8c	exit 0, 0.2 s	holds
+2026-12-15T21:26:48Z	inventory	sync	fd3e6f7	45749443c16b7d8c	Check history-free preparation, bundle repinning and scope notes	holds
+2026-12-15T21:26:52Z	inventory	mutate	fd3e6f7	45749443c16b7d8c	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-15T21:26:52Z	workstation	run	fd3e6f7	bb53e1838d7a0516	exit 0, 10.2 s	holds
+2026-12-15T21:27:02Z	workstation	sync	fd3e6f7	bb53e1838d7a0516	Refuse extension withdrawal on wrong context, namespace or original object	holds
+2026-12-15T21:30:54Z	workstation	mutate	fd3e6f7	bb53e1838d7a0516	killed 24, survived 1, invalid 0. 25 planted. Report in verify/mutation/workstation.txt	killed 24 of 25
+2026-12-15T21:31:35Z	inventory	run	634853a	45749443c16b7d8c	exit 0, 0.1 s	holds
+2026-12-15T21:31:35Z	inventory	sync	634853a	45749443c16b7d8c	Recheck published inventory with final namespace regression fixture	holds
+2026-12-15T21:31:38Z	inventory	mutate	634853a	45749443c16b7d8c	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-15T21:31:38Z	workstation	run	634853a	13d1b59c2383818e	exit 0, 8.7 s	holds
+2026-12-15T21:31:47Z	workstation	sync	634853a	13d1b59c2383818e	Require the original namespace before allowing an absent Job to count as expired	holds
+2026-12-15T21:35:37Z	workstation	mutate	634853a	13d1b59c2383818e	killed 25, survived 0, invalid 0. 25 planted. Report in verify/mutation/workstation.txt	killed 25 of 25
+2026-12-15T21:50:03Z	inventory	run	0d9461e	1f2751d9b88787f3	exit 0, 0.1 s	holds
+2026-12-15T21:50:04Z	inventory	sync	0d9461e	1f2751d9b88787f3	Check the in-place probe, selected scrape, production and application guides	holds
+2026-12-15T21:50:07Z	inventory	mutate	0d9461e	1f2751d9b88787f3	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-15T21:50:07Z	workstation	run	0d9461e	4856ae578d81355c	exit 0, 8.5 s	holds
+2026-12-15T21:50:16Z	workstation	sync	0d9461e	4856ae578d81355c	Require original target receipts, known monitoring peer outcomes and successful edge reads	holds
+2026-12-15T21:54:30Z	workstation	mutate	0d9461e	4856ae578d81355c	killed 26, survived 1, invalid 0. 27 planted. Report in verify/mutation/workstation.txt	killed 26 of 27
+2026-12-15T21:55:10Z	inventory	run	9b994ba	1f2751d9b88787f3	exit 0, 0.2 s	holds
+2026-12-15T21:55:10Z	inventory	sync	9b994ba	1f2751d9b88787f3	Confirm inventory with final withdrawal fixtures	holds
+2026-12-15T21:55:14Z	inventory	mutate	9b994ba	1f2751d9b88787f3	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-15T21:55:14Z	workstation	run	9b994ba	788fc257e4862110	exit 0, 9.4 s	holds
+2026-12-15T21:55:23Z	workstation	sync	9b994ba	788fc257e4862110	An unrecorded live or unreadable monitor blocks withdrawal even with a healthy policy	holds
+2026-12-15T21:59:27Z	workstation	mutate	9b994ba	788fc257e4862110	killed 27, survived 0, invalid 0. 27 planted. Report in verify/mutation/workstation.txt	killed 27 of 27
+2026-12-15T23:02:35Z	job-contracts	amend	2c871e7	2018e1631b327957	was {"property":"Require secure policy agreement, fresh workflow results, new telemetry and a successful continuity sample for every marker.","covers":"tests/test_example_jobs.py,operator/production-secure/policy-check.yaml,extensions/persistent-multiservice/workflow-check.yaml,monitoring/platform-observability/telemetry-check.yaml,scheduling/multi-zone/service-continuity-check.yaml,extensions/isolated-tool-sandbox/tool-check.yaml,security/authentication/variants/built-in/auth-checks.yaml,operator/lifecycle-journeys/adoption/pre-change-check.yaml","command":"python3 -m unittest discover -s tests -p test_example_jobs.py","level":"sampled"} evidence: Execute both catalog HTTP handlers, reject redirects and validate expected read and creation statuses.	unchecked
+2026-12-15T23:02:35Z	dashboard-queries	add	2c871e7	17a4c7946547e48b	Dashboard queries isolate namespaces and members and distinguish missing traffic from measured zero.	unchecked
+2026-12-15T23:02:35Z	inventory	run	2c871e7	b518b313ff1af161	exit 0, 0.1 s	holds
+2026-12-15T23:02:35Z	inventory	sync	2c871e7	b518b313ff1af161	Check links after operational receipt and test instructions	holds
+2026-12-15T23:02:38Z	inventory	mutate	2c871e7	b518b313ff1af161	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-15T23:02:38Z	job-contracts	run	2c871e7	2018e1631b327957	exit 0, 0.3 s	holds
+2026-12-15T23:02:39Z	job-contracts	sync	2c871e7	2018e1631b327957	Confirm original and recovered worker controller chains and catalog HTTP response contracts	holds
+2026-12-15T23:02:42Z	job-contracts	mutate	2c871e7	2018e1631b327957	killed 10, survived 0, invalid 0. 10 planted. Report in verify/mutation/job-contracts.txt	killed 10 of 10
+2026-12-15T23:02:42Z	dashboard-queries	run	2c871e7	17a4c7946547e48b	exit 0, 0.1 s	holds
+2026-12-15T23:02:42Z	dashboard-queries	sync	2c871e7	17a4c7946547e48b	Execute the eight shipped PromQL scenarios with promtool 2.53.3	holds
+2026-12-15T23:02:43Z	dashboard-queries	mutate	2c871e7	17a4c7946547e48b	killed 4, survived 0, invalid 0. 4 planted. Report in verify/mutation/dashboard-queries.txt	killed 4 of 4
+2026-12-15T23:12:11Z	inventory	run	4d26828	7046303235a52d1e	exit 0, 0.1 s	holds
+2026-12-15T23:12:11Z	inventory	sync	4d26828	7046303235a52d1e	Validate quickstart receipt handoff and guarded repair links	holds
+2026-12-15T23:12:15Z	inventory	mutate	4d26828	7046303235a52d1e	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-15T23:12:15Z	job-contracts	run	4d26828	c19c51a0b5d0d75a	exit 0, 0.3 s	holds
+2026-12-15T23:12:16Z	job-contracts	sync	4d26828	c19c51a0b5d0d75a	Refuse same-name platform replacements in the production policy check	holds
+2026-12-15T23:12:19Z	job-contracts	mutate	4d26828	c19c51a0b5d0d75a	killed 11, survived 0, invalid 0. 11 planted. Report in verify/mutation/job-contracts.txt	killed 11 of 11
+2026-12-15T23:24:08Z	job-contracts	amend	07f2a54	20b2b935381e44f5	was {"property":"Require secure policy agreement, fresh workflow results, new telemetry and a successful continuity sample for every marker.","covers":"tests/test_example_jobs.py,operator/production-secure/policy-check.yaml,extensions/persistent-multiservice/workflow-check.yaml,monitoring/platform-observability/telemetry-check.yaml,scheduling/multi-zone/service-continuity-check.yaml,extensions/isolated-tool-sandbox/tool-check.yaml,security/authentication/variants/built-in/auth-checks.yaml,operator/lifecycle-journeys/adoption/pre-change-check.yaml,operator/metadata-catalog/base/catalog-checks.yaml","command":"python3 -m unittest discover -s tests -p test_example_jobs.py","level":"sampled"} evidence: The Job suite executes quickstart receipt production and both manager checks. Inventory checks links and evidence text only, not receipt handoff.	unchecked
+2026-12-15T23:24:08Z	dashboard-queries	amend	07f2a54	6e69856bfa141b48	was {"property":"Dashboard queries isolate namespaces and members and distinguish missing traffic from measured zero.","covers":"tests/verify_dashboard_queries.py,monitoring/grafana-prometheus/dashboards/kam-04-data-infrastructure.json,monitoring/grafana-prometheus/dashboards/kam-10-tomo-product.json","command":"python3 tests/verify_dashboard_queries.py","level":"sampled"} evidence: Evaluate named extensions across namespaces and absent, healthy and failing telemetry.	unchecked
+2026-12-15T23:24:09Z	inventory	run	07f2a54	42a4e3f09678ac4a	exit 0, 0.2 s	holds
+2026-12-15T23:24:09Z	inventory	sync	07f2a54	42a4e3f09678ac4a	Check navigation and evidence text only; the Job suite tests the actual quickstart receipt handoff	holds
+2026-12-15T23:24:13Z	inventory	mutate	07f2a54	42a4e3f09678ac4a	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-15T23:24:13Z	job-contracts	run	07f2a54	20b2b935381e44f5	exit 0, 0.5 s	holds
+2026-12-15T23:24:14Z	job-contracts	sync	07f2a54	20b2b935381e44f5	Test receipt handoff and refusal of same-revision reinstall and verify six active Job deadlines	holds
+2026-12-15T23:24:20Z	job-contracts	mutate	07f2a54	20b2b935381e44f5	killed 13, survived 0, invalid 0. 13 planted. Report in verify/mutation/job-contracts.txt	killed 13 of 13
+2026-12-15T23:24:21Z	dashboard-queries	run	07f2a54	6e69856bfa141b48	exit 0, 0.2 s	holds
+2026-12-15T23:24:21Z	dashboard-queries	sync	07f2a54	6e69856bfa141b48	Check named extension scope, unavailable Ready and scrape target coverage alongside existing query cases	holds
+2026-12-15T23:24:23Z	dashboard-queries	mutate	07f2a54	6e69856bfa141b48	killed 7, survived 0, invalid 0. 7 planted. Report in verify/mutation/dashboard-queries.txt	killed 7 of 7
+2026-12-15T23:32:26Z	waived-readme-md	retire	7ff5a70		The root guide contains executable archive preparation. The inventory rule only verifies navigation. Verify mirror substitution separately.	retired
+2026-12-15T23:32:26Z	waived-verification-md	retire	7ff5a70		The active inventory rule supersedes the original navigation waiver.	retired
+2026-12-15T23:32:26Z	inventory	run	7ff5a70	e8112a36da71de19	exit 0, 0.1 s	holds
+2026-12-15T23:32:27Z	inventory	sync	7ff5a70	e8112a36da71de19	Check the six named import limits and navigation after receipt instructions changed	holds
+2026-12-15T23:32:30Z	inventory	mutate	7ff5a70	e8112a36da71de19	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-15T23:32:30Z	job-contracts	run	7ff5a70	b98094aaa611509a	exit 0, 0.8 s	holds
+2026-12-15T23:32:31Z	job-contracts	sync	7ff5a70	b98094aaa611509a	Recheck the manager receipt producer after binding platform verification to the installation result	holds
+2026-12-15T23:32:37Z	job-contracts	mutate	7ff5a70	b98094aaa611509a	killed 13, survived 0, invalid 0. 13 planted. Report in verify/mutation/job-contracts.txt	killed 13 of 13
+2026-12-15T23:32:37Z	workstation	run	7ff5a70	de8ed1f464d53b16	exit 0, 9.3 s	holds
+2026-12-15T23:32:47Z	workstation	sync	7ff5a70	de8ed1f464d53b16	Refuse reinstalled managers in the shared administrator overlay and retention recovery guards	holds
+2026-12-15T23:37:26Z	workstation	mutate	7ff5a70	de8ed1f464d53b16	killed 29, survived 0, invalid 0. 29 planted. Report in verify/mutation/workstation.txt	killed 29 of 29
+2026-12-15T23:48:45Z	job-contracts	amend	c23346a	e8e0dde647401ac3	was {"property":"Require original manager identity in both extension guards, bounded check Jobs, secure policy agreement, fresh workflow results, new telemetry and successful continuity samples.","covers":"tests/test_example_jobs.py,operator/production-secure/policy-check.yaml,extensions/persistent-multiservice/workflow-check.yaml,monitoring/platform-observability/telemetry-check.yaml,scheduling/multi-zone/service-continuity-check.yaml,extensions/isolated-tool-sandbox/tool-check.yaml,security/authentication/variants/built-in/auth-checks.yaml,operator/lifecycle-journeys/adoption/pre-change-check.yaml,operator/metadata-catalog/base/catalog-checks.yaml,operator/quickstart/README.md,extensions/isolated-tool-sandbox/README.md,extensions/persistent-multiservice/README.md,networking/controlled-outbound-access/egress-checks.yaml,security/authentication/variants/ldap/auth-checks.yaml,security/authentication/variants/saml/auth-checks.yaml,security/authentication/variants/oidc/auth-checks.yaml","command":"python3 -m unittest discover -s tests -p test_example_jobs.py","level":"sampled"} evidence: The secure Job test reads both the policy Job and the platform input. Reconcile the covered list with every fixture dependency on changes.	unchecked
+2026-12-15T23:48:46Z	inventory	run	c23346a	2cddf1b43188aedf	exit 0, 0.2 s	holds
+2026-12-15T23:48:46Z	inventory	sync	c23346a	2cddf1b43188aedf	Check inventory navigation and evidence text after adding the earlier review outcomes	holds
+2026-12-15T23:48:51Z	inventory	mutate	c23346a	2cddf1b43188aedf	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-15T23:48:51Z	job-contracts	run	c23346a	e8e0dde647401ac3	exit 0, 0.6 s	holds
+2026-12-15T23:48:52Z	job-contracts	sync	c23346a	e8e0dde647401ac3	Test secure policy inputs, two additional deadlines and manager receipt transfer	holds
+2026-12-15T23:49:01Z	job-contracts	mutate	c23346a	e8e0dde647401ac3	killed 15, survived 0, invalid 0. 15 planted. Report in verify/mutation/job-contracts.txt	killed 15 of 15
+2026-12-15T23:49:01Z	dashboard-queries	run	c23346a	ff816304e81e599b	exit 0, 0.4 s	holds
+2026-12-15T23:49:02Z	dashboard-queries	sync	c23346a	ff816304e81e599b	Require observed incident series before a zero count; exercise absent, zero and incident values	holds
+2026-12-15T23:49:06Z	dashboard-queries	mutate	c23346a	ff816304e81e599b	killed 13, survived 0, invalid 0. 13 planted. Report in verify/mutation/dashboard-queries.txt	killed 13 of 13
+2026-12-15T23:49:49Z	image-inventory	add	c23346a	50971fea2aea59f0	For reviewed inventory and selected capabilities the CLI emits unique canonical platform pins, or exits with a validation error and no values for malformed capability entries.	unchecked
+2026-12-15T23:49:49Z	image-inventory	run	c23346a	50971fea2aea59f0	exit 0, 0.2 s	holds
+2026-12-15T23:49:50Z	image-inventory	sync	c23346a	50971fea2aea59f0	Exercise valid output and invalid inventory in five offline tests	holds
+2026-12-15T23:49:51Z	image-inventory	mutate	c23346a	50971fea2aea59f0	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/image-inventory.txt	killed 3 of 3
+2026-12-15T23:59:29Z	dashboard-queries	amend	d63b1e1	6e5943b03c788afb	was {"property":"Dashboard queries isolate namespaces and members and distinguish missing traffic from measured zero.","covers":"tests/verify_dashboard_queries.py,monitoring/grafana-prometheus/dashboards/kam-04-data-infrastructure.json,monitoring/grafana-prometheus/dashboards/kam-10-tomo-product.json,monitoring/grafana-prometheus/dashboards/kam-05-extensions-kaizen.json,monitoring/grafana-prometheus/dashboards/kam-07-kubernetes-events.json,monitoring/grafana-prometheus/dashboards/kam-09-tomo.json","command":"python3 tests/verify_dashboard_queries.py","level":"sampled"} evidence: Check observed authorization requests, selected manager namespace and last termination semantics. LogQL requires a separate Loki check.	unchecked
+2026-12-15T23:59:29Z	inventory	run	d63b1e1	c94f6847b40bdcef	exit 0, 0.1 s	holds
+2026-12-15T23:59:29Z	inventory	sync	d63b1e1	c94f6847b40bdcef	Check navigation and evidence after the review table and operational instructions changed	holds
+2026-12-15T23:59:32Z	inventory	mutate	d63b1e1	c94f6847b40bdcef	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-15T23:59:33Z	job-contracts	run	d63b1e1	379997422463285b	exit 0, 0.4 s	holds
+2026-12-15T23:59:33Z	job-contracts	sync	d63b1e1	379997422463285b	Retest the quickstart manager handoff with private previews	holds
+2026-12-15T23:59:39Z	job-contracts	mutate	d63b1e1	379997422463285b	killed 15, survived 0, invalid 0. 15 planted. Report in verify/mutation/job-contracts.txt	killed 15 of 15
+2026-12-15T23:59:40Z	dashboard-queries	run	d63b1e1	6e5943b03c788afb	exit 0, 0.3 s	holds
+2026-12-15T23:59:40Z	dashboard-queries	sync	d63b1e1	6e5943b03c788afb	Evaluate stale or absent signals, authorization requests, two manager namespaces and repeated or mixed OOM history	holds
+2026-12-15T23:59:45Z	dashboard-queries	mutate	d63b1e1	6e5943b03c788afb	killed 16, survived 0, invalid 0. 16 planted. Report in verify/mutation/dashboard-queries.txt	killed 16 of 16
+2026-12-15T23:59:45Z	workstation	run	d63b1e1	874c79cf48ad3848	exit 0, 9.1 s	holds
+2026-12-15T23:59:54Z	workstation	sync	d63b1e1	874c79cf48ad3848	Require current generation and full manager availability, not just matched replica counts	holds
+2026-12-16T00:04:37Z	workstation	mutate	d63b1e1	874c79cf48ad3848	killed 30, survived 0, invalid 0. 30 planted. Report in verify/mutation/workstation.txt	killed 30 of 30
+2026-12-16T00:20:59Z	workstation	amend	31a6343	801363ce37c2ab60	was {"property":"Scope monitoring and diagnostics by source, enforce check receipts, honor explicit false for directory operations and distinguish missing databases and failed reads from healthy resources.","covers":"tests/test_workstation_checks.py,extensions/remove-check.sh,monitoring/grafana-prometheus/tomo/connect-tomo.sh,monitoring/grafana-prometheus/tomo/reporting.sql,security/ldap/keycloak-federation/keycloak-declarative-common.sh,security/ldap/keycloak-federation/apply-keycloak-ldap.sh,security/ldap/keycloak-federation/validate-keycloak-ldap.sh,security/ldap/keycloak-federation/revert-keycloak-ldap.sh,troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh,operator/quickstart/verify.sh,operator/deletion/README.md,operator/retention-recovery/README.md,operator/upgrades/README.md,operations/apply-overrides-reinstall/README.md,operations/apply-overrides-reinstall/compare-release.py,security/certificate-lifecycle/README.md","command":"python3 -m unittest discover -s tests -p test_workstation_checks.py","level":"sampled"} evidence: Exercise the additional published guide or Job in the executable fixture and track its input bytes.	unchecked
+2026-12-16T00:21:00Z	job-contracts	amend	31a6343	c8829c47e9d9a6d0	was {"property":"Require original manager identity in both extension guards, bounded check Jobs, secure policy agreement, fresh workflow results, new telemetry and successful continuity samples.","covers":"tests/test_example_jobs.py,operator/production-secure/policy-check.yaml,extensions/persistent-multiservice/workflow-check.yaml,monitoring/platform-observability/telemetry-check.yaml,scheduling/multi-zone/service-continuity-check.yaml,extensions/isolated-tool-sandbox/tool-check.yaml,security/authentication/variants/built-in/auth-checks.yaml,operator/lifecycle-journeys/adoption/pre-change-check.yaml,operator/metadata-catalog/base/catalog-checks.yaml,operator/quickstart/README.md,extensions/isolated-tool-sandbox/README.md,extensions/persistent-multiservice/README.md,networking/controlled-outbound-access/egress-checks.yaml,security/authentication/variants/ldap/auth-checks.yaml,security/authentication/variants/saml/auth-checks.yaml,security/authentication/variants/oidc/auth-checks.yaml,operator/production-secure/platform.yaml","command":"python3 -m unittest discover -s tests -p test_example_jobs.py","level":"sampled"} evidence: Exercise the additional published guide or Job in the executable fixture and track its input bytes.	unchecked
+2026-12-16T00:21:00Z	inventory	run	31a6343	b747e7754e502311	exit 0, 0.2 s	holds
+2026-12-16T00:21:01Z	inventory	sync	31a6343	b747e7754e502311	Check navigation and evidence across recipient and recovery instructions	holds
+2026-12-16T00:21:07Z	inventory	mutate	31a6343	b747e7754e502311	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-16T00:21:07Z	job-contracts	run	31a6343	c8829c47e9d9a6d0	exit 0, 0.7 s	holds
+2026-12-16T00:21:08Z	job-contracts	sync	31a6343	c8829c47e9d9a6d0	Exercise both health clients and preservation of a partial catalog result	holds
+2026-12-16T00:21:24Z	job-contracts	mutate	31a6343	c8829c47e9d9a6d0	killed 18, survived 0, invalid 0. 18 planted. Report in verify/mutation/job-contracts.txt	killed 18 of 18
+2026-12-16T00:21:25Z	dashboard-queries	run	31a6343	5634aeef7e60f350	exit 0, 0.8 s	holds
+2026-12-16T00:21:26Z	dashboard-queries	sync	31a6343	5634aeef7e60f350	Separate observed successful calls, idle counters and unavailable coverage	holds
+2026-12-16T00:21:34Z	dashboard-queries	mutate	31a6343	5634aeef7e60f350	killed 17, survived 0, invalid 0. 17 planted. Report in verify/mutation/dashboard-queries.txt	killed 17 of 17
+2026-12-16T00:21:34Z	image-inventory	run	31a6343	708095e38924ee19	exit 0, 0.2 s	holds
+2026-12-16T00:21:35Z	image-inventory	sync	31a6343	708095e38924ee19	Reject blank versions or roles at the CLI	holds
+2026-12-16T00:21:37Z	image-inventory	mutate	31a6343	708095e38924ee19	killed 5, survived 0, invalid 0. 5 planted. Report in verify/mutation/image-inventory.txt	killed 5 of 5
+2026-12-16T00:21:37Z	workstation	run	31a6343	801363ce37c2ab60	exit 0, 13.9 s	holds
+2026-12-16T00:21:51Z	workstation	sync	31a6343	801363ce37c2ab60	Run SQL as the reporting reader, reject a replacement outage manager and recognize healthy external components	holds
+2026-12-16T00:30:00Z	workstation	mutate	31a6343	801363ce37c2ab60	killed 34, survived 0, invalid 0. 34 planted. Report in verify/mutation/workstation.txt	killed 34 of 34
+2026-12-16T03:38:06Z	workstation	amend	350c3da	af9f09024af10fa8	was {"property":"Scope monitoring and diagnostics by source, enforce check receipts, honor explicit false for directory operations and distinguish missing databases and failed reads from healthy resources.","covers":"tests/test_workstation_checks.py,extensions/remove-check.sh,monitoring/grafana-prometheus/tomo/connect-tomo.sh,monitoring/grafana-prometheus/tomo/reporting.sql,security/ldap/keycloak-federation/keycloak-declarative-common.sh,security/ldap/keycloak-federation/apply-keycloak-ldap.sh,security/ldap/keycloak-federation/validate-keycloak-ldap.sh,security/ldap/keycloak-federation/revert-keycloak-ldap.sh,troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh,operator/quickstart/verify.sh,operator/deletion/README.md,operator/retention-recovery/README.md,operator/upgrades/README.md,operations/apply-overrides-reinstall/README.md,operations/apply-overrides-reinstall/compare-release.py,security/certificate-lifecycle/README.md,operator/failure-diagnosis/README.md","command":"python3 -m unittest discover -s tests -p test_workstation_checks.py","level":"sampled"} evidence: Offline fixtures execute published destination, collector activation and replacement, route readiness, model lane and mixed catalog log checks.	unchecked
+2026-12-16T03:38:06Z	inventory	run	350c3da	a4eea811be7ff09e	exit 0, 0.1 s	holds
+2026-12-16T03:38:06Z	inventory	sync	350c3da	a4eea811be7ff09e	Separate prior admission from offline continuity checks	holds
+2026-12-16T03:38:09Z	inventory	mutate	350c3da	a4eea811be7ff09e	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-16T03:38:10Z	workstation	run	350c3da	af9f09024af10fa8	exit 0, 12.4 s	holds
+2026-12-16T03:38:24Z	workstation	sync	350c3da	af9f09024af10fa8	Validate Pod address, family, resolved port, stream image, route wait and mixed failure logs	holds
+2026-12-16T03:46:57Z	workstation	mutate	350c3da	af9f09024af10fa8	killed 40, survived 0, invalid 0. 40 planted. Report in verify/mutation/workstation.txt	killed 40 of 40
+2026-12-16T03:57:17Z	workstation	amend	8dd7274	4597fa4ada5f62c7	was {"property":"Scope monitoring and diagnostics by source, enforce check receipts, honor explicit false for directory operations and distinguish missing databases and failed reads from healthy resources.","covers":"tests/test_workstation_checks.py,extensions/remove-check.sh,monitoring/grafana-prometheus/tomo/connect-tomo.sh,monitoring/grafana-prometheus/tomo/reporting.sql,security/ldap/keycloak-federation/keycloak-declarative-common.sh,security/ldap/keycloak-federation/apply-keycloak-ldap.sh,security/ldap/keycloak-federation/validate-keycloak-ldap.sh,security/ldap/keycloak-federation/revert-keycloak-ldap.sh,troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh,operator/quickstart/verify.sh,operator/deletion/README.md,operator/retention-recovery/README.md,operator/upgrades/README.md,operations/apply-overrides-reinstall/README.md,operations/apply-overrides-reinstall/compare-release.py,security/certificate-lifecycle/README.md,operator/failure-diagnosis/README.md,networking/endpoints.jq,networking/gateway-api-external-access/README.md,monitoring/platform-observability/README.md,scheduling/multi-zone/README.md,models/local-serving/README.md,operator/metadata-catalog/README.md","command":"python3 -m unittest discover -s tests -p test_workstation_checks.py","level":"sampled"} evidence: First chat and local-serving checks now both execute with the approved and redirected server targets.	unchecked
+2026-12-16T03:57:17Z	inventory	run	8dd7274	aa5c83b2254256ec	exit 0, 0.1 s	holds
+2026-12-16T03:57:18Z	inventory	sync	8dd7274	aa5c83b2254256ec	Verify review trace, navigation and handoff evidence	holds
+2026-12-16T03:57:21Z	inventory	mutate	8dd7274	aa5c83b2254256ec	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-16T03:57:21Z	job-contracts	run	8dd7274	ce3f9f8e38c68dae	exit 0, 0.4 s	holds
+2026-12-16T03:57:22Z	job-contracts	sync	8dd7274	ce3f9f8e38c68dae	Exercise metrics redirect refusal and status handling	holds
+2026-12-16T03:57:30Z	job-contracts	mutate	8dd7274	ce3f9f8e38c68dae	killed 20, survived 0, invalid 0. 20 planted. Report in verify/mutation/job-contracts.txt	killed 20 of 20
+2026-12-16T03:57:30Z	workstation	run	8dd7274	4597fa4ada5f62c7	exit 0, 12.5 s	holds
+2026-12-16T03:57:43Z	workstation	sync	8dd7274	4597fa4ada5f62c7	Verify live routes, database, model and metrics targets, OIDC revision and interrupted recovery	holds
+2026-12-16T04:07:50Z	workstation	mutate	8dd7274	4597fa4ada5f62c7	killed 45, survived 0, invalid 0. 45 planted. Report in verify/mutation/workstation.txt	killed 45 of 45
+2026-12-16T04:14:37Z	inventory	run	92fb5b1	4793286b100bb7d8	exit 0, 0.1 s	holds
+2026-12-16T04:14:37Z	inventory	sync	92fb5b1	4793286b100bb7d8	Distinguish earlier admission and verify corrected archive navigation	holds
+2026-12-16T04:14:40Z	inventory	mutate	92fb5b1	4793286b100bb7d8	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-16T04:14:40Z	job-contracts	run	92fb5b1	fa57144041edd875	exit 0, 0.5 s	holds
+2026-12-16T04:14:41Z	job-contracts	sync	92fb5b1	fa57144041edd875	Refuse redirects and inherited proxies independently on each direct measurement client	holds
+2026-12-16T04:14:52Z	job-contracts	mutate	92fb5b1	fa57144041edd875	killed 23, survived 0, invalid 0. 23 planted. Report in verify/mutation/job-contracts.txt	killed 23 of 23
+2026-12-16T04:14:52Z	workstation	run	92fb5b1	f6be8181cd1639a1	exit 0, 12.8 s	holds
+2026-12-16T04:15:05Z	workstation	sync	92fb5b1	f6be8181cd1639a1	Reject withdrawn status, unapproved Service type and First chat image changes	holds
+2026-12-16T04:25:44Z	workstation	mutate	92fb5b1	f6be8181cd1639a1	killed 47, survived 1, invalid 0. 48 planted. Report in verify/mutation/workstation.txt	killed 47 of 48
+2026-12-16T04:26:38Z	workstation	run	f42b003	44b11aee9a8e717e	exit 0, 12.7 s	holds
+2026-12-16T04:26:51Z	workstation	sync	f42b003	44b11aee9a8e717e	Isolate Service type drift from externalName and verify final route status	holds
+2026-12-16T04:37:26Z	workstation	mutate	f42b003	44b11aee9a8e717e	killed 48, survived 0, invalid 0. 48 planted. Report in verify/mutation/workstation.txt	killed 48 of 48
+2026-12-16T04:45:51Z	workstation	amend	8610adb	2f775454a9bc305b	was {"property":"Scope monitoring and diagnostics by source, enforce check receipts, honor explicit false for directory operations and distinguish missing databases and failed reads from healthy resources.","covers":"tests/test_workstation_checks.py,extensions/remove-check.sh,monitoring/grafana-prometheus/tomo/connect-tomo.sh,monitoring/grafana-prometheus/tomo/reporting.sql,security/ldap/keycloak-federation/keycloak-declarative-common.sh,security/ldap/keycloak-federation/apply-keycloak-ldap.sh,security/ldap/keycloak-federation/validate-keycloak-ldap.sh,security/ldap/keycloak-federation/revert-keycloak-ldap.sh,troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh,operator/quickstart/verify.sh,operator/deletion/README.md,operator/retention-recovery/README.md,operator/upgrades/README.md,operations/apply-overrides-reinstall/README.md,operations/apply-overrides-reinstall/compare-release.py,security/certificate-lifecycle/README.md,operator/failure-diagnosis/README.md,networking/endpoints.jq,networking/gateway-api-external-access/README.md,monitoring/platform-observability/README.md,scheduling/multi-zone/README.md,models/local-serving/README.md,operator/metadata-catalog/README.md,operator/first-chat/README.md","command":"python3 -m unittest discover -s tests -p test_workstation_checks.py","level":"sampled"} evidence: Execute the actual fresh-shell path checks for both archive entry points.	unchecked
+2026-12-16T04:45:52Z	inventory	run	8610adb	c547577f930d5446	exit 0, 0.1 s	holds
+2026-12-16T04:45:52Z	inventory	sync	8610adb	c547577f930d5446	Preserve the receipt boundary while recording current DNS and eviction checks	holds
+2026-12-16T04:45:55Z	inventory	mutate	8610adb	c547577f930d5446	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-16T04:45:55Z	job-contracts	run	8610adb	93a7a1bfb5693de9	exit 0, 0.5 s	holds
+2026-12-16T04:45:56Z	job-contracts	sync	8610adb	93a7a1bfb5693de9	Require a completion timestamp on each successful sample	holds
+2026-12-16T04:46:08Z	job-contracts	mutate	8610adb	93a7a1bfb5693de9	killed 24, survived 0, invalid 0. 24 planted. Report in verify/mutation/job-contracts.txt	killed 24 of 24
+2026-12-16T04:46:08Z	workstation	run	8610adb	2f775454a9bc305b	exit 0, 13.2 s	holds
+2026-12-16T04:46:21Z	workstation	sync	8610adb	2f775454a9bc305b	Reject false acceptance, changed DNS targets, aliased Services, stalled samples and relative roots	holds
+2026-12-16T04:58:30Z	workstation	mutate	8610adb	2f775454a9bc305b	killed 53, survived 0, invalid 0. 53 planted. Report in verify/mutation/workstation.txt	killed 53 of 53
+2026-12-16T05:07:31Z	workstation	amend	a212067	c4b900b86f676ec1	was {"property":"Scope monitoring and diagnostics by source, enforce check receipts, honor explicit false for directory operations and distinguish missing databases and failed reads from healthy resources.","covers":"tests/test_workstation_checks.py,extensions/remove-check.sh,monitoring/grafana-prometheus/tomo/connect-tomo.sh,monitoring/grafana-prometheus/tomo/reporting.sql,security/ldap/keycloak-federation/keycloak-declarative-common.sh,security/ldap/keycloak-federation/apply-keycloak-ldap.sh,security/ldap/keycloak-federation/validate-keycloak-ldap.sh,security/ldap/keycloak-federation/revert-keycloak-ldap.sh,troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh,operator/quickstart/verify.sh,operator/deletion/README.md,operator/retention-recovery/README.md,operator/upgrades/README.md,operations/apply-overrides-reinstall/README.md,operations/apply-overrides-reinstall/compare-release.py,security/certificate-lifecycle/README.md,operator/failure-diagnosis/README.md,networking/endpoints.jq,networking/gateway-api-external-access/README.md,monitoring/platform-observability/README.md,scheduling/multi-zone/README.md,models/local-serving/README.md,operator/metadata-catalog/README.md,operator/first-chat/README.md,operator/quickstart/README.md","command":"python3 -m unittest discover -s tests -p test_workstation_checks.py","level":"sampled"} evidence: The fixtures now execute the shared Core check, load capture, and credential write guards.	unchecked
+2026-12-16T05:07:32Z	inventory	run	a212067	3a9b83a604f3d185	exit 0, 0.1 s	holds
+2026-12-16T05:07:32Z	inventory	sync	a212067	3a9b83a604f3d185	Check scenario navigation and evidence after fifth review	holds
+2026-12-16T05:07:35Z	inventory	mutate	a212067	3a9b83a604f3d185	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-16T05:07:35Z	job-contracts	run	a212067	65afbbd1e195272d	exit 0, 0.5 s	holds
+2026-12-16T05:07:36Z	job-contracts	sync	a212067	65afbbd1e195272d	Keep the SAML result limited to the measured refusals	holds
+2026-12-16T05:07:46Z	job-contracts	mutate	a212067	65afbbd1e195272d	killed 25, survived 0, invalid 0. 25 planted. Report in verify/mutation/job-contracts.txt	killed 25 of 25
+2026-12-16T05:07:46Z	workstation	run	a212067	c4b900b86f676ec1	exit 0, 12.6 s	holds
+2026-12-16T05:07:59Z	workstation	sync	a212067	c4b900b86f676ec1	Exercise TCP Service, webhook namespace and credential boundary, bracketed progress, failed loads and direct forward lifetime	holds
+2026-12-16T05:20:55Z	workstation	mutate	a212067	c4b900b86f676ec1	killed 57, survived 0, invalid 0. 57 planted. Report in verify/mutation/workstation.txt	killed 57 of 57
+2026-12-16T05:28:43Z	inventory	run	061311e	82c9030650627694	exit 0, 0.1 s	holds
+2026-12-16T05:28:43Z	inventory	sync	061311e	82c9030650627694	Check receipt navigation and sixth-round limits	holds
+2026-12-16T05:28:46Z	inventory	mutate	061311e	82c9030650627694	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-16T05:28:46Z	webhook-recovery	run	061311e	5690c094b0c0a9f9	exit 0, 0.2 s	holds
+2026-12-16T05:28:47Z	webhook-recovery	sync	061311e	5690c094b0c0a9f9	Reject indirect receiver measurements including redirects and proxies	holds
+2026-12-16T05:28:48Z	webhook-recovery	mutate	061311e	5690c094b0c0a9f9	killed 7, survived 0, invalid 0. 7 planted. Report in verify/mutation/webhook-recovery.txt	killed 7 of 7
+2026-12-16T05:28:49Z	workstation	run	061311e	3fea547d4dc511d4	exit 0, 12.9 s	holds
+2026-12-16T05:29:02Z	workstation	sync	061311e	3fea547d4dc511d4	Test approved target resolution, current Pod readiness, chart pin and post-recovery progress	holds
+2026-12-16T05:42:39Z	workstation	mutate	061311e	3fea547d4dc511d4	killed 62, survived 0, invalid 0. 62 planted. Report in verify/mutation/workstation.txt	killed 62 of 62
+2026-12-16T05:51:45Z	workstation	amend	7248268	6a19d7edf02be341	was {"property":"Scope monitoring and diagnostics by source, enforce check receipts, honor explicit false for directory operations and distinguish missing databases and failed reads from healthy resources.","covers":"tests/test_workstation_checks.py,extensions/remove-check.sh,monitoring/grafana-prometheus/tomo/connect-tomo.sh,monitoring/grafana-prometheus/tomo/reporting.sql,security/ldap/keycloak-federation/keycloak-declarative-common.sh,security/ldap/keycloak-federation/apply-keycloak-ldap.sh,security/ldap/keycloak-federation/validate-keycloak-ldap.sh,security/ldap/keycloak-federation/revert-keycloak-ldap.sh,troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh,operator/quickstart/verify.sh,operator/deletion/README.md,operator/retention-recovery/README.md,operator/upgrades/README.md,operations/apply-overrides-reinstall/README.md,operations/apply-overrides-reinstall/compare-release.py,security/certificate-lifecycle/README.md,operator/failure-diagnosis/README.md,networking/endpoints.jq,networking/gateway-api-external-access/README.md,monitoring/platform-observability/README.md,scheduling/multi-zone/README.md,models/local-serving/README.md,operator/metadata-catalog/README.md,operator/first-chat/README.md,operator/quickstart/README.md,scheduling/core-target.sh,scheduling/application-api-autoscaling/README.md,extensions/http-webhook-connector/README.md","command":"python3 -m unittest discover -s tests -p test_workstation_checks.py","level":"sampled"} evidence: Fresh-shell fixtures execute the reviewed arguments for all three dedicated installations.	unchecked
+2026-12-16T05:51:46Z	inventory	run	7248268	d4e07236c8cf7047	exit 0, 0.1 s	holds
+2026-12-16T05:51:46Z	inventory	sync	7248268	d4e07236c8cf7047	Verify current webhook and historical Job attribution and navigation	holds
+2026-12-16T05:51:49Z	inventory	mutate	7248268	d4e07236c8cf7047	killed 26, survived 0, invalid 0. 26 planted. Report in verify/mutation/inventory.txt	killed 26 of 26
+2026-12-16T05:51:49Z	workstation	run	7248268	6a19d7edf02be341	exit 0, 13.2 s	holds
+2026-12-16T05:52:02Z	workstation	sync	7248268	6a19d7edf02be341	Reject listener policy drift, unready collectors, unpinned charts, placement changes and stale autoscaler samples	holds
+2026-12-16T06:07:06Z	workstation	mutate	7248268	6a19d7edf02be341	killed 68, survived 0, invalid 0. 68 planted. Report in verify/mutation/workstation.txt	killed 68 of 68
+2026-12-18T20:37:21Z	inventory	run	bb87c22	83a02f7e1c1c3bc3	exit 0, 0.3 s	holds
+2026-12-18T20:37:22Z	ldap-write	run	bb87c22	e8f451b7cff84088	exit 0, 0.2 s	holds
+2026-12-18T20:37:22Z	webhook-recovery	run	bb87c22	5690c094b0c0a9f9	exit 0, 0.3 s	holds
+2026-12-18T20:37:22Z	job-contracts	run	bb87c22	49791b8a7d5f554a	exit 0, 0.6 s	holds
+2026-12-18T20:37:23Z	workstation	run	bb87c22	476d6ae3ab8774b7	exit 0, 29.7 s	holds
+2026-12-18T20:37:52Z	dashboard-queries	run	bb87c22	44657594dbec66dd	exit 0, 0.5 s	holds
+2026-12-18T20:37:53Z	image-inventory	run	bb87c22	708095e38924ee19	exit 0, 0.3 s	holds
+2026-12-18T20:38:08Z	job-contracts	amend	bb87c22	49791b8a7d5f554a	was {"property":"Require original manager identity in both extension guards, bounded check Jobs, secure policy agreement, fresh workflow results, new telemetry and successful continuity samples.","covers":"tests/test_example_jobs.py,operator/production-secure/policy-check.yaml,extensions/persistent-multiservice/workflow-check.yaml,monitoring/platform-observability/telemetry-check.yaml,scheduling/multi-zone/service-continuity-check.yaml,extensions/isolated-tool-sandbox/tool-check.yaml,security/authentication/variants/built-in/auth-checks.yaml,operator/lifecycle-journeys/adoption/pre-change-check.yaml,operator/metadata-catalog/base/catalog-checks.yaml,operator/quickstart/README.md,extensions/isolated-tool-sandbox/README.md,extensions/persistent-multiservice/README.md,networking/controlled-outbound-access/egress-checks.yaml,security/authentication/variants/ldap/auth-checks.yaml,security/authentication/variants/saml/auth-checks.yaml,security/authentication/variants/oidc/auth-checks.yaml,operator/production-secure/platform.yaml,scheduling/application-api-autoscaling/autoscaling.yaml","command":"python3 -m unittest discover -s tests -p test_example_jobs.py","level":"sampled"} evidence: 2ceebf8 removed the LDAP authentication variant; LDAP now reaches the platform through Keycloak federation (security/ldap/keycloak-federation), so its auth-checks Job no longer exists. The remaining variant Jobs are still globbed by the test.	unchecked
+2026-12-18T20:38:09Z	inventory	sync	bb87c22	83a02f7e1c1c3bc3	Read the diff from e0877b4: the gateway-api-external-access scenario was retired and README/category links moved to the operator-owned edge; failure-diagnosis and tls-trust gained recorded lab evidence sections. test_scenario_inventory passes (OK).	holds
+2026-12-18T20:38:09Z	workstation	sync	bb87c22	476d6ae3ab8774b7	Read the diff: connect-tomo.sh preflight requires conversation_actor, recheck refuses MAINTAIN/schema CREATE/NOLOGIN readers and foreign spec managers; reporting.sql attributes votes only to prior conversation actors; failure-diagnosis identity case now upgrades from installed charts and waits for provider reasons (test updated in bb87c22). test_workstation_checks passes, including pg_virtualenv cases.	holds
+2026-12-18T20:38:09Z	dashboard-queries	sync	bb87c22	44657594dbec66dd	Read the diff: kam-07 OOM/CrashLoopBackOff/image-pull panels report 0 only when every affected container reports a reason; kam-10 descriptions match the reporting functions. verify_dashboard_queries.py reports SUCCESS with offline promtool.	holds
+2026-12-18T20:38:13Z	job-contracts	run	bb87c22	49791b8a7d5f554a	exit 0, 0.5 s	holds
+2026-12-19T03:15:47Z	inventory	run	5d79183	c6a627f81ff6364a	exit 0, 0.2 s	holds
+2026-12-19T03:15:47Z	workstation	run	5d79183	067db0438357de72	exit 0, 26.2 s	holds
+2026-12-19T03:16:14Z	workstation	sync	5d79183	067db0438357de72	Read the diff: certificate-lifecycle README prerequisite now says no Ray worker replicas instead of a mesh; the migration anchor it links still exists. The workstation checks do not read that prose. test_workstation_checks.py passes.	holds
+2026-12-19T03:16:14Z	inventory	sync	5d79183	c6a627f81ff6364a	Read the diff: migration README records the live Kind stage 1-3 transition, findings and corrected regulated column; VERIFICATION.md transport migration entry gains Runtime and Findings and narrows Still requires. Guide-to-entry links unchanged. test_scenario_inventory.py passes.	holds
+2026-12-19T03:16:31Z	inventory	run	5d79183	261d851ad7296c8a	exit 0, 0.2 s	holds
+2026-12-19T03:16:31Z	inventory	sync	5d79183	261d851ad7296c8a	Prettier 3.1.0 realigned the new live-transition table in the migration README; content unchanged. test_scenario_inventory.py passes.	holds

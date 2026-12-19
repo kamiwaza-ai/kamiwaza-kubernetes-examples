@@ -1,5 +1,7 @@
 # Apply a reviewed image inventory
 
+> [The 1.3.0 release signatures and 19 image attestations verified. Two vendor images and full signed runtime coverage remain open.](../../VERIFICATION.md#reviewed-images)
+
 Use the image inventory shipped with a Kamiwaza release to create auditable
 `KamiwazaPlatform.spec.images.pinned` intent. This workflow works for every
 qualified image variant because the platform API records image digests, not a
@@ -21,7 +23,7 @@ release whose platform chart you do not install unchanged.
 
 - The [operator quickstart](../quickstart/) installed, with its values files
   copied to local working files.
-- Python 3, Helm `4.2` or later, and `kubectl`.
+- Python 3, Helm `4.2` or later, `jq` and `kubectl`.
 - The signed operator release artifact for the selected Kamiwaza release.
 - Registry access for every digest in that release.
 
@@ -34,6 +36,10 @@ schema `platform.kamiwaza.ai/release-metadata-v3`.
 From the repository root:
 
 ```bash
+set -euo pipefail
+umask 077
+records=$(mktemp -d /tmp/reviewed-images.XXXXXXXX)
+printf 'Private image records: %s\n' "$records"
 cd operator/reviewed-image-inventory
 export RELEASE_METADATA=/absolute/path/to/dist/compatibility.json
 python3 -m json.tool "${RELEASE_METADATA}" >/dev/null
@@ -47,17 +53,18 @@ Pass each capability enabled by the platform values. The quickstart uses:
 | ------------------- | ----------------------------------------------------- |
 | `durableData`       | Always                                                |
 | `identityAndAccess` | `spec.components.identityAndAccess.enabled` is `true` |
-| `relationshipStore` | ReBAC is enabled                                      |
+| `relationshipStore` | The platform runs its own relationship store          |
 | `applicationAPI`    | Always                                                |
 | `webInterface`      | Always                                                |
 | `objectStorage`     | Always                                                |
+| `sessionStore`      | Administrator policy uses `Bundled` (the default)     |
 | `metadataCatalog`   | `spec.components.metadataCatalog.enabled` is `true`   |
 
 Do not select `platformTransport`. The certificate signer, the workload
 identity agent, and the Envoy transport proxy are administrator policy. Pin
-them in the operator release under `adminPolicy.images.pinned`, and only when
-the admin policy declares platform transport. The helper refuses that
-capability.
+them in the operator release under `adminPolicy.images.pinned`. The owned edge
+needs its proxy even when optional transport policy is absent. The helper
+refuses that capability.
 
 Render the pins for the quickstart capabilities:
 
@@ -69,13 +76,16 @@ Render the pins for the quickstart capabilities:
   --capability applicationAPI \
   --capability webInterface \
   --capability objectStorage \
-  >kamiwaza-images.values.json
+  --capability sessionStore \
+  >"$records/kamiwaza-images.values.json"
 
-python3 -m json.tool kamiwaza-images.values.json
+python3 -m json.tool "$records/kamiwaza-images.values.json" >/dev/null
 ```
 
-Add `--capability metadataCatalog` only after enabling that component in the
-platform values.
+Omit `--capability sessionStore` for an external or disabled store. Add
+`--capability metadataCatalog` only after enabling that component in the
+platform values. The signed `1.3.0` inventory has 13 roles for the selection
+above and 21 with the catalog. Check role identities, not just the count.
 
 The output sets only `spec.version` and `spec.images.pinned`. Each pin names
 `capability`, `role`, and the digest reference `ref`. JSON is valid YAML, so
@@ -83,26 +93,7 @@ the file is a values file for the `kamiwaza-platform` chart.
 
 ## 2. Render the platform release
 
-Pass the pins as the last values file. Helm replaces a list as a whole, so the
-rendered `spec.images.pinned` contains only the selected pins and none of the
-chart defaults. This step does not contact the cluster:
-
-```bash
-helm template kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" \
-  --namespace kamiwaza-examples \
-  --values ../quickstart/platform-values.local.yaml \
-  --values kamiwaza-images.values.json \
-  >kamiwaza-platform.reviewed.yaml
-```
-
-Review the exact change before you upgrade the release:
-
-```bash
-helm get manifest kamiwaza --namespace kamiwaza-examples \
-  >kamiwaza-platform.current.yaml
-diff -u kamiwaza-platform.current.yaml kamiwaza-platform.reviewed.yaml
-```
+Keep all files outside the checkout. Use the [installed release preview](../../operations/apply-overrides-reinstall/) with `TARGET=platform`, `OVERLAY="$records/kamiwaza-images.values.json"`, the exact installed chart and the recorded revision. In the preview, redirect `diff` output to `"$records/change.diff"` before the exit-code check. Review it privately, never in a recording. Helm replaces lists, so require every intended role in the final pin list. Stop on application version change and use the [upgrade procedure](../upgrades/) instead.
 
 A missing required role is refused by platform preflight. A repository outside
 administrator policy is reported as blocked. Do not bypass either result by
@@ -110,27 +101,20 @@ adding a tag or widening repository policy without review.
 
 ## 3. Apply and verify
 
+Use the platform apply block in the preview guide with the same arguments. After the Helm test, capture runtime observations privately:
+
 ```bash
-helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" \
-  --namespace kamiwaza-examples \
-  --values ../quickstart/platform-values.local.yaml \
-  --values kamiwaza-images.values.json \
-  --timeout=5m
-
-helm test kamiwaza --namespace kamiwaza-examples --timeout 35m
-
-kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
-  -o jsonpath='{range .spec.images.pinned[*]}{.capability}{"/"}{.role}{"\t"}{.ref}{"\n"}{end}'
-
-kubectl -n kamiwaza-examples get pods \
-  -o jsonpath='{range .items[*].spec.containers[*]}{.image}{"\n"}{end}' \
-  | sort -u
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatform kamiwaza -o json |
+  jq -er '.spec.images.pinned[] | [.capability,.role,.ref] | @tsv' >"$records/declared.tsv"
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get pods -o json |
+  jq -r '.items[] | select(.metadata.deletionTimestamp == null) as $pod |
+    ($pod.status.initContainerStatuses[]?, $pod.status.containerStatuses[]?) |
+    select(.state.running or .state.terminated.exitCode == 0) |
+    select(.imageID != null and .imageID != "") |
+    [$pod.metadata.name,$pod.metadata.uid,.name,.image,.imageID] | @tsv' >"$records/observed.tsv"
 ```
 
-Compare the declared pins, observed Pod images, and signed release inventory.
-All three must identify the reviewed digests. Image names or tags alone do not
-prove that match.
+For each selected capability and role, identify its intended workload and container from the reviewed release. Match owner UIDs, Pod UID and container name, including init containers and completed Jobs. Require current Ready replicas for long-running workloads. Record the exact observed digest for each. For a multi-architecture index, verify the running node's platform manifest and configuration against the signed index. If the runtime reports a shared or ambiguous image ID, require administrator runtime evidence for the requested reference and selected child. A requested image alone is not proof. List each missing or pending role as **unobserved**. Do not claim complete coverage with any unobserved pin or mismatch.
 
 For a FIPS-qualified release, retain the release's exact-image scan,
 attestation, and runtime evidence with the installation record. The operator
@@ -156,6 +140,5 @@ python3 -m unittest discover -s . -p 'test_render_platform_images.py'
 ## Cleanup
 
 The generated values file and rendered manifests are local installation
-records. Keep them in the approved deployment system or remove them from this
-checkout. Do not commit organization-specific registries or release artifacts
+records. Keep them in the approved deployment system or securely retire the private records. Do not commit organization-specific registries or release artifacts
 to this public examples repository.

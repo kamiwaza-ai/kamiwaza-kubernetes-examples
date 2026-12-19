@@ -1,5 +1,7 @@
 # LDAP sample LDIF (`ldap-samples/`)
 
+> [These are fixture records, not evidence of a successful federation.](../../../VERIFICATION.md#ldap-samples)
+
 **Purpose:** optional **directory content** for labs and training. These files are **not** applied by `kubectl apply -k`; operators copy them into the directory pod and run `ldapadd` / `ldapmodify` (see **`../docs/OPERATOR_GUIDE.md`**).
 
 | File                     | Use                                                                                                                                                                                                    |
