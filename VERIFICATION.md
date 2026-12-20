@@ -557,7 +557,7 @@ The Docker host's `earlyoom` journal recorded `SIGTERM` for Grafana and Promethe
 
 **Stability (Kind):** Over 88 minutes covering a model chat, egress changes, a manager rollout and three authority rotations, the eight monitoring Pods recorded no restarts. Every scrape target stayed up except replaced Pods during rollouts. Rule evaluation failures and sample-limit rejections were 0. The Ready query returned 1 except during the recorded rotation and egress changes.
 
-**Still requires:** The optional database exporter, logs and Tomo reporting. The kube-state-metrics values list `KamiwazaExtension` resources cluster-wide, so that exporter holds the inline extension credentials described under [Tomo workrooms](#tomo-workrooms).
+**Still requires:** The optional database exporter, logs and Tomo reporting. The kube-state-metrics values no longer list `KamiwazaExtension` resources, which hold the inline extension credentials described under [Tomo workrooms](#tomo-workrooms). A recording rule derives `kamiwaza_extension_info` for catalog installs from pod labels; their conditions are not exported.
 
 ### [Tomo workrooms](multi-tenancy/tomo-shared-workrooms/)
 

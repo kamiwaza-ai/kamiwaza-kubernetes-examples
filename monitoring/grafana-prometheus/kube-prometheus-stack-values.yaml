@@ -29,6 +29,15 @@ additionalPrometheusRulesMap:
               "extension", "$1", "label_kamiwaza_ai_extension", "(.+)"), "component", "$1", "label_kamiwaza_ai_component", "(.+)")
               or label_replace(label_replace(kube_pod_labels{label_extensions_kamiwaza_io_deployment_id!=""},
               "extension", "$1", "label_extensions_kamiwaza_io_deployment_id", "(.+)"), "component", "$1", "label_extensions_kamiwaza_io_service", "(.+)")
+          # Catalog KamiwazaExtension resources are not exported (they hold
+          # generated credentials), so their install identity comes from the
+          # labels the operator puts on their pods. Conditions are not
+          # available for them; check the resource with authorized access.
+          - record: kamiwaza_extension_info
+            expr: >-
+              group by (namespace, name, product) (
+              label_replace(label_replace(kube_pod_labels{label_extensions_kamiwaza_io_deployment_id!="", label_extensions_kamiwaza_ai_name!=""},
+              "name", "$1", "label_extensions_kamiwaza_io_deployment_id", "(.+)"), "product", "$1", "label_extensions_kamiwaza_ai_name", "(.+)"))
 
 prometheus:
   prometheusSpec:
@@ -80,9 +89,10 @@ kubeStateMetrics:
 kube-state-metrics:
   # Pod labels the dashboards group resource usage by: the platform workload,
   # the served model, and the extension and extension component each pod
-  # belongs to. The operator sets all four on the pods it renders.
+  # belongs to, and the product a catalog extension installs. The operator
+  # sets these on the pods it renders.
   metricLabelsAllowlist:
-    - pods=[app.kubernetes.io/name,serving.kamiwaza.ai/deployment-name,kamiwaza.ai/extension,kamiwaza.ai/component,kamiwaza.io/extension,kamiwaza.io/component,extensions.kamiwaza.io/deployment-id,extensions.kamiwaza.io/service]
+    - pods=[app.kubernetes.io/name,serving.kamiwaza.ai/deployment-name,kamiwaza.ai/extension,kamiwaza.ai/component,kamiwaza.io/extension,kamiwaza.io/component,extensions.kamiwaza.io/deployment-id,extensions.kamiwaza.io/service,extensions.kamiwaza.ai/name]
   rbac:
     extraRules:
       - apiGroups: [platform.kamiwaza.ai]
@@ -91,8 +101,11 @@ kube-state-metrics:
       - apiGroups: [serving.kamiwaza.io]
         resources: [modeldeployments]
         verbs: [list, watch]
+      # Catalog KamiwazaExtension resources carry the application's generated
+      # credentials in spec.secrets.data. Listing them would put those values
+      # in the exporter's cache, so that kind is deliberately not exported.
       - apiGroups: [extensions.kamiwaza.io]
-        resources: [extensions, kamiwazaextensions, sandboxpools]
+        resources: [extensions, sandboxpools]
         verbs: [list, watch]
   customResourceState:
     enabled: true
@@ -210,35 +223,6 @@ kube-state-metrics:
                       extension_type: [spec, type]
                       product: [metadata, labels, extensions.kamiwaza.io/name]
                       version: [metadata, labels, extensions.kamiwaza.io/version]
-          - groupVersionKind:
-              group: extensions.kamiwaza.io
-              version: v1alpha1
-              kind: KamiwazaExtension
-            metricNamePrefix: kamiwaza_extension
-            labelsFromPath:
-              namespace: [metadata, namespace]
-              name: [metadata, name]
-            metrics:
-              - name: condition
-                help: Extension condition status (1 = True) by type and reason.
-                each:
-                  type: Gauge
-                  gauge:
-                    path: [status, conditions]
-                    labelsFromPath:
-                      type: [type]
-                      reason: [reason]
-                    valueFrom: [status]
-              - name: info
-                help: Requested extension state and type, and the product and version it installs.
-                each:
-                  type: Info
-                  info:
-                    labelsFromPath:
-                      state: [status, phase]
-                      extension_type: [spec, type]
-                      product: [spec, extensionRef, name]
-                      version: [spec, extensionRef, version]
           - groupVersionKind:
               group: extensions.kamiwaza.io
               version: v1alpha1

@@ -386,3 +386,18 @@ ts	id	event	commit	hash	note	result
 2026-12-20T00:20:42Z	inventory	sync	6468506	c095b83464089c5c	Read the production-secure VERIFICATION entry and the three runbook edits; each section keeps evidence plus Scope or Still requires; inventory test passed.	holds
 2026-12-20T00:20:42Z	job-contracts	sync	6468506	b2094a692368c0f4	Read production-secure README, platform.yaml and operator-values.yaml edits: hop list, licenseRef and expected HopUnprotected text; policy-check.yaml unchanged; job contract tests passed.	holds
 2026-12-20T00:20:42Z	workstation	sync	6468506	4e9105aae31b71cb	Read operator/retention-recovery and operations/backup-restore README edits; diagnostic scripts unchanged; workstation tests passed.	holds
+2026-12-20T15:56:00Z	inventory	run	42a8030	e5534d0c57cef842	exit 0, 0.4 s	holds
+2026-12-20T15:56:00Z	ldap-write	run	42a8030	e8f451b7cff84088	exit 0, 0.2 s	holds
+2026-12-20T15:56:00Z	webhook-recovery	run	42a8030	5690c094b0c0a9f9	exit 0, 0.4 s	holds
+2026-12-20T15:56:01Z	job-contracts	run	42a8030	b2094a692368c0f4	exit 0, 0.7 s	holds
+2026-12-20T15:56:01Z	workstation	run	42a8030	4e9105aae31b71cb	exit 0, 34.8 s	holds
+2026-12-20T15:56:36Z	dashboard-queries	run	42a8030	44657594dbec66dd	exit 0, 1.7 s	holds
+2026-12-20T15:56:38Z	image-inventory	run	42a8030	708095e38924ee19	exit 0, 0.4 s	holds
+2026-12-20T15:57:47Z	inventory	sync	42a8030	e5534d0c57cef842	Monitoring values stop exporting credential-bearing KamiwazaExtension; recording rule derives catalog extension info from pod labels; inventory check rerun green	holds
+2026-12-20T15:57:47Z	inventory	run	42a8030	e5534d0c57cef842	exit 0, 0.3 s	holds
+2026-12-20T15:57:48Z	ldap-write	run	42a8030	e8f451b7cff84088	exit 0, 0.1 s	holds
+2026-12-20T15:57:48Z	webhook-recovery	run	42a8030	5690c094b0c0a9f9	exit 0, 0.3 s	holds
+2026-12-20T15:57:48Z	job-contracts	run	42a8030	b2094a692368c0f4	exit 0, 0.6 s	holds
+2026-12-20T15:57:49Z	workstation	run	42a8030	4e9105aae31b71cb	exit 0, 31.9 s	holds
+2026-12-20T15:58:21Z	dashboard-queries	run	42a8030	44657594dbec66dd	exit 0, 0.7 s	holds
+2026-12-20T15:58:21Z	image-inventory	run	42a8030	708095e38924ee19	exit 0, 0.4 s	holds

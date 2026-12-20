@@ -34,6 +34,25 @@ class KubePrometheusValuesTest(unittest.TestCase):
 
         self.assertFalse(values["grafana"].get("dashboards"))
 
+    def test_exporter_never_reads_credential_bearing_extensions(self):
+        state_metrics = yaml.safe_load(PROMETHEUS_VALUES.read_text())[
+            "kube-state-metrics"
+        ]
+        listed = {
+            resource
+            for rule in state_metrics["rbac"]["extraRules"]
+            for resource in rule["resources"]
+        }
+        exported = {
+            resource["groupVersionKind"]["kind"]
+            for resource in state_metrics["customResourceState"]["config"]["spec"][
+                "resources"
+            ]
+        }
+
+        self.assertNotIn("kamiwazaextensions", listed)
+        self.assertNotIn("KamiwazaExtension", exported)
+
 
 
 

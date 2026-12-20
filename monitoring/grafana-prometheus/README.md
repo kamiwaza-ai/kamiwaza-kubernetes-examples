@@ -235,7 +235,7 @@ test "$(sha256sum "$selection/new.json" | cut -d' ' -f1)" = "${APPROVED_SHA:?}"
 
 Three settings from `kube-prometheus-stack-values.yaml` must also exist in your installation, or the matching panels stay empty:
 
-- the kube-state-metrics `customResourceState` block and its `rbac.extraRules`, which produce every `kamiwaza_*` condition series;
+- the kube-state-metrics `customResourceState` block and its `rbac.extraRules`, which produce every `kamiwaza_*` condition series. They deliberately omit catalog `KamiwazaExtension` resources, which carry generated credentials in their spec. A recording rule derives `kamiwaza_extension_info` for those installs from pod labels, and no condition series exist for them;
 - the kube-state-metrics `metricLabelsAllowlist`, which groups resource usage by workload, model, extension, and extension component;
 - ServiceMonitor and PodMonitor selection across namespaces (`*SelectorNilUsesHelmValues: false`).
 
