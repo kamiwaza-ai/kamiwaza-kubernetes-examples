@@ -278,6 +278,17 @@
                           "index": 1
                         }
                       }
+                    },
+                    {
+                      "type": "special",
+                      "options": {
+                        "match": "null+nan",
+                        "result": {
+                          "text": "Telemetry unavailable",
+                          "color": "#8e8e8e",
+                          "index": 90
+                        }
+                      }
                     }
                   ]
                 },
@@ -361,7 +372,20 @@
                         "color": "red"
                       }
                     ]
-                  }
+                  },
+                  "mappings": [
+                    {
+                      "type": "special",
+                      "options": {
+                        "match": "null+nan",
+                        "result": {
+                          "text": "Telemetry unavailable",
+                          "color": "#8e8e8e",
+                          "index": 90
+                        }
+                      }
+                    }
+                  ]
                 },
                 "overrides": []
               }
@@ -443,7 +467,20 @@
                         "color": "orange"
                       }
                     ]
-                  }
+                  },
+                  "mappings": [
+                    {
+                      "type": "special",
+                      "options": {
+                        "match": "null+nan",
+                        "result": {
+                          "text": "Telemetry unavailable",
+                          "color": "#8e8e8e",
+                          "index": 90
+                        }
+                      }
+                    }
+                  ]
                 },
                 "overrides": []
               }
@@ -531,6 +568,19 @@
                       "title": "Inference",
                       "url": "/d/kam-02?${__url_time_range}&${namespace:queryparam}",
                       "targetBlank": false
+                    }
+                  ],
+                  "mappings": [
+                    {
+                      "type": "special",
+                      "options": {
+                        "match": "null+nan",
+                        "result": {
+                          "text": "Telemetry unavailable",
+                          "color": "#8e8e8e",
+                          "index": 90
+                        }
+                      }
                     }
                   ]
                 },
@@ -621,6 +671,19 @@
                       "url": "/d/kam-05?${__url_time_range}&${namespace:queryparam}",
                       "targetBlank": false
                     }
+                  ],
+                  "mappings": [
+                    {
+                      "type": "special",
+                      "options": {
+                        "match": "null+nan",
+                        "result": {
+                          "text": "Telemetry unavailable",
+                          "color": "#8e8e8e",
+                          "index": 90
+                        }
+                      }
+                    }
                   ]
                 },
                 "overrides": []
@@ -709,6 +772,19 @@
                       "title": "Kubernetes",
                       "url": "/d/kam-07?${__url_time_range}&${namespace:queryparam}",
                       "targetBlank": false
+                    }
+                  ],
+                  "mappings": [
+                    {
+                      "type": "special",
+                      "options": {
+                        "match": "null+nan",
+                        "result": {
+                          "text": "Telemetry unavailable",
+                          "color": "#8e8e8e",
+                          "index": 90
+                        }
+                      }
                     }
                   ]
                 },
@@ -953,6 +1029,17 @@
                           "index": 1
                         }
                       }
+                    },
+                    {
+                      "type": "special",
+                      "options": {
+                        "match": "null+nan",
+                        "result": {
+                          "text": "Telemetry unavailable",
+                          "color": "#8e8e8e",
+                          "index": 90
+                        }
+                      }
                     }
                   ],
                   "links": [
@@ -1057,6 +1144,17 @@
                           "text": "Up",
                           "color": "green",
                           "index": 1
+                        }
+                      }
+                    },
+                    {
+                      "type": "special",
+                      "options": {
+                        "match": "null+nan",
+                        "result": {
+                          "text": "Telemetry unavailable",
+                          "color": "#8e8e8e",
+                          "index": 90
                         }
                       }
                     }
@@ -1223,6 +1321,19 @@
                       "title": "Auth",
                       "url": "/d/kam-06?${__url_time_range}&${namespace:queryparam}",
                       "targetBlank": false
+                    }
+                  ],
+                  "mappings": [
+                    {
+                      "type": "special",
+                      "options": {
+                        "match": "null+nan",
+                        "result": {
+                          "text": "Telemetry unavailable",
+                          "color": "#8e8e8e",
+                          "index": 90
+                        }
+                      }
                     }
                   ]
                 },
@@ -1397,6 +1508,19 @@
                       "url": "/d/kam-06?${__url_time_range}&${namespace:queryparam}",
                       "targetBlank": false
                     }
+                  ],
+                  "mappings": [
+                    {
+                      "type": "special",
+                      "options": {
+                        "match": "null+nan",
+                        "result": {
+                          "text": "Telemetry unavailable",
+                          "color": "#8e8e8e",
+                          "index": 90
+                        }
+                      }
+                    }
                   ]
                 },
                 "overrides": [
@@ -1569,6 +1693,19 @@
                       "title": "Application",
                       "url": "/d/kam-03?${__url_time_range}&${namespace:queryparam}",
                       "targetBlank": false
+                    }
+                  ],
+                  "mappings": [
+                    {
+                      "type": "special",
+                      "options": {
+                        "match": "null+nan",
+                        "result": {
+                          "text": "Telemetry unavailable",
+                          "color": "#8e8e8e",
+                          "index": 90
+                        }
+                      }
                     }
                   ]
                 },
@@ -1743,6 +1880,19 @@
                       "url": "/d/kam-02?${__url_time_range}&${namespace:queryparam}",
                       "targetBlank": false
                     }
+                  ],
+                  "mappings": [
+                    {
+                      "type": "special",
+                      "options": {
+                        "match": "null+nan",
+                        "result": {
+                          "text": "Telemetry unavailable",
+                          "color": "#8e8e8e",
+                          "index": 90
+                        }
+                      }
+                    }
                   ]
                 },
                 "overrides": [
@@ -1915,6 +2065,19 @@
                       "title": "Operator",
                       "url": "/d/kam-05?${__url_time_range}&${namespace:queryparam}",
                       "targetBlank": false
+                    }
+                  ],
+                  "mappings": [
+                    {
+                      "type": "special",
+                      "options": {
+                        "match": "null+nan",
+                        "result": {
+                          "text": "Telemetry unavailable",
+                          "color": "#8e8e8e",
+                          "index": 90
+                        }
+                      }
                     }
                   ]
                 },

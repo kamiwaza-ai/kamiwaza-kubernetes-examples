@@ -310,6 +310,17 @@
                           "index": 1
                         }
                       }
+                    },
+                    {
+                      "type": "special",
+                      "options": {
+                        "match": "null+nan",
+                        "result": {
+                          "text": "Unavailable",
+                          "color": "#8e8e8e",
+                          "index": 90
+                        }
+                      }
                     }
                   ]
                 },

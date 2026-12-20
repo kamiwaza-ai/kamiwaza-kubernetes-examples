@@ -245,6 +245,17 @@
                           "index": 1
                         }
                       }
+                    },
+                    {
+                      "type": "special",
+                      "options": {
+                        "match": "null+nan",
+                        "result": {
+                          "text": "Telemetry unavailable",
+                          "color": "#8e8e8e",
+                          "index": 90
+                        }
+                      }
                     }
                   ]
                 },
@@ -1762,6 +1773,21 @@
                         "element": {
                           "kind": "ElementReference",
                           "name": "catalog-heap"
+                        },
+                        "conditionalRendering": {
+                          "kind": "ConditionalRenderingGroup",
+                          "spec": {
+                            "visibility": "show",
+                            "condition": "and",
+                            "items": [
+                              {
+                                "kind": "ConditionalRenderingData",
+                                "spec": {
+                                  "value": true
+                                }
+                              }
+                            ]
+                          }
                         }
                       }
                     }
@@ -1903,6 +1929,21 @@
                         "element": {
                           "kind": "ElementReference",
                           "name": "jvm-heap"
+                        },
+                        "conditionalRendering": {
+                          "kind": "ConditionalRenderingGroup",
+                          "spec": {
+                            "visibility": "show",
+                            "condition": "and",
+                            "items": [
+                              {
+                                "kind": "ConditionalRenderingData",
+                                "spec": {
+                                  "value": true
+                                }
+                              }
+                            ]
+                          }
                         }
                       }
                     },
@@ -1912,6 +1953,21 @@
                         "element": {
                           "kind": "ElementReference",
                           "name": "jvm-gc"
+                        },
+                        "conditionalRendering": {
+                          "kind": "ConditionalRenderingGroup",
+                          "spec": {
+                            "visibility": "show",
+                            "condition": "and",
+                            "items": [
+                              {
+                                "kind": "ConditionalRenderingData",
+                                "spec": {
+                                  "value": true
+                                }
+                              }
+                            ]
+                          }
                         }
                       }
                     }

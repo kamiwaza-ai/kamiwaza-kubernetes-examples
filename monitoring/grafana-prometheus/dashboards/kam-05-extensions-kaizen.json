@@ -1376,8 +1376,20 @@
                           "index": 1
                         }
                       }
+                    },
+                    {
+                      "type": "special",
+                      "options": {
+                        "match": "null+nan",
+                        "result": {
+                          "text": "Telemetry unavailable",
+                          "color": "#8e8e8e",
+                          "index": 90
+                        }
+                      }
                     }
-                  ]
+                  ],
+                  "noValue": "Telemetry unavailable"
                 },
                 "overrides": []
               }
@@ -1459,7 +1471,20 @@
                         "color": "red"
                       }
                     ]
-                  }
+                  },
+                  "mappings": [
+                    {
+                      "type": "special",
+                      "options": {
+                        "match": "null+nan",
+                        "result": {
+                          "text": "Telemetry unavailable",
+                          "color": "#8e8e8e",
+                          "index": 90
+                        }
+                      }
+                    }
+                  ]
                 },
                 "overrides": []
               }
@@ -1545,7 +1570,21 @@
                         "color": "green"
                       }
                     ]
-                  }
+                  },
+                  "noValue": "Telemetry unavailable",
+                  "mappings": [
+                    {
+                      "type": "special",
+                      "options": {
+                        "match": "null+nan",
+                        "result": {
+                          "text": "Telemetry unavailable",
+                          "color": "#8e8e8e",
+                          "index": 90
+                        }
+                      }
+                    }
+                  ]
                 },
                 "overrides": []
               }
