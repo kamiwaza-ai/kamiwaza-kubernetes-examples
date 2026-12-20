@@ -117,7 +117,9 @@ The `commit` column in `verify/history.tsv` and `verify/ledger.tsv` records HEAD
 
 **Runtime (native):** The lab staged the same weights offline and verified their SHA-256 in the init container. On a Ready platform, both a member and an administrator found the deployment in Core inventory. Both received a nonempty answer with the expected model and `stop` through `/runtime/models/{deploymentId}/v1/chat/completions`. The same anonymous request returned 401.
 
-**Still requires:** In-cluster artifact download through the approved enforcing proxy with its CA and current evidence.
+**Runtime (Kind, enforcing proxy):** The CPU model first reported `WorkloadIdentityRejected`, because the local-serving fragment declared transport without the `CoreToServedModel` hop. The fragment now declares it. The artifact download then failed: curl applies `CURL_CA_BUNDLE` to the origin, not to an HTTPS proxy. The template now passes `--proxy-cacert`. With both corrections, the init container downloaded 105,664,172 bytes through the proxy (CONNECT 200 to the two approved hosts), verified the SHA-256 and the model reached Ready. Through the edge, an administrator and a member each received a completion (200) and the anonymous request returned 401.
+
+**Still requires:** Nothing in the lab.
 
 ### [Reviewed images](operator/reviewed-image-inventory/)
 
@@ -205,7 +207,11 @@ Pause and stop left the same Service with zero endpoints. The route returned `40
 
 **Model staging (loopback):** Core `43479d0d89` (published as `e24af9ac7c` after a rebase, with an identical patch) ran both staging scripts with upstream `crane` 0.22.1 and a temporary Docker configuration. A private mount namespace resolved the registry Service name to loopback. Both scripts retrieved the expected bytes. The single-file script rejected expired, wrong-host and untrusted certificates. After password rotation, it refused the old credential. Core and staging succeeded with the replacement. Against an HTTP-only server, Core and both scripts failed without sending an HTTP GET. Both scripts recovered after HTTPS returned.
 
-**Still requires:** Verify that staging rejects redirects to HTTP. Exercise the signed registry and model-fetch images on Kubernetes with 100 GiB, site trust, a trusted node pull, repository-scoped authorization and Secret rotation. The loopback test did not use those images or Kubernetes.
+**Runtime (Kind):** The signed registry image ran from the five published resources with a 5 GiB claim and a certificate from a private lab CA that the platform trust bundle already held. TLS 1.2, an untrusted CA and anonymous `/v2/` were refused. A pushed 8 KiB artifact pulled back byte-identical by digest before and after Pod eviction, with the claim and volume unchanged. A node that trusted the lab CA, without skipping verification, pulled an image with the reader credential and was refused without it. The operator continuity probe reported `ModelArtifactStoreReady`. After publisher password rotation it reported `ModelArtifactCredentialsRejected`; after the credential Secret was replaced it returned to Ready and Core rolled with the new credential version. Core's staging init container, rendered by Core with the signed model-fetch image, staged the blob with a matching SHA-256 before and after reader rotation. A stale reader credential produced `ModelFetchFailed`.
+
+**Finding:** Staging follows an HTTPS redirect to plain HTTP. A registry that answered every blob with an `http://` location received a plaintext GET without the credential, and the init container accepted the bytes. The digest still protects integrity, but model bytes travel unencrypted. The fix belongs in the model-fetch image. The operator does not watch credential Secrets, so recovery after the replacement waited for the 10-minute blocked-platform backstop (7 minutes 45 seconds here).
+
+**Still requires:** Staging that refuses redirects to HTTP, repository-scoped authorization (Distribution needs a token server, and the operator probe sends only Basic authentication) and 100 GiB of storage.
 
 ### [Transport scopes](operator/transport-scopes/)
 
@@ -229,7 +235,9 @@ With `watchAnyNamespace: true`, the platform stayed `Ready=True`. The manager co
 
 **Dry run:** The signed manager chart rendered with the secure overlay. The platform with regenerated pins and the four policy-check objects passed strict server admission. **Offline:** The policy Job refuses a replacement platform UID. No approved production identity or protected domain was available.
 
-**Still requires:** Isolated strict installation, protected traffic and fail-closed identity.
+**Runtime (Kind):** A fresh installation in new namespaces used 16 administrator-created Secrets and a locally built manager. Without internal hops, `durableData` blocked with `HopUnprotected` and the application did not start. With the hops and client certificate now in `operator-values.yaml`, the platform reported `Ready` with 20 platform-owned hops. The model artifact, catalog and telemetry components reported `DisabledByPlan`. The policy Job confirmed the platform UID and generation. Unauthenticated API requests through the edge returned 401. Cleanup removed the check grants by UID and deleted the platform. All nine claims and 37 Secrets kept their UIDs.
+
+**Scope:** The test used Kind with a development CA, not an approved production identity or protected domain. It used one failure-domain label per worker, not real zones. The registry was not deployed because the empty registry grant disables model artifacts.
 
 ### [Deployment profiles](operator/deployment-profiles/)
 
@@ -255,7 +263,13 @@ A second run used the reviewed policy: `CoreToCatalog` as `ProxyTerminated` with
 
 **Runtime (Kind):** `RetainAll` added the `orphan` finalizer. A member signed out, signed back in and opened the same workroom by name and ID. A separately targeted standby process restored `RetainData`. All 57 recorded object identities matched, including nine claims and 17 Secrets.
 
-**Still requires:** A supported recovery plan for four platform-owned StatefulSets before orphan uninstall. Stateless cleanup alone cannot recover them. No uninstall or `DeleteAll` authorization occurred in this exercise. The earlier [deletion](#deletion) test used `RetainData`.
+**Runtime (Kind, `RetainAll` uninstall):** After uninstall the orphaned workloads kept running. Following the README, the administrator discarded 121 orphaned objects, including the StatefulSets with background propagation. Two objects first refused discard and both are now fixed in the operator: the `core-etcd-client-check` Job carried no platform UID label, and the route store admission policy refused deletion by anyone but the garbage collector. The reinstalled platform got a new UID, reached Ready and passed `helm test`. All 38 retained claims and Secrets kept their UIDs, and 37 moved to the new owner label. The retired `core-api-edge-serving-tls` Secret kept the old label. Core republished both model routes and an existing workroom returned 200 with its name.
+
+**Runtime (Kind, `DeleteAll`):** Without the destructive grant the platform reported `OperationNotAllowed`. With the retention overlay and the confirmation token, uninstall removed all 37 owned claims and Secrets. The protected pull and license Secrets and the ModelDeployment roots were unchanged. Removing the overlay withdrew the grant again.
+
+**Findings:** `DeleteAll` leaves 11 TLS Secrets issued by cert-manager, because cert-manager keeps a Secret after its Certificate is deleted. It also leaves `core-api-edge-serving-tls` with its private key, and the claims of a previously enabled metadata catalog, which carry no platform UID label. Delete these by UID after uninstall.
+
+**Still requires:** Orphan recovery on a production storage class.
 
 ### [Adoption rehearsal](operator/lifecycle-journeys/)
 
@@ -325,7 +339,11 @@ With the receiver offline, the connector held one queued entry before and after 
 
 **Restart (native):** The lab interrupted the controller before its 15-second cleanup. The original worker reached its deadline. An administrator-created copy with an unmatched node selector remained Pending. The replacement controller removed both within five minutes.
 
-**Still requires:** Isolated destinations and correlated CNI denial records for each worker. The failed controller request does not prove worker egress isolation.
+**Runtime (Kind, worker isolation):** Calico enforced the policies. An administrator allowed only the controller to reach the API server backend. From two live workers created by the controller, connections to the API server backend, the API Service, a Service and a Pod in another namespace and the metadata address all timed out. A lab Log-then-Deny policy recorded each attempt, matched by worker address, bound source port and destination. Without that policy a third worker still timed out on all five, so the shipped default-deny and DNS-only policies isolate the worker by themselves. Both tool invocations still returned their marker. The nested runtime needed the Kind node's two `/sys` file overmounts removed before `hostUsers: false` Pods could start.
+
+**Finding:** The operator policy change that added the sandbox namespace changed Core's configuration checksum and rolled Core. Ready was false for about three minutes after the rollback.
+
+**Still requires:** Nothing in the lab.
 
 ### [Persistent extension](extensions/persistent-multiservice/)
 
@@ -353,7 +371,11 @@ With the receiver offline, the connector held one queued entry before and after 
 
 **Offline:** Policy loaded. **Dry run (lab):** API admission.
 
-**Still requires:** An approved enforcing proxy, permitted request, denied bypasses and evidence expiry. The native cluster lacked the configured proxy namespace, trust input and protected `proxy-conformance` result. The platform's own egress Service does not establish independent proxy conformance.
+**Runtime (Kind):** A lab Envoy CONNECT proxy with an allowlist served as the enforcing proxy, with a fresh conformance record. Evidence for an older policy revision correctly produced `EgressEnforcementUnavailable`. The check Job returned its marker through the proxy (CONNECT 200). Direct connections to a public address, the metadata address and a private address were dropped by Calico and counted by a lab deny policy. Through the proxy, the same destinations received CONNECT 403. Deleting the evidence set `TransportReady=False` with `EgressEnforcementUnavailable` within 45 seconds. The Deployment kept its proxy settings and restoring the evidence restored Ready. An undeclared class produced `DestinationUndeclared` without rewriting the workload.
+
+**Corrections:** The bundle used Python `urllib`, which sends a plaintext CONNECT to an `https://` proxy. It now opens TLS to the proxy first. The README selected the container `client`; the operator names it `component`. The README no longer claims that expired evidence removes the proxy settings.
+
+**Still requires:** A production enforcing proxy at the site.
 
 ### [Service access](networking/external-access/)
 
@@ -373,7 +395,11 @@ With the receiver offline, the connector held one queued entry before and after 
 
 **Runtime (Kind):** A local member signed in through Chromium over verified HTTPS, created a workroom, signed out and reopened it after signing back in.
 
-**Still requires:** Enterprise sign-in. The reviewed operator has no runtime configurators for the enterprise OIDC, SAML or LDAP profiles.
+**Runtime (Kind, brokered OIDC):** A test Keycloak 26.4.7 issuer with a private CA acted as the enterprise provider, reached only through an approved destination class. The first run failed: platform Keycloak did not trust the platform distribution, so discovery passed in the operator while the token call failed. The operator fix projects the distribution into Keycloak. Afterwards, a user in the mapped group signed in and received the `user` role, and a user without the group was refused with no session. A changed issuer was refused at admission. A second provider whose discovery named another issuer was refused, and the first kept working. With the issuer down, the provider reported `DependencyUnavailable`, `Blocked=False`, and local administrator sign-in kept working. Recovery converged within a minute of the issuer returning.
+
+**Findings:** Provider status is checked on reconcile, so it stayed converged during the outage until a reconcile ran. One unreachable provider sets platform `Ready=False`. An issuer rebuild that changes subjects locks brokered users out until an administrator removes the federated link. A retired provider stays in Keycloak with `enabled: false`.
+
+**Still requires:** SAML and LDAP profiles at a site, and an ID token signed with a key outside the issuer's JWKS.
 
 ### [Certificate lifecycle](security/certificate-lifecycle/)
 
@@ -385,7 +411,9 @@ With the receiver offline, the connector held one queued entry before and after 
 
 **Runtime (Kind, component certificates):** This run covered the cert-manager component certificates that `adminPolicy.trust` requests, not a `ControllerIssued` transport authority. A renewal was requested for the Envoy listener, Keycloak and session store certificates. cert-manager reissued all three. Envoy served the new certificate within three minutes without a restart. The session store rolled once and served its new certificate, and Core stayed `Ready`. Keycloak served the old certificate, still valid, until its hourly certificate reload. It served the new one 48 minutes after renewal, without a restart. Before, during and after, discovery through Envoy returned 200 and protected routes returned 401, each over TLS verified against the lab CA.
 
-**Still requires:** The `ControllerIssued` and `AdministratorSupplied` transport variants. Each needs a dedicated installation. The variants no longer declare a mesh, so the Envoy-only lab can run them.
+**Runtime (Kind, `AdministratorSupplied`):** See [transport failure modes](#transport-failure-modes). The authority validation and expiry warning work, but the variant issues no workload identity.
+
+**Still requires:** The `ControllerIssued` transport variant on a dedicated installation.
 
 ### [Consent banner](security/consent-banner/)
 
@@ -443,7 +471,9 @@ The complete settings document matched the original after restoration. The share
 
 **Offline:** Policy loader accepted valid inputs and rejected wrong class and shared client identity.
 
-**Still requires:** CNI enforcement, protected proxy, provider access and stale evidence recovery.
+**Runtime (Kind):** See [controlled egress](#controlled-egress) for CNI enforcement, a protected proxy and evidence removal and recovery.
+
+**Still requires:** Provider access through a production proxy.
 
 ### [Transport failure modes](security/failure-modes/)
 
@@ -451,7 +481,11 @@ The complete settings document matched the original after restoration. The share
 
 **Runtime (Kind):** After premature anchor retirement, new identity enrollment failed and the relationship store stalled. The corrected manager rolled the signer and recovered the same platform without replacing retained data.
 
-**Still requires:** Dependency failures and recovery with administrator-supplied PKI. The signer incident used platform issuance.
+**Runtime (Kind, `AdministratorSupplied`):** A fresh platform used the fragment with the lab trust domain and lab-only authorities. The trust component reported each defect with `SuppliedMaterialInvalid` and the exact cause: a missing Secret, a missing key, a certificate that is not a CA, a root placed before its intermediate and a private key in place of a certificate. The key bytes did not appear. An intermediate expiring in 10 days, inside the 720-hour window, produced `SuppliedMaterialExpiring` while the trust component stayed Ready. Valid material produced `TransportReady` and the trust bundle published both chains. Deleting the Secret blocked the trust component and its dependants again without changing running Pods, and restoring it recovered.
+
+**Findings:** The operator does not watch the authority Secret. A change is noticed at the next platform update, or by the 10-minute blocked-platform backstop (about six minutes here). The platform never reached Ready: no workload identity exists under this issuance mode, so the protected relationship store reported `HopUnprotected` and model serving `WorkloadIdentityRejected`. `identitySecretPrefix` is published but no workload reads those Secrets. The relationship store message also asked for a field this mode refuses; the operator now names the mode instead.
+
+**Still requires:** A workload identity source for this issuance mode.
 
 ### [Transport migration](security/migration/)
 
@@ -473,7 +507,9 @@ The complete settings document matched the original after restoration. The share
 
 **Phase 1 (Kind):** The API, compute head, scheduler and authorization service reported `Rollout`. No deployed workload reported `ConnectionScoped`. The host memory guard interrupted monitoring and platform workloads. The run stopped before another CA change.
 
-**Still requires:** Continuous traffic and the final old-generation Pod event during key replacement. A drain measurement needs a real `ConnectionScoped` consumer. Eight successful TLS samples cannot establish uninterrupted service.
+**Runtime (Kind, continuous traffic):** The first Server key replacement wedged: the signer kept a listener certificate from the retired key, every new enrollment failed with `bad certificate` and 5,879 of 6,760 edge requests returned 503 over 19 minutes. The operator fix makes the signer follow the current authority, and the wedged platform recovered without other intervention. A Client key replacement then passed 756 of 757 requests and a second Server key replacement passed 626 of 627, both without a signer restart. Each single 503 coincided with the replacement of the last API replica. After each Server replacement, the API, edge authorization and compute listeners verified with the new CA alone and rejected the previous one. A chat through the edge succeeded afterwards.
+
+**Still requires:** A drain measurement with a real `ConnectionScoped` consumer.
 
 ## Operations, observability, tenancy and troubleshooting
 
@@ -491,7 +527,11 @@ The complete settings document matched the original after restoration. The share
 
 **Runtime (Kind):** A separate, socket-only PostgreSQL instance restored both archives with matching table counts, representative rows and extension versions. A second pair restored the named synthetic workroom and three enabled users into two new databases. This was not an application cutover or a coordinated storage snapshot.
 
-**Still requires:** Writer quiescence, application recovery and independent snapshot restore.
+**Runtime (Kind, recovery point):** The lab gate stopped the operator and every database writer. Both PostgreSQL servers then showed no other sessions and the edge returned 503. Volumes archived during the gate started in a separate namespace with the same system identifiers, the marker workroom with its two members, four ReBAC relations and both Keycloak users. After changes past the recovery point, both databases were restored in place from the logical archives. A user created later could not sign in, a workroom deleted later returned for its owner and its viewer, and a later workroom returned 404. The platform reached Ready about 60 seconds after the gate opened.
+
+**Caveats:** A Deployment reports zero replicas while its Pods still terminate and hold sessions, so the gate must wait for the Pods and then check `pg_stat_activity`. With the operator stopped, platform status stays `Ready=True` and does not prove readiness. ReBAC relations live in the Core database, so its archive covers them. A logical restore into a new server was not tested and may need the ReBAC datastore repair procedure. Object storage, model artifacts, etcd and the session store are outside these archives.
+
+**Still requires:** Nothing in the lab.
 
 ### [Platform observability](monitoring/platform-observability/)
 
@@ -515,7 +555,9 @@ All ten monitoring containers stayed Ready without restarts across 21 samples ov
 
 The Docker host's `earlyoom` journal recorded `SIGTERM` for Grafana and Prometheus during the interruptions. Both restarted again after recovery. The host memory guard stayed enabled.
 
-**Still requires:** An uninterrupted stability run with enough host memory for the stack and concurrent workloads. The checks exclude the optional database exporter, logs and Tomo reporting.
+**Stability (Kind):** Over 88 minutes covering a model chat, egress changes, a manager rollout and three authority rotations, the eight monitoring Pods recorded no restarts. Every scrape target stayed up except replaced Pods during rollouts. Rule evaluation failures and sample-limit rejections were 0. The Ready query returned 1 except during the recorded rotation and egress changes.
+
+**Still requires:** The optional database exporter, logs and Tomo reporting. The kube-state-metrics values list `KamiwazaExtension` resources cluster-wide, so that exporter holds the inline extension credentials described under [Tomo workrooms](#tomo-workrooms).
 
 ### [Tomo workrooms](multi-tenancy/tomo-shared-workrooms/)
 

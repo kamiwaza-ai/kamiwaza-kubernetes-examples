@@ -13,6 +13,10 @@ spec:
     stagingPullSecretRef:
       name: model-registry-reader
   version: 1.3.0
+  # Remove licenseRef only when the application build enforces no license.
+  licenseRef:
+    name: kamiwaza-license
+    key: license.lic
   clusterID: kw-production-secure
   displayName: kw-production-secure
   profile: Full
@@ -129,8 +133,8 @@ spec:
         name: forward-auth
       jwtSigning:
         name: jwt-signing
-      platformService:
-        name: platform-service
+      # The platform service client Secret stays generated. The 1.3.0
+      # identity initializer writes only its fixed generated name.
       workloadRegistrar:
         name: workload-registrar
       internalObjectStorage:

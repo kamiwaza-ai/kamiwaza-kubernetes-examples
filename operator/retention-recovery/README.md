@@ -124,7 +124,7 @@ Through the approved application UI, create the named workroom as a test member.
 
 ### 3. Uninstall with orphan propagation
 
-**Stop before uninstall** unless the release administrator has approved a recovery path for every stateful child. Check the StatefulSets in `retainall-before.txt` and their controller owners. With adoption disabled, the replacement cannot claim an orphaned database StatefulSet. Step 5 permits only stateless cleanup. Do not delete a database or edit owner references to force recovery.
+**Stop before uninstall** unless the release administrator has approved a recovery path for every stateful child. Check the StatefulSets in `retainall-before.txt` and their controller owners. With adoption disabled, the replacement cannot claim an orphaned database StatefulSet. Step 5 discards a StatefulSet object only when its `persistentVolumeClaimRetentionPolicy.whenDeleted` is `Retain`, so its claims stay for the replacement. Do not delete a PVC or edit owner references to force recovery.
 
 If the recovery plan is missing, verify the original UID, revision and retained inventory. Restore the saved platform values with `helm upgrade "${platform[@]}"` after previewing the change. Record the returned revision. Require current-generation `Ready=True`, `RetainData`, no `orphan` or destructive finalizer, and the original retained identities. End the exercise here.
 
@@ -157,9 +157,9 @@ retention from an empty inventory diff.
 
 ### 5. Recover
 
-A replacement platform refuses to take over an existing child that has no controller owner. It reports `exists without the expected controller owner`. The legacy adoption example does not apply to operator-created orphans. This procedure discards only approved stateless objects.
+A replacement platform refuses to take over an existing child that has no controller owner. It reports `exists without the expected controller owner`. The legacy adoption example does not apply to operator-created orphans. This procedure discards only approved objects that hold no data.
 
-Inventory candidates without deleting them. Keep the UID and resource version of each object. Never discard a PVC, Secret, database, independent root or object with a new controller. If ownership or data retention is uncertain, stop and preserve the objects until the release administrator confirms a supported recovery path.
+Inventory candidates without deleting them. Keep the UID and resource version of each object. Never discard a PVC, Secret, independent root or object with a new controller. Discard a StatefulSet only after you confirm that it retains its claims on deletion. If ownership or data retention is uncertain, stop and preserve the objects until the release administrator confirms a supported recovery path.
 
 ```bash
 set -euo pipefail
@@ -173,15 +173,25 @@ while read -r resource; do
     awk -v r="$resource" '{print r, $0}'
 done < "$orphan_dir/types" > "$orphan_dir/candidates"
 cat "$orphan_dir/candidates"
+kubectl --context "$EXPECTED_CONTEXT" -n "$NS" get statefulsets -l "platform.kamiwaza.ai/uid=${OLD_UID:?}" \
+  -o custom-columns=NAME:.metadata.name,WHEN_DELETED:.spec.persistentVolumeClaimRetentionPolicy.whenDeleted
+kubectl --context "$EXPECTED_CONTEXT" -n "$NS" get jobs \
+  -o custom-columns=NAME:.metadata.name,UID:.metadata.uid,VERSION:.metadata.resourceVersion,OWNERS:.metadata.ownerReferences
 ```
 
-**Review before deletion.** For each approved stateless orphan, confirm its exact API path with Kubernetes discovery. Use `/api/v1/namespaces/NS/RESOURCE/NAME` for core resources and `/apis/GROUP/VERSION/namespaces/NS/RESOURCE/NAME` for named groups. Set `OBJECT_PATH`, `OBJECT_UID` and `OBJECT_VERSION` from that reviewed object. Stop and repeat review on conflict. Do not reselect by label.
+Some operator releases create the `core-etcd-client-check` Job without the owner UID label, so the label inventory misses it. Review the Job list for objects with no owner and add them to the candidates by name.
+
+The edge route store, ConfigMap `kamiwaza-envoy-routes`, is guarded by an admission policy. With the current operator release, a cluster administrator may delete it once it has no controller owner. An older release refuses the deletion with `the edge route store is deleted only with its platform`; upgrade the operator release first. The replacement creates a new store, and Core republishes the routes of the deployed models.
+
+**Review before deletion.** For each approved orphan, confirm its exact API path with Kubernetes discovery. Use `/api/v1/namespaces/NS/RESOURCE/NAME` for core resources and `/apis/GROUP/VERSION/namespaces/NS/RESOURCE/NAME` for named groups. Set `OBJECT_PATH`, `OBJECT_UID` and `OBJECT_VERSION` from that reviewed object. Stop and repeat review on conflict. Do not reselect by label.
 
 ```bash
 jq -n --arg uid "${OBJECT_UID:?}" --arg rv "${OBJECT_VERSION:?}" \
-  '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid,resourceVersion:$rv}}' |
+  '{apiVersion:"v1",kind:"DeleteOptions",propagationPolicy:"Background",preconditions:{uid:$uid,resourceVersion:$rv}}' |
   kubectl --context "$EXPECTED_CONTEXT" delete --raw "${OBJECT_PATH:?Set the reviewed namespaced API path}" -f - >/dev/null
 ```
+
+Keep `propagationPolicy: Background`. Without it, a raw Job deletion orphans the Job's Pods. A Deployment or StatefulSet deletion removes its Pods; the claims of a retaining StatefulSet stay.
 
 Verify the approved objects are gone and retained data identities match the baseline. Then reinstall:
 
@@ -200,7 +210,7 @@ Require the Helm test to pass. Check **every** original retained identity by nam
 check_retained "$NEW_UID"
 ```
 
-Stop on any mismatch or missing object. In particular, `kamiwaza-svc-credentials` may retain the old UID label. Record it as an old-label credential excluded from `DeleteAll`. Preserve it and obtain administrator resolution before proceeding. Do not relabel it to pass this check. Require every recorded identity in the reviewed destruction inventory below.
+Stop on any mismatch or missing object. A Secret that the replacement no longer reconciles keeps the old UID label. Examples are `kamiwaza-svc-credentials` and the retired edge serving Secret `core-api-edge-serving-tls`. Record each one as an old-label Secret excluded from `DeleteAll`. Preserve it and obtain administrator resolution before proceeding. Do not relabel it to pass this check. Require every recorded identity in the reviewed destruction inventory below.
 
 Before continuing, sign in through the recovered application in a fresh session as the same test member. Open the recorded workroom by ID. Enter the name **from that view**, not from the baseline. Missing or changed data stops the exercise. Preserve the claims for investigation.
 

@@ -10,7 +10,9 @@ Declare a production-shaped platform with immutable images, existing Secret refe
 
 ## Grounded design
 
-This security contract contains no credential or certificate value. The platform declares pre-admission and session requirements. Until the runtime confirms them, expect `ProviderIntentUntranslatable`, not a successful production installation. The operator issues or references short-lived identities and never exposes key material.
+This security contract contains no credential or certificate value. The operator issues or references short-lived identities and never exposes key material.
+
+Platform-issued workload identity is fail-closed. `operator-values.yaml` lists every internal hop with the exact SPIFFE identities that hop accepts, plus the key-value store client certificate. If you remove a hop or change the trust domain, the platform reports `HopUnprotected` on `durableData` and does not start the application. Use the trust domain of your `domain`, and keep the namespace and ServiceAccount segments as shown.
 
 Administrator policy lives in `operator-values.yaml`. Platform intent lives in
 `platform.yaml`. Use only the reviewed image pins for the selected build.
@@ -32,6 +34,8 @@ Use the installation commands only for fresh creation. For an existing platform 
 - Nodes that carry the label `topology.kubernetes.io/zone`.
 - A StorageClass. Replace `example-rwo` in both files.
 - Access to provision every exact-name Secret in `platform.yaml` under `spec.secrets.existing`, plus `registry-pull`, `kamiwaza-registry-credentials` and a pull-only `model-registry-reader` Docker config. Trust the selected HTTPS registry through the approved CA bundle.
+- The signed license file in Secret `kamiwaza-license`, key `license.lic`, when the application build enforces a license. Without it, Core stops at startup with `license_file_missing`. If the build does not enforce a license, remove `spec.licenseRef`.
+- Do not supply the platform service client Secret. The `1.3.0` identity initializer writes it only under its generated name. The operator creates and scopes that Secret.
 - For source charts, add all three matching `platformTransport` pins from the quickstart. Stop if one is missing, all zero, or not pullable.
 
 Replace all `example.invalid` values. Keep administrator values in a separately protected source. Tenant users receive only namespaced custom-resource permissions.
@@ -97,7 +101,7 @@ secure_target
 kubectl --context "$EXPECTED_CONTEXT" --request-timeout=30s create --dry-run=server -f platform.yaml -o name
 ```
 
-Review the platform manifest. Stop on conflicts. After approval, apply it and wait for `Ready`. Until the runtime confirms the declared requirements, this wait fails with `ProviderIntentUntranslatable` on the platform. That result is the expected outcome: stop there and report it. Continue to the policy check only after the platform reports `Ready`.
+Review the platform manifest. Stop on conflicts. After approval, apply it and wait for `Ready`. If the wait fails, read the conditions and component reasons before you continue. `HopUnprotected` means the hop list does not match the workload identities. Continue to the policy check only after the platform reports `Ready`.
 
 ```bash
 secure_target

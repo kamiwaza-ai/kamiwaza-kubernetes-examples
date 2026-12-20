@@ -362,3 +362,27 @@ ts	id	event	commit	hash	note	result
 2026-12-19T03:16:14Z	inventory	sync	5d79183	c6a627f81ff6364a	Read the diff: migration README records the live Kind stage 1-3 transition, findings and corrected regulated column; VERIFICATION.md transport migration entry gains Runtime and Findings and narrows Still requires. Guide-to-entry links unchanged. test_scenario_inventory.py passes.	holds
 2026-12-19T03:16:31Z	inventory	run	5d79183	261d851ad7296c8a	exit 0, 0.2 s	holds
 2026-12-19T03:16:31Z	inventory	sync	5d79183	261d851ad7296c8a	Prettier 3.1.0 realigned the new live-transition table in the migration README; content unchanged. test_scenario_inventory.py passes.	holds
+2026-12-20T00:18:47Z	inventory	run	6468506	c095b83464089c5c	exit 0, 0.2 s	holds
+2026-12-20T00:18:47Z	ldap-write	run	6468506	e8f451b7cff84088	exit 0, 0.1 s	holds
+2026-12-20T00:18:48Z	webhook-recovery	run	6468506	5690c094b0c0a9f9	exit 0, 0.2 s	holds
+2026-12-20T00:18:48Z	job-contracts	run	6468506	b2094a692368c0f4	exit 0, 0.5 s	holds
+2026-12-20T00:18:48Z	workstation	run	6468506	4e9105aae31b71cb	exit 0, 25.9 s	holds
+2026-12-20T00:19:14Z	dashboard-queries	run	6468506	44657594dbec66dd	exit 1, 0.1 s	broken
+2026-12-20T00:19:14Z	image-inventory	run	6468506	708095e38924ee19	exit 0, 0.2 s	holds
+2026-12-20T00:19:33Z	inventory	run	6468506	c095b83464089c5c	exit 0, 0.2 s	holds
+2026-12-20T00:19:34Z	ldap-write	run	6468506	e8f451b7cff84088	exit 0, 0.1 s	holds
+2026-12-20T00:19:34Z	webhook-recovery	run	6468506	5690c094b0c0a9f9	exit 0, 0.2 s	holds
+2026-12-20T00:19:34Z	job-contracts	run	6468506	b2094a692368c0f4	exit 0, 0.4 s	holds
+2026-12-20T00:19:34Z	workstation	run	6468506	4e9105aae31b71cb	exit 0, 25.8 s	holds
+2026-12-20T00:20:00Z	dashboard-queries	run	6468506	44657594dbec66dd	exit 1, 0.1 s	broken
+2026-12-20T00:20:00Z	image-inventory	run	6468506	708095e38924ee19	exit 0, 0.2 s	holds
+2026-12-20T00:20:07Z	inventory	run	6468506	c095b83464089c5c	exit 0, 0.2 s	holds
+2026-12-20T00:20:07Z	ldap-write	run	6468506	e8f451b7cff84088	exit 0, 0.1 s	holds
+2026-12-20T00:20:07Z	webhook-recovery	run	6468506	5690c094b0c0a9f9	exit 0, 0.2 s	holds
+2026-12-20T00:20:08Z	job-contracts	run	6468506	b2094a692368c0f4	exit 0, 0.4 s	holds
+2026-12-20T00:20:08Z	workstation	run	6468506	4e9105aae31b71cb	exit 0, 25.8 s	holds
+2026-12-20T00:20:34Z	dashboard-queries	run	6468506	44657594dbec66dd	exit 0, 0.4 s	holds
+2026-12-20T00:20:34Z	image-inventory	run	6468506	708095e38924ee19	exit 0, 0.2 s	holds
+2026-12-20T00:20:42Z	inventory	sync	6468506	c095b83464089c5c	Read the production-secure VERIFICATION entry and the three runbook edits; each section keeps evidence plus Scope or Still requires; inventory test passed.	holds
+2026-12-20T00:20:42Z	job-contracts	sync	6468506	b2094a692368c0f4	Read production-secure README, platform.yaml and operator-values.yaml edits: hop list, licenseRef and expected HopUnprotected text; policy-check.yaml unchanged; job contract tests passed.	holds
+2026-12-20T00:20:42Z	workstation	sync	6468506	4e9105aae31b71cb	Read operator/retention-recovery and operations/backup-restore README edits; diagnostic scripts unchanged; workstation tests passed.	holds

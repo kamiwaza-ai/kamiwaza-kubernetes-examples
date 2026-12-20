@@ -2,7 +2,7 @@
 
 The operator does not take backups or restore database rows. A `RetainData` reinstall reuses volumes. It does not replay a backup and does not prove recovery from volume loss.
 
-**Verification:** A lab restored both databases to an isolated PostgreSQL server. The [native check](../../VERIFICATION.md#backup-and-restore) read both logical archives without restoring them. Neither test established application recovery or snapshot recovery.
+**Verification:** A Kind lab closed a writer gate, restored archived volumes in a separate namespace and recovered both databases in place from the logical archives with the expected application behavior. See [backup and restore](../../VERIFICATION.md#backup-and-restore). The native check read both logical archives without restoring them.
 
 ## 1. Capture logical backups
 
@@ -80,3 +80,8 @@ An etcd snapshot saved with the matching etcd tooling is diagnostic evidence unt
 ## Production recovery boundary
 
 Do not replay these archives into a running platform. A production recovery plan must enforce a writer gate for API, background jobs, and identity before restore. Keep that gate until the authorized operators verify both databases, other retained state, and application behavior. Use the release-specific recovery procedure for the writer gate, storage handoff, and rollback decisions.
+
+The lab learned two things about a writer gate:
+
+- A Deployment reports zero replicas while its Pods still terminate and hold database sessions. Wait until the Pods are gone, then require no other client sessions in `pg_stat_activity` on both servers.
+- The operator must stop before the writers, or it restores their replicas. While it is stopped, platform status keeps its last `Ready=True` at the current generation. `check_source` then proves identity only, not readiness.
