@@ -2,7 +2,7 @@
 
 Use the operator-owned `kamiwaza-envoy` Service for platform HTTPS. Its `https` port (`443`) is the internal entry point. Its `ingress` port (`9443`) serves approved external front doors. Backend Services are not public entry points.
 
-**Verification:** In a lab, the edge served the frontend and OIDC discovery with verified TLS. Public DNS, a public listener, and sign-in need separate checks. See [status](../../VERIFICATION.md).
+**Verification:** The [loopback check](../../VERIFICATION.md#service-access) verified TLS, the frontend, OIDC discovery, API and browser sign-in, and protected requests. It did not test public DNS or an external listener.
 
 ## Verify the edge locally
 
@@ -18,9 +18,9 @@ In another terminal, set `PLATFORM_DOMAIN` from `spec.domain`. Point curl at the
 ```bash
 host=${PLATFORM_DOMAIN:?Set the platform domain}
 ca=${PLATFORM_CA_FILE:?Set the approved server CA file}
-curl --fail --silent --show-error --cacert "$ca" \
+curl --connect-timeout 5 --max-time 20 --fail --silent --show-error --cacert "$ca" \
   --connect-to "$host:443:127.0.0.1:8443" "https://$host/" >/dev/null
-curl --fail --silent --show-error --cacert "$ca" \
+curl --connect-timeout 5 --max-time 20 --fail --silent --show-error --cacert "$ca" \
   --connect-to "$host:443:127.0.0.1:8443" "https://$host/.well-known/openid-configuration" |
   jq -e --arg origin "https://$host" '.issuer | startswith($origin + "/")'
 ```
@@ -29,7 +29,7 @@ Stop the port-forward after the check. This verifies the edge without changing D
 
 ## Verify public access
 
-Configure an [administrator-owned front door](../gateway-api-external-access/) to port `9443`. Repeat the two requests against public DNS without `--connect-to`. Confirm authenticated access and anonymous denial on a restricted route.
+Configure an administrator-owned front door, such as a load balancer, ingress or Gateway, that passes TLS through to `kamiwaza-envoy:9443`. These examples do not prescribe one. Repeat the two requests against public DNS without `--connect-to`. Confirm authenticated access and anonymous denial on a restricted route.
 
 ## Backend diagnostics
 

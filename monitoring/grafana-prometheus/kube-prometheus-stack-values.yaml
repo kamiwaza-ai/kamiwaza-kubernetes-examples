@@ -1,10 +1,7 @@
 # Helm values for kube-prometheus-stack (Prometheus + Grafana + Alertmanager).
 #
-# Install:
-#   helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
-#   helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
-#   --version 91.5.2 -n monitoring --create-namespace \
-#   -f kube-prometheus-stack-values.yaml
+# Follow “Quick start (metrics)” in README.md.
+# Use only after its approval and conflict checks.
 
 crds:
   enabled: true
@@ -18,6 +15,29 @@ defaultRules:
     kubeProxy: false
     kubeSchedulerAlerting: false
     kubeSchedulerRecording: false
+
+additionalPrometheusRulesMap:
+  tomo-pods:
+    groups:
+      - name: tomo-pods
+        rules:
+          - record: kamiwaza_extension_pod_labels
+            expr: >-
+              label_replace(label_replace(kube_pod_labels{label_kamiwaza_io_extension!=""},
+              "extension", "$1", "label_kamiwaza_io_extension", "(.+)"), "component", "$1", "label_kamiwaza_io_component", "(.+)")
+              or label_replace(label_replace(kube_pod_labels{label_kamiwaza_ai_extension!=""},
+              "extension", "$1", "label_kamiwaza_ai_extension", "(.+)"), "component", "$1", "label_kamiwaza_ai_component", "(.+)")
+              or label_replace(label_replace(kube_pod_labels{label_extensions_kamiwaza_io_deployment_id!=""},
+              "extension", "$1", "label_extensions_kamiwaza_io_deployment_id", "(.+)"), "component", "$1", "label_extensions_kamiwaza_io_service", "(.+)")
+          # Catalog KamiwazaExtension resources are not exported (they hold
+          # generated credentials), so their install identity comes from the
+          # labels the operator puts on their pods. Conditions are not
+          # available for them; check the resource with authorized access.
+          - record: kamiwaza_extension_info
+            expr: >-
+              group by (namespace, name, product) (
+              label_replace(label_replace(kube_pod_labels{label_extensions_kamiwaza_io_deployment_id!="", label_extensions_kamiwaza_ai_name!=""},
+              "name", "$1", "label_extensions_kamiwaza_io_deployment_id", "(.+)"), "product", "$1", "label_extensions_kamiwaza_ai_name", "(.+)"))
 
 prometheus:
   prometheusSpec:
@@ -51,16 +71,6 @@ grafana:
       provider:
         foldersFromFilesStructure: true
 
-  # Loki datasource for log panels in Kamiwaza dashboards.
-  additionalDataSources:
-    - name: Loki
-      type: loki
-      url: http://loki.monitoring.svc.cluster.local:3100
-      access: proxy
-      isDefault: false
-      jsonData:
-        maxLines: 5000
-
 nodeExporter:
   enabled: true
 
@@ -79,9 +89,10 @@ kubeStateMetrics:
 kube-state-metrics:
   # Pod labels the dashboards group resource usage by: the platform workload,
   # the served model, and the extension and extension component each pod
-  # belongs to. The operator sets all four on the pods it renders.
+  # belongs to, and the product a catalog extension installs. The operator
+  # sets these on the pods it renders.
   metricLabelsAllowlist:
-    - pods=[app.kubernetes.io/name,serving.kamiwaza.ai/deployment-name,kamiwaza.ai/extension,kamiwaza.ai/component]
+    - pods=[app.kubernetes.io/name,serving.kamiwaza.ai/deployment-name,kamiwaza.ai/extension,kamiwaza.ai/component,kamiwaza.io/extension,kamiwaza.io/component,extensions.kamiwaza.io/deployment-id,extensions.kamiwaza.io/service,extensions.kamiwaza.ai/name]
   rbac:
     extraRules:
       - apiGroups: [platform.kamiwaza.ai]
@@ -90,6 +101,9 @@ kube-state-metrics:
       - apiGroups: [serving.kamiwaza.io]
         resources: [modeldeployments]
         verbs: [list, watch]
+      # Catalog KamiwazaExtension resources carry the application's generated
+      # credentials in spec.secrets.data. Listing them would put those values
+      # in the exporter's cache, so that kind is deliberately not exported.
       - apiGroups: [extensions.kamiwaza.io]
         resources: [extensions, sandboxpools]
         verbs: [list, watch]

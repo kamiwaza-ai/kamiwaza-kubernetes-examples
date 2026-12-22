@@ -3,7 +3,6 @@ manager:
     - kw-auth-built-in
     - kw-auth-oidc
     - kw-auth-saml
-    - kw-auth-ldap
   watchAnyNamespace: false
 # The transport section below needs the transport manager's RBAC.
 rbac:
@@ -15,7 +14,6 @@ adminPolicy:
     - kw-auth-built-in
     - kw-auth-oidc
     - kw-auth-saml
-    - kw-auth-ldap
   storage:
     allowedClassNames:
       - example-rwo
@@ -28,8 +26,6 @@ adminPolicy:
       kind: ClusterIssuer
       name: infra-ca
     certificate:
-      duration: 8760h
-      renewBefore: 720h
       privateKey:
         algorithm: ECDSA
         size: 384
@@ -42,16 +38,15 @@ adminPolicy:
   images:
     requireDigests: true
     allowedRepositoryPrefixes:
-      - ghcr.io/kamiwaza-internal/
+      - registry.example.invalid/
       - cgr.dev/kamiwaza/
+    # Only the signer in the manager namespace uses this infrastructure credential here.
     pullSecretNames:
-      - registry-pull
-  modelRegistry:
-    type: OCIRegistry
-    endpoint: registry.kw-auth-built-in.svc.cluster.local:5000
-    credentialSecretName: kamiwaza-registry-credentials
-    usernameKey: username
-    passwordKey: password
+      - kamiwaza-image-pull
+  allowedModelRegistries:
+    registry.kw-auth-built-in.svc.cluster.local:5000: {}
+    registry.kw-auth-oidc.svc.cluster.local:5000: {}
+    registry.kw-auth-saml.svc.cluster.local:5000: {}
   metadataCatalog:
     provider: DataHub
   observability:
@@ -59,12 +54,11 @@ adminPolicy:
       - Disabled
     approvedSinks: []
     monitoring:
-      enabled: false
+      allowed: false
       provider: PrometheusOperator
   operations:
     adoptionAllowed: false
     deleteAllAllowed: false
-    genericSecretRotationAllowed: false
   extensions:
     # The sandbox provider runs in the runtime namespace, so that namespace
     # must be one the manager watches.
@@ -95,23 +89,16 @@ adminPolicy:
       - auth-built-in.example.invalid
       - auth-oidc.example.invalid
       - auth-saml.example.invalid
-      - auth-ldap.example.invalid
     allowedSuffixes: []
   transport:
     issuance:
       mode: PlatformIssued
       platformIssued:
-        authorityValidity: 8760h
-        authorityRenewBefore: 720h
-        leafValidity: 2160h
-        leafRenewBefore: 360h
         expirationPolicy: ReplaceKey
         privateKeyPolicy:
           algorithm: ECDSA
           size: 384
           rotationPolicy: Always
-      maintenanceWindows:
-        - 0 2 * * 6
     trust:
       bundleConfigMapName: kamiwaza-trust-bundle
       publicRoots: Include
@@ -120,7 +107,6 @@ adminPolicy:
         - kw-auth-built-in
         - kw-auth-oidc
         - kw-auth-saml
-        - kw-auth-ldap
       additionalAuthorities:
         - name: enterprise-root-2026
           description: Retiring enterprise root, retained for the rotation overlap
@@ -172,22 +158,11 @@ adminPolicy:
               audience: kamiwaza-workload-sts
               attestationProfiles:
                 - OfflineTokenReview
-        - name: DistributedComputeInternal
-          transport: MeshDelegated
-          evidenceSource: AdminAttested
-          authentication:
-            type: None
     clientIdentities:
       - name: core-client
         secretRef:
           name: kamiwaza-core-client
         commonName: core-client
-        validity: 2160h
-        renewBefore: 360h
-      - name: directory-egress
-        secretRef:
-          name: kamiwaza-egress-directory
-        commonName: kamiwaza-directory-egress
         validity: 2160h
         renewBefore: 360h
     egress:
@@ -210,143 +185,3 @@ adminPolicy:
           requiredAuthorities:
             - enterprise-root-2026
             - enterprise-root-2027
-        - name: enterprise-directory
-          kind: Directory
-          hosts:
-            - ldap.example.com
-          ports:
-            - 636
-          transport: MutualTLS
-          authentication:
-            type: MutualTLS
-            maxConnectionAge: 30m
-            mutualTLS:
-              clientIdentityRef: directory-egress
-          requiredAuthorities:
-            - enterprise-root-2027
-          enforcementMode: PolicyAwareDialer
-  authProfiles:
-    - name: built-in
-      methods:
-        - name: builtin
-          type: BuiltInKeycloak
-          providerID: builtin-keycloak
-          enabled: true
-          realm: kamiwaza
-          clientID: kamiwaza-platform
-          clientSecretRef:
-            name: builtin-keycloak-client
-            key: client-secret
-      jitAdmission: Allowed
-      requiredClaims: &sharedRequiredClaims
-        - sub
-        - roles
-        - tenant_id
-      authorizationProjection: ReBACOnly
-      tenantContext: RequiredClaimThenReBAC
-      assurance: &sharedAssurance
-        requiredACR:
-          - urn:example:acr:multifactor
-        requiredAMR:
-          - pwd
-          - otp
-      session: &sharedSession
-        overallTimeout: 12h
-        inactivityTimeout: 30m
-        reauthentication: StepUpForSensitiveAction
-        tokenAudience: kamiwaza-platform
-      failureMode: FailClosed
-    - name: oidc
-      methods:
-        - name: enterprise-oidc
-          type: BrokeredOIDC
-          providerID: enterprise-oidc
-          enabled: true
-          issuer: https://login.example.com/realms/enterprise
-          discoveryPolicy: PinnedMetadata
-          metadataRef:
-            name: enterprise-oidc-metadata
-            key: metadata.json
-          destinationClass: enterprise-idp
-          clientID: kamiwaza
-          clientSecretRef:
-            name: enterprise-oidc-client
-            key: client-secret
-          subjectClaim: sub
-          usernameClaims:
-            - preferred_username
-          emailClaims:
-            - email
-          groupClaims:
-            - groups
-          requiredACR:
-            - urn:example:acr:multifactor
-      jitAdmission: Allowed
-      requiredClaims: *sharedRequiredClaims
-      authorizationProjection: ReBACOnly
-      tenantContext: RequiredClaimThenReBAC
-      assurance: *sharedAssurance
-      session: *sharedSession
-      failureMode: FailClosed
-    - name: saml
-      methods:
-        - name: enterprise-saml
-          type: SAML
-          providerID: enterprise-saml
-          enabled: true
-          idpEntityID: https://idp.example.com/saml/metadata
-          metadataRef:
-            name: enterprise-saml-metadata
-            key: metadata.xml
-          spEntityID: https://kamiwaza.example.invalid/saml/sp
-          spSigningSecretRef:
-            name: enterprise-saml-sp
-            key: signing-key
-          signRequests: true
-          requireSignedAssertions: true
-          requiredAttributes:
-            - subject
-            - roles
-            - tenant_id
-          replayWindow: 5m
-      jitAdmission: Allowed
-      requiredClaims: *sharedRequiredClaims
-      authorizationProjection: ReBACOnly
-      tenantContext: RequiredClaimThenReBAC
-      assurance: *sharedAssurance
-      session: *sharedSession
-      failureMode: FailClosed
-    - name: ldap
-      methods:
-        - name: enterprise-ldap
-          type: LDAPThroughKeycloak
-          providerID: enterprise-ldap
-          enabled: true
-          connectionUrl: ldap://ldap.example.com:389
-          startTlsRequired: true
-          destinationClass: enterprise-directory
-          bindDN: cn=platform-service,ou=services,dc=example,dc=com
-          bindSecretRef:
-            name: enterprise-ldap-bind
-            key: password
-          usersDN: ou=people,dc=example,dc=com
-          uniqueIDAttribute: entryUUID
-          usernameAttribute: uid
-          editMode: READ_ONLY
-          syncPolicy: Changed
-          mappers:
-            - name: username
-              type: UserAttribute
-              source: uid
-              target: preferred_username
-            - name: groups
-              type: GroupRole
-              source: memberOf
-              target: groups
-      jitAdmission: Allowed
-      requiredClaims: *sharedRequiredClaims
-      authorizationProjection: ReBACOnly
-      tenantContext: RequiredClaimThenReBAC
-      assurance: *sharedAssurance
-      session: *sharedSession
-      failureMode: FailClosed

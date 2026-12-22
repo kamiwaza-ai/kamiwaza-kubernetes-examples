@@ -1,10 +1,12 @@
 # Kamiwaza Grafana dashboards
 
-> See [verification status](../../../VERIFICATION.md) for observed results and unverified steps.
+> [Grafana 13.2.2 returned all ten specs unchanged. A live datasource query passed. Panel rendering remains unverified.](../../../VERIFICATION.md#grafana-dashboards)
 
 Ten Grafana dashboards for a platform reconciled by the Kamiwaza platform operator: eight for the platform, and two for the Tomo extension.
 
 Each file is a Grafana **v2 dashboard resource** (`apiVersion: dashboard.grafana.app/v2`), the schema behind Grafana 13's dynamic dashboards. They need **Grafana 13 or later**; kube-prometheus-stack 91.5.2 ships Grafana 13.2.2. An older Grafana rejects them.
+
+Use `kind: Transformation` and put the transformation ID in `group`. Grafana drops `spec.id` on import. If an earlier import differs, review the stored spec before updating it. Do not overwrite a dashboard on conflict.
 
 ## Dashboard inventory
 
@@ -40,11 +42,13 @@ These rules follow Grafana's [dashboard best practices](https://grafana.com/docs
 6. **Show what is in trouble, and only while it is.** kam-01 opens with warning and critical Prometheus alerts, and its **Needs attention** table lists only capabilities that are Progressing or Blocked, saying so when there are none. Error tiles count events inside a window (restarts and out-of-memory kills in the last hour) or states that hold now (crash loops, pending pods), so a problem that has passed does not keep a tile red. Failed Job pods are reported on kam-07, not in kam-01's health.
 7. **Hide panels whose data cannot exist, never panels that are merely quiet.**
    - Hidden when their data cannot exist on this installation: GPU charts without the DCGM exporter, volume usage without kubelet volume statistics, and operator reconcile charts before operator metrics are on.
-   - Always shown: error, restart, and diagnostic panels. An empty one means nothing went wrong, and that is information.
+   - Always shown: error, restart, and diagnostic panels. An empty panel is inconclusive. Check discovery and scrape coverage first. Missing Tomo readiness does not prove absence, and missing targets do not prove health.
 8. **Name series by workload, not by pod.** Legends read `workload · container`, from `app.kubernetes.io/name`, so a rollout does not rename a series and replicas of one workload share a line. Saturation rankings leave out one-shot Job pods, whose saturation is not actionable. Log panels drop Alloy's `service_name` and `stream` labels, which repeat the workload and level.
 9. **No stacking, except for log-volume charts.** Stacked series hide individual values. Log volume is a total by design.
 10. **One place per fact.** kam-01 holds every capability's state and history, and marks the operator's warning events on its time axis. A detail dashboard shows at most the one capability it is about, then the signals behind it. Each component has one name on every dashboard.
 11. **Refresh every minute.** Prometheus scrapes every 30 seconds, so refreshing faster only adds load. kam-10 is the exception: it reads Tomo's database, its numbers move by the day, and it refreshes every 15 minutes over the last 30 days.
+
+On kam-05 select the **Manager namespace** independently of the platform and Extension namespaces. Require that label on the operator scrape and log streams. A missing series is not a zero. On kam-06 a zero log failure rate requires log observations for the selected namespace in the last five minutes. Verify Loki collection separately. The offline Prometheus checks do not execute LogQL.
 
 ## Grafana features in use
 
@@ -60,35 +64,55 @@ These rules follow Grafana's [dashboard best practices](https://grafana.com/docs
 
 ## Install through the kube-prometheus-stack sidecar
 
-If Grafana was installed with the dashboard sidecar enabled (see `../kube-prometheus-stack-values.yaml`), apply the ConfigMaps:
+For an existing stack, use [individual selection and collision review](../#already-have-prometheus--grafana). Never bulk-apply the dashboard directory. Update an existing dashboard only after reviewing its specific ConfigMap, Grafana identity and diff with its owner.
+
+Only on a fresh stack with the sidecar enabled, confirm all ten ConfigMap names and Grafana dashboard identities are unused. From the repository root, create rather than overwrite:
 
 ```bash
-kubectl apply -k monitoring/grafana-prometheus/dashboards/
+kubectl --context "${EXPECTED_CONTEXT:?}" create -k monitoring/grafana-prometheus/dashboards/
 ```
 
 The sidecar loads ConfigMaps labelled `grafana_dashboard=1` into the **Kamiwaza** folder. Grafana provisions v2 resources from files unchanged.
 
 ## Install through the Grafana API
 
-For a Grafana 13 instance without the sidecar, create each dashboard through the v2 API with an account that can write dashboards:
+For Grafana 13 without the sidecar, use the approved HTTPS origin of the default organization and a private, host-specific netrc file with dashboard write access. Use Bash and jq. This creates only missing dashboards. On a conflict, read the existing dashboard. Continue only when its API identity and full spec match. Stop on drift for a separately approved update.
 
 ```bash
+set -euo pipefail
+umask 077
+[[ ${GRAFANA_URL:?} == https://* ]]
+reply=$(mktemp)
+trap 'rm -f "$reply"' EXIT
 for dashboard in monitoring/grafana-prometheus/dashboards/*.json; do
-  curl -sS -u "$GRAFANA_USER:$GRAFANA_PASSWORD" -H 'Content-Type: application/json' \
-    --data-binary @"$dashboard" \
-    "$GRAFANA_URL/apis/dashboard.grafana.app/v2/namespaces/default/dashboards"
+  printf 'Creating %s\n' "$dashboard"
+  name=$(jq -er '.metadata.name | strings | select(length>0)' "$dashboard")
+  code=$(curl -sS --connect-timeout 5 --max-time 30 --netrc-file "${GRAFANA_NETRC:?}" \
+    -H 'Content-Type: application/json' --data-binary @"$dashboard" -o "$reply" -w '%{http_code}' \
+    "${GRAFANA_URL%/}/apis/dashboard.grafana.app/v2/namespaces/default/dashboards")
+  case $code in
+    201) jq -e --arg name "$name" '.kind=="Dashboard" and .metadata.name==$name' "$reply" >/dev/null ;;
+    409)
+      [[ $name =~ ^kam-[0-9]{2}$ ]]
+      code=$(curl -sS --connect-timeout 5 --max-time 30 --netrc-file "$GRAFANA_NETRC" -o "$reply" -w '%{http_code}' \
+        "${GRAFANA_URL%/}/apis/dashboard.grafana.app/v2/namespaces/default/dashboards/$name")
+      test "$code" = 200
+      jq -e --slurpfile wanted "$dashboard" '
+        .apiVersion==$wanted[0].apiVersion and .kind=="Dashboard" and
+        .metadata.name==$wanted[0].metadata.name and .spec==$wanted[0].spec' "$reply" >/dev/null
+      echo "$dashboard already matches" ;;
+    *) echo "$dashboard rejected: HTTP $code" >&2; exit 1 ;;
+  esac
 done
 ```
 
-`default` is the namespace of Grafana's default organization. Use `PUT .../dashboards/<name>` to replace a dashboard that already exists.
-
 ## Datasource requirements
 
-| Datasource | Required for                                              | Default URL                                                                                          |
-| ---------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Prometheus | kam-01 through kam-07, kam-09                             | `http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090`                          |
-| Loki       | Log panels on every dashboard                             | `http://loki.monitoring.svc.cluster.local:3100`                                                      |
-| PostgreSQL | kam-10, and kam-09 model, turn, and connector-tool panels | One **Tomo · &lt;install&gt;** datasource per Tomo install, provisioned by `../tomo/connect-tomo.sh` |
+| Datasource | Required for                                              | Default URL                                                                                                            |
+| ---------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Prometheus | kam-01 through kam-07, kam-09                             | `http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090`                                            |
+| Loki       | Log panels on every dashboard                             | `http://loki.monitoring.svc.cluster.local:3100`                                                                        |
+| PostgreSQL | kam-10, and kam-09 model, turn, and connector-tool panels | One **Tomo · &lt;namespace&gt;/&lt;install&gt;** datasource per Tomo install, provisioned by `../tomo/connect-tomo.sh` |
 
 The **Metrics** and **Logs** selectors pick the datasource by type (`prometheus`, `loki`), so no name mapping is needed. kam-09 and kam-10 pick the PostgreSQL datasource named for the selected Tomo install.
 
@@ -97,6 +121,7 @@ The **Metrics** and **Logs** selectors pick the datasource by type (`prometheus`
 | Series                                                                                                  | Source                                                                         | Set up by                                                                          |
 | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
 | `kamiwaza_platform_*`, `kamiwaza_model_deployment_*`, `kamiwaza_extension_*`, `kamiwaza_sandbox_pool_*` | Conditions and status on the operator's custom resources                       | kube-state-metrics custom resource state in `../kube-prometheus-stack-values.yaml` |
+| `kamiwaza_extension_info` for catalog `KamiwazaExtension` installs (no condition series)                | Pod labels the operator sets on catalog extension workloads                    | Recording rule in `../kube-prometheus-stack-values.yaml`                           |
 | `kamiwaza_operator_*`, `leader_election_master_status`                                                  | The operator manager                                                           | `../operator-metrics/`                                                             |
 | `etcd_*`, `grpc_server_*`, `jvm_*`, `up` for delegated compute                                          | Platform workloads                                                             | `../servicemonitors/`                                                              |
 | `pg_*`                                                                                                  | PostgreSQL exporter                                                            | `../exporters/`                                                                    |

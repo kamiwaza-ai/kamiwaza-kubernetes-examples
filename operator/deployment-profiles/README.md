@@ -1,6 +1,6 @@
 # Organization deployment profiles
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> [Development and restricted passed Helm tests. Production placement remains unverified.](../../VERIFICATION.md#deployment-profiles)
 
 ## Purpose
 
@@ -27,7 +27,7 @@ Helm is the complete install interface (ADR-0066). The platform owner selects th
 | Application compute workers | 0                          | 3                                | 0                          |
 | Failure domains             | cluster defaults           | `topology.kubernetes.io/zone`    | cluster defaults           |
 | Zone spread and disruption  | none                       | three zones, `maxUnavailable: 1` | none                       |
-| External observability      | disabled                   | disabled, see operator gaps      | disabled by policy         |
+| External observability      | disabled                   | disabled in this example         | disabled by policy         |
 | Extension sandboxes         | quickstart policy          | quickstart policy                | disabled by policy         |
 | Deletion policy             | `RetainData`               | `RetainData`                     | `RetainData`               |
 | Adoption and `DeleteAll`    | not permitted              | not permitted                    | not permitted              |
@@ -37,57 +37,30 @@ Helm is the complete install interface (ADR-0066). The platform owner selects th
 
 ## Prerequisites
 
-- Releases 1 and 2 of the [quickstart](../quickstart/), and your local quickstart values files.
-- The quickstart variables `CHART_REPOSITORY`, `CHART_VERSION`, and `OPERATOR_IMAGE_DIGEST`.
-- For production: schedulable nodes in at least three zones, with the label `topology.kubernetes.io/zone`, and capacity for the catalog and three workers.
+Use a disposable cluster with a dedicated manager watching only this exercise. Administrator policy affects **every watched namespace**. Do not use a shared manager. Reserve an exclusive change window through restoration. Start from the [quickstart](../quickstart/) with both releases Ready. Record each deployed revision, chart, complete values and platform UID outside the checkout.
 
-```bash
-NS=kamiwaza-examples
-QUICKSTART=../quickstart
-```
+Production needs three schedulable zones labelled `topology.kubernetes.io/zone` and capacity for the catalog and three workers. Verify the chosen policy permits only the changes in the comparison. If narrowing policy would strand existing workloads, stop.
 
-## 1. Select the administrator policy
+## 1. Preview both releases
 
-Development and production use the quickstart operator values. Restricted adds its overlay:
+Set `NS=kamiwaza-examples`. Use the [installed release preview](../../operations/apply-overrides-reinstall/) in separate private shells for operator and platform. Keep both original `current.yaml` files for restoration. Set each `EXPECTED_REVISION` from its installation record and use its exact installed chart. Do not apply either change yet.
 
-```bash
-PROFILE=restricted
-OPERATOR_OVERLAY=()
-test "${PROFILE}" = restricted && OPERATOR_OVERLAY=(--values restricted/operator-values.yaml)
-helm upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  "${chart_version_args[@]}" --namespace kamiwaza-examples-system \
-  --values "${QUICKSTART}/operator-values.local.yaml" \
-  "${OPERATOR_OVERLAY[@]}" \
-  --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
-  --set-json 'image.pullSecrets=["kamiwaza-image-pull"]'
-kubectl -n kamiwaza-examples-system rollout status deployment/kamiwaza-platform-operator --timeout=5m
-```
+- For `TARGET=operator`, use `restricted/operator-values.yaml` only for restricted. Give changed policy a fresh `adminPolicy.revision` and record it. For development or production, use an empty overlay (`{}`) to verify the existing policy and skip the manager upgrade.
+  Check the rendered policy, not just the Helm exit code. A disabled sandbox cannot retain `extensions.managedSandboxPackageDigests`. Stop if disabling it would strand a workload. The provider name alone does not enable a sandbox.
+- For `TARGET=platform`, use the selected directory's `platform-values.yaml`. Review the resulting full values and manifest, including any retained settings. Reject unrelated changes or a mismatch with the comparison table.
 
-## 2. Preview and apply the posture
+## 2. Apply the reviewed changes
 
-```bash
-helm template kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  "${chart_version_args[@]}" --namespace "${NS}" \
-  --values "${QUICKSTART}/platform-values.local.yaml" \
-  --values "${PROFILE}/platform-values.yaml" \
-  | kubectl diff --server-side -f - || true
-helm upgrade --install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  "${chart_version_args[@]}" --namespace "${NS}" \
-  --values "${QUICKSTART}/platform-values.local.yaml" \
-  --values "${PROFILE}/platform-values.yaml"
-helm -n "${NS}" test kamiwaza --timeout 35m
-```
-
-Review the diff before the upgrade. `helm test` passes only when the platform is `Ready=True` for its current generation.
+After approval, run the corresponding apply blocks from the preview guide in their original shells. Apply any administrator change first. Wait for its rollout and the recorded policy revision in platform status. Apply the platform change only if the reviewed intent differs. Development and restricted have identical platform overlays. Run the Helm test even when only the manager changed. Stop and repeat both previews on drift or failure. Keep the new revision numbers.
 
 ## 3. Verify
 
 ```bash
-kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS:?}" get kamiwazaplatform kamiwaza \
   -o custom-columns=PROFILE:.spec.profile,CATALOG:.spec.components.metadataCatalog.enabled,WORKERS:.spec.components.applicationAPI.compute.replicas,ZONES:.spec.availability.failureDomainKey,TELEMETRY:.spec.observability.mode,DELETION:.spec.deletionPolicy,POLICY:.status.adminPolicyRevision
-kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS:?}" get kamiwazaplatform kamiwaza \
   -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\n"}{end}'
-kubectl -n "${NS}" get deployments,statefulsets,poddisruptionbudgets \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS:?}" get deployments,statefulsets,poddisruptionbudgets \
   -l app.kubernetes.io/managed-by=kamiwaza-platform-operator
 ```
 
@@ -95,54 +68,32 @@ Pass criteria:
 
 - The columns match the comparison table for the selected posture.
 - `Ready=True` and `Blocked=False`.
-- Production: `core-raycluster-worker` has 3 ready replicas, the catalog workloads exist, and the listed PodDisruptionBudgets carry `maxUnavailable: 1`. Run `kubectl -n "${NS}" get pods -o wide` and confirm that replicas run in different zones.
-- Restricted: `status.adminPolicyRevision` is `examples-restricted-r1`.
+- Production: `core-raycluster-worker` has 3 ready replicas, the catalog workloads exist, and the listed PodDisruptionBudgets carry `maxUnavailable: 1`. Map each Ready Pod's node to its zone using the [placement check](../../scheduling/multi-zone/#2-check-placement). Different node names do not prove different zones.
+- Restricted: `status.adminPolicyRevision` matches the recorded policy revision.
 
 ## 4. Negative checks
 
-Each request must fail. The operator must report it in a current-generation condition and must not create the requested child object.
+Use a separate disposable platform for each refusal. Never place real data on it. Verify the administrator policy excludes the requested operation before testing. For each case, repeat the full platform preview against its current revision with **one** extra change in the overlay:
 
-```bash
-helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  "${chart_version_args[@]}" --namespace "${NS}" \
-  --values "${QUICKSTART}/platform-values.local.yaml" \
-  --values "${PROFILE}/platform-values.yaml" \
-  --set spec.domain=unapproved.example.invalid
-kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
-  -o jsonpath='{range .status.conditions[?(@.type=="Blocked")]}{.status}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
-```
+- `spec.domain: unapproved.example.invalid`
+- `spec.storage.statefulClassName: unapproved-class`
+- `spec.deletionPolicy: DeleteAll` (only with administrator denial already in force, never uninstall during this check)
+- `spec.observability.mode: External` and `spec.observability.sinkRef.name: unapproved`
+- `spec.adoption.mode: Preview`
 
-Repeat with each of these flags, one at a time:
-
-- `--set spec.storage.statefulClassName=unapproved-class`
-- `--set spec.deletionPolicy=DeleteAll`
-- `--set spec.observability.mode=External --set spec.observability.sinkRef.name=unapproved`
-- `--set spec.adoption.mode=Preview`
-
-After each check, run the step 2 `helm upgrade` again and wait for `helm test` to pass. Do not leave the platform in a refused state.
+An admission refusal is distinct from an operator refusal. If admitted, require a current-generation `Blocked=True` with the expected reason and no requested child. In the order above, the reasons are `DomainNotAllowed`, `StorageClassNotAllowed`, `OperationNotAllowed`, `ObservabilityModeNotAllowed` and `AdoptionNotAllowed`. On unexpected acceptance, stop and restore immediately. After each case restore the approved platform configuration as below and require the Helm test to pass.
 
 ## Promotion
 
-Promotion means you review the complete destination overlay and run step 2 with it. Never patch a development object into production. Before you promote to production, review image digests, Secret readiness, storage topology, three-zone capacity, and Gateway attachment.
+Promotion means you review the complete destination overlay and repeat steps 1 and 2. Never patch a development object into production. Before you promote to production, review image digests, Secret readiness, storage topology, three-zone capacity, and Gateway attachment.
 
 ## Operator gaps
 
-- **External telemetry cannot be approved through Helm.** The operator chart schema declares `adminPolicy.observability.approvedSinks` as a list of strings. The manager policy loader decodes each entry as an object with `name`, `endpoint`, and `protocol`. An object fails the chart schema, and a string fails the loader. No Helm value can approve a sink, so `observability.mode: External` cannot become Ready.
+- **External telemetry depends on chart schema.** Older string-only `approvedSinks` schemas cannot express the manager's object entries. Use the [observability procedure](../../monitoring/platform-observability/) with a compatible chart. Restricted explicitly denies export.
 - **No per-namespace profile ceiling.** Administrator policy is one global union for every watched namespace, and `spec.profile` admits only `Full`. The operator cannot enforce the restricted posture for one namespace while it permits the production posture in another. Use a separate operator release with its own policy for each posture that must be enforced.
 
 ## Cleanup
 
-Return to the quickstart posture:
-
-```bash
-helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  "${chart_version_args[@]}" --namespace "${NS}" \
-  --values "${QUICKSTART}/platform-values.local.yaml"
-helm upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  "${chart_version_args[@]}" --namespace kamiwaza-examples-system \
-  --values "${QUICKSTART}/operator-values.local.yaml" \
-  --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
-  --set-json 'image.pullSecrets=["kamiwaza-image-pull"]'
-```
+Restore the saved complete values, not the original quickstart files. Before each change compare both deployed revisions to the exercise record. Stop on drift and reconcile unrelated changes with the owner. For each changed release repeat the installed preview, replacing the `args` values pair with a single `-f` pointing to its saved pre-exercise values. Use a fresh policy revision for any restored administrator policy. Review the complete diff and use the same arguments for upgrade. Restore the administrator ceiling first if needed for the original platform, then restore the platform and require its original UID, current Ready condition and passing Helm test.
 
 A change from production back to development disables the catalog. `RetainData` keeps its PVCs. Remove retained data only through an approved lifecycle procedure.

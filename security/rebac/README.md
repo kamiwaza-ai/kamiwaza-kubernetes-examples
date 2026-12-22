@@ -2,7 +2,7 @@
 
 Check that Kamiwaza uses relationship-based authorization with SpiceDB. The platform operator owns deployment and backend configuration. Core owns resource grants and authorization decisions.
 
-**Verification:** Core and SpiceDB readiness and ReBAC configuration were checked on a lab platform. Authenticated allow/deny decisions were not tested in this example. See [status](../../VERIFICATION.md).
+**Verification:** All five [workroom checks](../../VERIFICATION.md#rebac) returned 404 before grant, 200 after grant and 404 after revocation. A cross-tenant check kept both workrooms at 404 for the other tenant, even after a cross-tenant invitation was accepted. These checks did not test the producer's full authorization workflow.
 
 ## Check the installed posture
 
@@ -25,4 +25,6 @@ Use the identity provider's approved group and claim mappings. Verify each test 
 
 On a disposable installation, use the selected release's supported product workflow to grant one test identity access to a test resource. Confirm that identity can read it and a second identity without the grant cannot. Revoke the grant and confirm access is gone. Do not widen access when the expected result is denial.
 
-The proposed producer-owned `changes:plan`, `changes:apply`, and `changes:remove` contract is **not supported** by the reviewed Core. The individual grant API is not a substitute for producer ownership, a plan, or a consistency checkpoint.
+The grant contract specifies `POST /api/v1/grants/changes/plan`, `POST /api/v1/grants/changes/apply` and `POST /api/v1/grants/changes/remove`. The reviewed Core does not expose these operations.
+
+The individual grant API is not a substitute for producer ownership, a plan or a consistency checkpoint.

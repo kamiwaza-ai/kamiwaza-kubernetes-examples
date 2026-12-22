@@ -6,9 +6,10 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: certificate-check
+  generateName: certificate-check-
   namespace: kw-cert-controller
 spec:
+  activeDeadlineSeconds: 240
   backoffLimit: 1
   ttlSecondsAfterFinished: 600
   template:
@@ -37,10 +38,12 @@ spec:
               with socket.create_connection((host, 443), timeout=10) as raw:
                   with context.wrap_socket(raw, server_hostname=host) as tls:
                       version = tls.version()
+                      leaf = hashlib.sha256(tls.getpeercert(binary_form=True)).hexdigest()
               payload = open(path, "rb").read()
               assert payload.count(b"BEGIN CERTIFICATE") >= 1
               print(
                   "mode=ControllerIssued handshake=verified tls=" + version
+                  + " leaf_sha256=" + leaf
                   + " bundle_sha256=" + hashlib.sha256(payload).hexdigest()
               )
           volumeMounts:

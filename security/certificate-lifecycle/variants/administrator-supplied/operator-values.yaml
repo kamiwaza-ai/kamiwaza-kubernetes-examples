@@ -40,13 +40,11 @@ adminPolicy:
   images:
     requireDigests: true
     allowedRepositoryPrefixes:
-      - ghcr.io/kamiwaza-internal/
+      - registry.example.invalid/
       - cgr.dev/kamiwaza/
+    # Only the signer in the manager namespace uses this infrastructure credential here.
     pullSecretNames:
       - kamiwaza-image-pull
-  license:
-    secretName: kamiwaza-license
-    fileKey: license.lic
   extensions:
     platformNamespace: kw-cert-supplied
     runtimeNamespace: kw-cert-supplied
@@ -55,7 +53,6 @@ adminPolicy:
   operations:
     adoptionAllowed: false
     deleteAllAllowed: false
-    genericSecretRotationAllowed: false
   transport:
     issuance:
       # An external PKI issues everything. The operator validates and
@@ -118,11 +115,6 @@ adminPolicy:
               trustDomain: cert-supplied.example.invalid
               acceptedIdentities:
                 - spiffe://cert-supplied.example.invalid/ns/kw-cert-supplied/sa/core-api
-        - name: DistributedComputeInternal
-          transport: MeshDelegated
-          evidenceSource: AdminAttested
-          authentication:
-            type: None
 
     egress:
       deniedNetworks:

@@ -7,10 +7,13 @@ namespaces:
     name: kw-cert-supplied
     create: false
 
-imagePullSecrets:
-  - kamiwaza-image-pull
-
 spec:
+  images:
+    pullSecrets:
+      - name: kamiwaza-image-pull
+  licenseRef:
+    name: kamiwaza-license
+    key: license.lic
   clusterID: kw-cert-supplied
   profile: Full
   domain: cert-supplied.example.invalid

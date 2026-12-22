@@ -1,5 +1,7 @@
 # Optional lab convenience. This administrator-owned registry is not reconciled by KamiwazaPlatform and is not a production default.
 # Prerequisites:
+# - supply Secret 'registry-tls' with tls.crt and tls.key for the registry
+#   Service DNS name. Trust its issuing CA on every client, including staging;
 # - create Secret `registry-htpasswd` in the `kamiwaza-examples` namespace with key
 #   `htpasswd`;
 # - project the same approved username/password into Secret
@@ -43,6 +45,10 @@ data:
         enabled: false
     http:
       addr: :5000
+      tls:
+        certificate: /tls/tls.crt
+        key: /tls/tls.key
+        minimumtls: tls1.3
       headers:
         X-Content-Type-Options: [nosniff]
     auth:
@@ -87,7 +93,7 @@ spec:
     spec:
       serviceAccountName: registry
       automountServiceAccountToken: false
-      # The quickstart pull Secret. The image is in a private registry.
+      # The quickstart pull Secret. Use the approved release mirror and verify this digest.
       imagePullSecrets:
         - name: kamiwaza-image-pull
       securityContext:
@@ -100,7 +106,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: registry
-          image: ghcr.io/kamiwaza-internal/containers/images/registry@sha256:966bcd92d8b2c8b44ef8faee20c6aeb21bc9865707f468960644ceed52c6220f
+          image: registry.example.invalid/containers/images/registry@sha256:966bcd92d8b2c8b44ef8faee20c6aeb21bc9865707f468960644ceed52c6220f
           imagePullPolicy: IfNotPresent
           args:
             - serve
@@ -135,6 +141,9 @@ spec:
             - name: config
               mountPath: /etc/distribution
               readOnly: true
+            - name: tls
+              mountPath: /tls
+              readOnly: true
             - name: auth
               mountPath: /auth
               readOnly: true
@@ -146,6 +155,9 @@ spec:
         - name: config
           configMap:
             name: registry-config
+        - name: tls
+          secret:
+            secretName: registry-tls
         - name: auth
           secret:
             secretName: registry-htpasswd

@@ -1,7 +1,7 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: extension-bundle-2a990e5260c7
+  name: extension-bundle-2e5795d05fb8
   namespace: kw-persistent-extension
 data:
   bundle.yaml: |
@@ -22,6 +22,10 @@ data:
         lock = threading.Lock()
 
 
+        def valid_id(value):
+            return isinstance(value, str) and value.isalnum() and len(value) <= 64
+
+
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
                 if self.path == "/healthz":
@@ -29,8 +33,11 @@ data:
                     self.end_headers()
                     return
                 name = self.path.removeprefix("/tasks/")
+                if not self.path.startswith("/tasks/") or not valid_id(name):
+                    self.send_error(404)
+                    return
                 path = os.path.join(root, name + ".json")
-                if not name or not os.path.exists(path):
+                if not os.path.exists(path):
                     self.send_error(404)
                     return
                 body = open(path, "rb").read()
@@ -47,7 +54,7 @@ data:
                     self.rfile.read(int(self.headers.get("Content-Length", "0")))
                 )
                 name = request.get("id", "")
-                if not name.isalnum() or len(name) > 64 or set(request) != {"id", "input"}:
+                if not valid_id(name) or set(request) != {"id", "input"}:
                     self.send_error(400)
                     return
                 path = os.path.join(root, name + ".json")
@@ -163,7 +170,7 @@ metadata:
 spec:
   type: service
   package:
-    digest: sha256:2a990e5260c71569d75d4f318e88201117a89511cf669eaafbccefdc823b0913
+    digest: sha256:2e5795d05fb8a45aa3181ba08292e0244bf1694f77274386e54a42014dfaeb47
   state: running
   secrets:
     existing:

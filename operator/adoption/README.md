@@ -1,6 +1,6 @@
 # Preview and adopt an existing installation
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> [Blocked: the signed 1.3.0 chart and CRD lack the required migration confirmation.](../../VERIFICATION.md#adoption)
 
 Transfer explicitly selected resources from a supported Helmfile-managed
 Kamiwaza installation to the operator without changing retained identities.
@@ -15,6 +15,34 @@ because its active KubeRay state has no published migration evidence.
 The commands use `kamiwaza-examples` so a rehearsal cannot target a default
 `kamiwaza` installation accidentally. Replace it only after selecting and
 recording the reviewed source namespace.
+
+## Target release gate
+
+**Stop with the published `v1.3.0` artifacts.** The metadata lists the source
+edge, but the platform chart rejects `spec.upgradeConfirmation` and the
+operator chart's CRD does not serve it. Preview alone renders. Do not grant
+authority on that basis. Require a signed chart pair that accepts and serves
+the confirmation for the approved edge. Never skip schema validation.
+
+Use only the signed operator and platform chart archives and matching image inventory for the approved `1.1.0` to `1.3.0` edge. The quickstart’s `1.5.0` release is **not compatible**. Reuse its setup procedure only. Stop before installing a manager or granting adoption if the signed edge, matching pins or recovery plan is unavailable. Never override the version of another chart to pass this check.
+
+Use absolute paths so changing directories cannot select different inputs. Set `PLATFORM_CHART` and `OPERATOR_CHART` to those verified local archives. Verify the operator digest and transport pins against the same signed artifact. Set `APPROVED_IMAGES` to the JSON from the [reviewed inventory](../reviewed-image-inventory/) for the selected capabilities. Set `PLATFORM_VALUES` and `PREVIEW_OVERLAY` to the exact private values and Preview overlay used below. Use Mike Farah yq v4 and jq. Run this before granting authority and repeat it after any input change.
+
+```bash
+set -euo pipefail
+umask 077
+edge=$(mktemp -d)
+helm template kamiwaza "${PLATFORM_CHART:?}" -n kamiwaza-examples \
+  -f "${PLATFORM_VALUES:?}" -f "${PREVIEW_OVERLAY:?}" \
+  --set-string spec.upgradeConfirmation=1.3.0 >"$edge/proposed.yaml"
+yq -o=json 'select(.kind=="KamiwazaPlatform" and .metadata.name=="kamiwaza")' "$edge/proposed.yaml" |
+  jq -es --slurpfile approved "${APPROVED_IMAGES:?}" '
+    length==1 and ($approved|length)==1 and $approved[0].spec.version=="1.3.0" and
+    .[0].spec.version=="1.3.0" and .[0].spec.upgradeConfirmation==.[0].spec.version and
+    (.[0].spec.images.pinned|length)>0 and
+    (.[0].spec.images.pinned|sort_by(.capability,.role))==($approved[0].spec.images.pinned|sort_by(.capability,.role))'
+sha256sum "$PLATFORM_CHART" "${OPERATOR_CHART:?}" "$PLATFORM_VALUES" "$PREVIEW_OVERLAY" "$APPROVED_IMAGES" >"$edge/inputs"
+```
 
 ## Prerequisites
 
@@ -51,7 +79,9 @@ From the reviewed operator release:
 
 ```bash
 cat dist/compatibility.json
-kubectl -n kamiwaza-examples get configmap,secret,service,pvc,deployment,statefulset,job \
+set -euo pipefail
+test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
+kubectl --context "$EXPECTED_CONTEXT" -n kamiwaza-examples get configmap,secret,service,pvc,deployment,statefulset,job \
   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid,RESOURCE_VERSION:.metadata.resourceVersion
 ```
 
@@ -66,23 +96,14 @@ provenance blocks preview.
 
 ## 2. Enable adoption authority
 
-The overlay [operator-values.yaml](operator-values.yaml) sets a new policy
-revision and grants adoption. Pass it after the complete quickstart operator
-values. A partial values file alone resets the rest of the policy:
-
 ```bash
-helm upgrade kamiwaza-platform-operator \
-  "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  "${chart_version_args[@]}" \
-  --namespace kamiwaza-examples-system \
-  --values ../quickstart/operator-values.local.yaml \
-  --values operator-values.yaml \
-  --set manager.adoptWithheldKinds=false \
-  --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
-  --set-json 'image.pullSecrets=["kamiwaza-image-pull"]' \
-  --rollback-on-failure \
-  --timeout=10m
+sha256sum -c "${edge:?}/inputs" --status
 ```
+
+For the synthetic rehearsal follow the [recorded manager grant and withdrawal](../lifecycle-journeys/#2-grant-adoption-authority). For a real source, separately freeze the installed manager revision, complete values, image digest and reviewed policy overlay before granting authority. The platform checksum alone does not approve the manager change.
+
+The overlay [operator-values.yaml](operator-values.yaml) sets a new policy
+revision and grants adoption. Use the [installed manager preview](../../operations/apply-overrides-reinstall/) with `TARGET=operator` and this overlay. Preserve the installed controller ownership, pull configuration and image pins. Stop if the complete diff changes anything outside the approved policy and withheld-kind handoff. Set `manager.adoptWithheldKinds=false` in the reviewed overlay for the preview phase. Check the approved context and pin both clients before starting that procedure.
 
 ## 3. Create platform intent in Preview mode
 
@@ -91,31 +112,63 @@ The overlay [adoption-values.yaml](adoption-values.yaml) sets
 identity allowlist. The operator does not discover identities. An incomplete
 or incorrect identity must block safely.
 
-Install the platform release with the adoption block on the first install:
+Use a dedicated installation, a reviewed local chart archive and an exclusive change window. This procedure creates a **new** platform. If a platform already exists, stop. Taking over a pre-existing platform needs separate approval, an ownership handoff and a tested recovery procedure. Never uninstall it to clear a Preview.
 
 ```bash
-helm install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  "${chart_version_args[@]}" \
-  --namespace kamiwaza-examples \
-  --values ../quickstart/platform-values.local.yaml \
-  --values adoption-values.yaml \
-  --timeout=5m
+set -euo pipefail
+umask 077
+receipt=$(mktemp -d)
+printf 'Private adoption receipt: %s\n' "$receipt"
+test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
+existing=$(kubectl --context "$EXPECTED_CONTEXT" -n kamiwaza-examples get kamiwazaplatform kamiwaza --ignore-not-found -o name)
+test -z "$existing"
+sha256sum -c "$edge/inputs" --status
+cp "${PLATFORM_CHART:?Set the signed local chart archive}" "$receipt/platform.tgz"
+release=(kamiwaza "$receipt/platform.tgz" --namespace kamiwaza-examples)
+helm --kube-context "$EXPECTED_CONTEXT" install "${release[@]}" \
+  --values "$PLATFORM_VALUES" --values "$PREVIEW_OVERLAY" --timeout=5m -o json |
+  jq -er '.version' >"$receipt/revision"
+kubectl --context "$EXPECTED_CONTEXT" -n kamiwaza-examples get kamiwazaplatform kamiwaza -o json |
+  jq -er 'select(.metadata.annotations["meta.helm.sh/release-name"]=="kamiwaza" and .spec.adoption.mode=="Preview") | .metadata.uid' >"$receipt/created-uid"
 ```
 
-Do not run `helm test` yet. The platform is not Ready during Preview.
-
-If a `KamiwazaPlatform` was created earlier with `kubectl`, it has no Helm
-ownership metadata. Add `--take-ownership` to the first install, and use values
-that reproduce the object's spec.
+Do not run `helm test` during Preview. A failed installation or missing receipt requires manual review, not automatic cleanup.
 
 ## 4. Review the preview
 
+Set `COMPARE` to the absolute path of [compare-release.py](../../operations/apply-overrides-reinstall/compare-release.py). Use standard-library Python 3 and one exclusive change window. Record the installed release revision from step 3 and compare it with the deployed revision. Save the exact reviewed identities, source provenance and fingerprints with the approval, outside the checkout:
+
 ```bash
-kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
-  -o jsonpath='{.status.adoption}'
-kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
-  -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
+PREVIEW_RELEASE_REVISION=$(<"$receipt/revision")
+preview() {
+  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n kamiwaza-examples get kamiwazaplatform kamiwaza -o json |
+    jq -eS 'select(.spec.adoption.mode=="Preview" and (.status.adoption.inventoryRevision|test("^[0-9a-f]{64}$"))) |
+      {uid:.metadata.uid,cluster:.spec.clusterID,source:.status.adoption,requested:.spec.adoption}'
+}
+preview >"$receipt/reviewed.json"
+test "$(jq -er .uid "$receipt/reviewed.json")" = "$(<"$receipt/created-uid")"
+helm --kube-context "$EXPECTED_CONTEXT" -n kamiwaza-examples get values kamiwaza --revision "${PREVIEW_RELEASE_REVISION:?}" -o yaml >"$receipt/installed.yaml"
+helm --kube-context "$EXPECTED_CONTEXT" -n kamiwaza-examples get manifest kamiwaza --revision "$PREVIEW_RELEASE_REVISION" >"$receipt/live.yaml"
+transfer_args() {
+  local revision
+  revision=$(jq -er '.source.inventoryRevision' "$receipt/reviewed.json")
+  transfer=("${release[@]}" --values "$receipt/installed.yaml" --set spec.adoption.mode=Explicit
+    --set-string "spec.adoption.inventoryRevision=$revision" --set-string spec.upgradeConfirmation=1.3.0)
+}
+transfer_args
+helm --kube-context "$EXPECTED_CONTEXT" -n kamiwaza-examples get hooks kamiwaza --revision "$PREVIEW_RELEASE_REVISION" >"$receipt/hooks.yaml"
+helm template "${transfer[@]}" --is-upgrade --no-hooks >"$receipt/ordinary.yaml"
+helm template "${transfer[@]}" --is-upgrade >"$receipt/next.yaml"
+python3 "${COMPARE:?}" "$receipt"
+test ! -s "$receipt/hooks.diff"
+approval() {
+  (cd "$receipt" && sha256sum reviewed.json platform.tgz installed.yaml revision created-uid live.yaml hooks.yaml next.yaml ordinary.yaml live.diff hooks.diff) |
+    sha256sum | cut -d' ' -f1
+}
+approval
 ```
+
+Compare the saved document with the supported source installation and every approved source identity. Stop if the hooks differ. Review the private `live.diff` for ordinary manifests. Only `adoption.mode`, `adoption.inventoryRevision` and `upgradeConfirmation` may change. Record the approved aggregate checksum separately.
 
 Require:
 
@@ -129,14 +182,6 @@ Require:
 
 ## 5. Perform explicit transfer
 
-Read the current preview revision immediately before transfer:
-
-```bash
-ADOPTION_REVISION="$(kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
-  -o jsonpath='{.status.adoption.inventoryRevision}')"
-test "${#ADOPTION_REVISION}" -eq 64
-```
-
 Before the transfer, complete the source release's controller and CRD ownership
 handoff. Stop if the incumbent controllers still reconcile these kinds, or a
 different release still owns their CRDs. Do not force-take CRD ownership as
@@ -145,15 +190,14 @@ handoff and the data owner's confirmation. This cannot qualify a migration
 without a real source installation and a tested backup.
 
 ```bash
-helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  "${chart_version_args[@]}" \
-  --namespace kamiwaza-examples \
-  --values ../quickstart/platform-values.local.yaml \
-  --values adoption-values.yaml \
-  --set spec.adoption.mode=Explicit \
-  --set-string spec.adoption.inventoryRevision="${ADOPTION_REVISION}" \
-  --set-string spec.upgradeConfirmation=1.3.0 \
-  --timeout=5m
+test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
+test "$(approval)" = "${APPROVED_PREVIEW_SHA256:?}"
+preview | cmp "$receipt/reviewed.json" -
+helm --kube-context "$EXPECTED_CONTEXT" -n kamiwaza-examples status kamiwaza -o json |
+  jq -e --arg rev "$(<"$receipt/revision")" '.info.status=="deployed" and (.version|tostring)==$rev'
+transfer_args
+helm template "${transfer[@]}" --is-upgrade | cmp "$receipt/next.yaml" -
+helm --kube-context "$EXPECTED_CONTEXT" upgrade "${transfer[@]}" --timeout=5m
 ```
 
 If any source object changed after preview, the operator stays Blocked and
@@ -162,8 +206,8 @@ requires a new Preview.
 ## 6. Verify the handoff
 
 ```bash
-helm test kamiwaza --namespace kamiwaza-examples --timeout 35m
-kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
+helm --kube-context "$EXPECTED_CONTEXT" test kamiwaza --namespace kamiwaza-examples --timeout 35m
+kubectl --context "$EXPECTED_CONTEXT" -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
   -o jsonpath='{.status.currentVersion}{"\n"}'
 ```
 
@@ -182,12 +226,16 @@ Never edit status or force ownership globally.
 
 ## Cleanup
 
-After the handoff, remove the adoption block. Upgrade the platform release
-with only the quickstart platform values, which set `spec.adoption.mode:
-Disabled`. Withdraw `operations.adoptionAllowed` in a new admin policy
-revision. Keep the installed manager's approved controller ownership and the
-matching image pins.
+After transfer, use the [complete release preview](../../operations/apply-overrides-reinstall/) to disable adoption and separately withdraw administrator approval. Preserve all unrelated settings. Never discard a transferred or previously owned platform.
 
-A rehearsal that never left Preview is not destructive. To discard it, run
-`helm uninstall kamiwaza --namespace kamiwaza-examples`. The default
-`RetainData` policy keeps volumes and credentials.
+Only for a disposable rehearsal that created its own platform and **never left Preview**, obtain approval to remove that platform. Preserve the source inventory. Verify the original receipt and release before uninstalling:
+
+```bash
+test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
+test "$(approval)" = "${APPROVED_PREVIEW_SHA256:?}"
+preview | cmp "$receipt/reviewed.json" -
+test "$(jq -er .uid "$receipt/reviewed.json")" = "$(<"$receipt/created-uid")"
+helm --kube-context "$EXPECTED_CONTEXT" -n kamiwaza-examples status kamiwaza -o json |
+  jq -e --arg rev "$(<"$receipt/revision")" '.info.status=="deployed" and (.version|tostring)==$rev'
+helm --kube-context "$EXPECTED_CONTEXT" uninstall kamiwaza --namespace kamiwaza-examples
+```

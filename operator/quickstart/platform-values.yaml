@@ -13,11 +13,13 @@ namespaces:
     name: kamiwaza-examples
     create: false
 
-# The helm test Pod pulls a reviewed image from the same private registry.
-imagePullSecrets:
-  - kamiwaza-image-pull
-
 spec:
+  images:
+    pullSecrets:
+      - name: kamiwaza-image-pull
+  licenseRef:
+    name: kamiwaza-license
+    key: license.lic
   # The installation's stable identity. It is immutable once declared. A
   # reinstalled platform with the same clusterID adopts the retained volumes
   # and generated Secrets of the earlier install.

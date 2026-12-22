@@ -1,6 +1,6 @@
 # Fresh platform quickstart
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> [The upgraded platform and a fresh non-FIPS development installation passed the verifier and Helm test.](../../VERIFICATION.md#quickstart)
 
 Install one Kamiwaza platform with two Helm releases. The manager runs in
 `kamiwaza-examples-system` and watches only the dedicated
@@ -45,7 +45,9 @@ release 1 before release 2.
 Set the site inputs before you select a chart source:
 
 ```bash
-cd "$(git rev-parse --show-toplevel)/operator/quickstart"
+# In a fresh shell set private_examples to the absolute path printed during preparation.
+[[ ${private_examples:?Set the private extraction root} == /* ]] || exit 1
+cd "$private_examples/operator/quickstart" || exit 1
 export KAMIWAZA_STORAGE_CLASS=gp3-csi
 export KAMIWAZA_DOMAIN=kamiwaza-examples.example.com
 export KAMIWAZA_CLUSTER_ISSUER=example-ca
@@ -114,8 +116,11 @@ For the release path, check that the platform chart has `appVersion: 1.5.0`.
 Copy the two checked-in values files, then replace their lab values together:
 
 ```bash
-cp operator-values.yaml operator-values.local.yaml
-cp platform-values.yaml platform-values.local.yaml
+set -euo pipefail
+umask 077
+if [[ -e operator-values.local.yaml || -e platform-values.local.yaml ]]; then echo "Local values exist; stop" >&2; exit 1; fi
+cp -n operator-values.yaml operator-values.local.yaml
+cp -n platform-values.yaml platform-values.local.yaml
 sed -i "s/example-rwo/${KAMIWAZA_STORAGE_CLASS}/g" \
   operator-values.local.yaml platform-values.local.yaml
 sed -i "s/kamiwaza-examples.example.com/${KAMIWAZA_DOMAIN}/g" \
@@ -141,6 +146,19 @@ Review the resulting files. The platform StorageClass and domain must be
 allowed by the admin policy in `operator-values.local.yaml`.
 
 ## 2. Verify administrator-owned prerequisites
+
+This is an install-only procedure on an empty, dedicated cluster. Use the [chart upgrade procedure](../chart-upgrades/) for existing releases. In one Bash session, compare the approved context **before any writes**. Keep the context and kubeconfig fixed. The functions below bind both clients, including `verify.sh`, for the duration of this dedicated shell. Close the shell after verification.
+
+```bash
+set -euo pipefail
+: "${EXPECTED_CONTEXT:?Set the independently approved context}"
+test "$(command kubectl config current-context)" = "$EXPECTED_CONTEXT"
+export EXPECTED_CONTEXT
+readonly EXPECTED_CONTEXT
+kubectl() { command kubectl --context "$EXPECTED_CONTEXT" --request-timeout=30s "$@"; }
+helm() { command helm --kube-context "$EXPECTED_CONTEXT" "$@"; }
+export -f kubectl helm
+```
 
 The operator observes these prerequisites. It does not install them.
 
@@ -169,28 +187,36 @@ the manager receives Roles in the namespace it watches. The Secrets stay local
 to their namespaces.
 
 ```bash
-kubectl create namespace kamiwaza-examples-system --dry-run=client -o yaml | kubectl apply -f -
-kubectl create namespace kamiwaza-examples --dry-run=client -o yaml | kubectl apply -f -
+manager_ns_uid=$(kubectl create namespace kamiwaza-examples-system -o jsonpath='{.metadata.uid}')
+platform_ns_uid=$(kubectl create namespace kamiwaza-examples -o jsonpath='{.metadata.uid}')
 
+```
+
+Use site-managed `kamiwaza-image-pull` Secrets where available. Otherwise run the following only in namespaces missing that Secret. Use a dedicated pull-only Docker configuration containing only approved registry entries for these images. Never copy your workstation configuration or a credential-helper reference.
+
+```bash
+set -euo pipefail
 for namespace in kamiwaza-examples-system kamiwaza-examples; do
-  kubectl -n "${namespace}" create secret generic kamiwaza-image-pull \
-    --from-file=.dockerconfigjson="${HOME}/.docker/config.json" \
-    --type=kubernetes.io/dockerconfigjson \
-    --dry-run=client -o yaml | kubectl apply --server-side -f -
+  existing=$(kubectl --request-timeout=15s -n "$namespace" get secret kamiwaza-image-pull --ignore-not-found -o name)
+  if [[ -n $existing ]]; then continue; fi
+  kubectl -n "$namespace" create secret generic kamiwaza-image-pull \
+    --from-file=.dockerconfigjson="${PULL_CONFIG:?Set the dedicated pull configuration path}" \
+    --type=kubernetes.io/dockerconfigjson
 done
 
 kubectl -n kamiwaza-examples create secret generic kamiwaza-license \
-  --from-file=license.lic="${KAMIWAZA_LICENSE_FILE:?Set the license file path}" \
-  --dry-run=client -o yaml | kubectl apply --server-side -f -
+  --from-file=license.lic="${KAMIWAZA_LICENSE_FILE:?Set the license file path}"
 ```
 
 Do not commit the generated Secrets or the Docker configuration. If your
 application build does not enforce a license, skip the license Secret and
-remove the `adminPolicy.license` block from `operator-values.local.yaml`.
+remove `spec.licenseRef` from `platform-values.local.yaml`. Each platform
+references a Secret in its own namespace. Changing the reference does not
+require an operator upgrade.
 
-The platform resource carries no pull-secret field. The admin policy names the
-Secret in `adminPolicy.images.pullSecretNames`, so one place states credential
-ownership.
+Set `spec.images.pullSecrets` in `platform-values.local.yaml` to the references
+for this installation. The Helm test uses the same list. The manager and its
+signer use credentials provisioned separately in the manager namespace.
 
 The `kamiwaza-platform` chart can create the license and pull Secrets from
 values (`secrets.license.create`, `secrets.imagePull.create`). Helm then also
@@ -203,17 +229,22 @@ Release 1 installs the manager, every CRD it serves, its RBAC, and the
 immutable admin policy. The Helm release namespace places the manager.
 `manager.watchNamespaces` grants bounded watch authority. The quickstart uses
 `ExtensionManaged` capacity and does not install an Agent Sandbox controller.
-Preview the rendered release, then install it:
+Preview the rendered release, then install it. For the [controlled outbound scenario](../../networking/controlled-outbound-access/) only, set `EGRESS_OVERLAY` to its reviewed absolute values path before preview. Leave it unset for the standard installation:
 
 ```bash
+umask 077
+record=$(mktemp -d)
+printf 'Private installation record: %s\n' "$record"
+operator_overlay=()
+if [[ -n ${EGRESS_OVERLAY:-} ]]; then operator_overlay=(--values "$EGRESS_OVERLAY"); fi
 helm template kamiwaza-platform-operator \
   "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
   "${chart_version_args[@]}" \
   --namespace kamiwaza-examples-system \
-  --values operator-values.local.yaml \
+  --values operator-values.local.yaml "${operator_overlay[@]}" \
   --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
   --set-json 'image.pullSecrets=["kamiwaza-image-pull"]' \
-  >/tmp/kamiwaza-platform-operator.yaml
+  >"$record/operator.yaml"
 ```
 
 Before installing, compare the rendered manager digest and all three
@@ -221,20 +252,26 @@ transport pins with the verified inventory for the selected release or
 development build. Stop if a reference differs.
 
 ```bash
-helm upgrade --install kamiwaza-platform-operator \
+manager_revision=$(helm install kamiwaza-platform-operator \
   "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
   "${chart_version_args[@]}" \
   --namespace kamiwaza-examples-system \
-  --values operator-values.local.yaml \
+  --values operator-values.local.yaml "${operator_overlay[@]}" \
   --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
   --set-json 'image.pullSecrets=["kamiwaza-image-pull"]' \
-  --rollback-on-failure \
-  --timeout=10m
+  --timeout=10m -o json | jq -er 'select(.info.status=="deployed") | .version')
 
 kubectl -n kamiwaza-examples-system rollout status \
   deployment/kamiwaza-platform-operator \
   --timeout=5m
+manager_uid=$(kubectl --request-timeout=15s -n kamiwaza-examples-system get deployment kamiwaza-platform-operator -o jsonpath='{.metadata.uid}')
 ```
+
+If this install fails or times out, Helm keeps a failed release under the same
+name and the command cannot be rerun. Read `helm status` and the manager events,
+fix the cause, then run `helm uninstall kamiwaza-platform-operator -n
+kamiwaza-examples-system` before retrying. Do this only for a first install
+that recorded no deployed revision.
 
 Release 1 ships its CRDs as kept release templates. `helm upgrade` applies a
 schema change together with the manager that needs it, and `helm uninstall`
@@ -255,7 +292,7 @@ helm template kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
   "${chart_version_args[@]}" \
   --namespace kamiwaza-examples \
   --values platform-values.local.yaml \
-  >/tmp/kamiwaza-platform.yaml
+  >"$record/platform.yaml"
 ```
 
 Before installing, check `spec.version` and `spec.images.pinned` in the
@@ -264,14 +301,24 @@ install, `spec.version` must be `1.5.0`. For development, use the version and
 pins from the same reviewed build as the charts.
 
 ```bash
-helm upgrade --install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
+# Use the independently reviewed spec.clusterID in the rendered platform.
+: "${EXPECTED_CLUSTER_ID:?Set the approved cluster ID}"
+INSTALL_REVISION=$(helm install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
   "${chart_version_args[@]}" \
   --namespace kamiwaza-examples \
   --values platform-values.local.yaml \
-  --timeout=5m
+  --timeout=5m -o json | jq -er 'select(.name=="kamiwaza" and .namespace=="kamiwaza-examples" and .info.status=="deployed") | .version')
+platform_uid=$(kubectl --request-timeout=15s -n kamiwaza-examples get kamiwazaplatform kamiwaza -o json |
+  jq -er --arg cluster "$EXPECTED_CLUSTER_ID" '
+    select(.spec.clusterID==$cluster and .metadata.deletionTimestamp==null and
+      .metadata.annotations["meta.helm.sh/release-name"]=="kamiwaza" and
+      .metadata.annotations["meta.helm.sh/release-namespace"]=="kamiwaza-examples") |
+    .metadata.uid | strings | select(length>0)')
 ```
 
-A finished `helm upgrade` does not mean the platform is Ready. The operator
+Keep this installation shell and maintain exclusive access through verification. Helm does not return the created CR UID. This immediate read establishes the baseline. If another writer could have intervened, stop and reconcile against the creation audit record. Do not recover these values from a later lookup.
+
+A finished `helm install` does not mean the platform is Ready. The operator
 reconciles the platform asynchronously.
 
 This platform declares no model. `ModelDeployment` in `serving.kamiwaza.io` is
@@ -305,8 +352,37 @@ Prove readiness with the platform release's own test. The test Pod waits for
 `Ready=True` at the current `observedGeneration`:
 
 ```bash
+set -euo pipefail
+umask 077
+context=$(kubectl config current-context)
+test "$context" = "${EXPECTED_CONTEXT:?Set the independently approved context}"
 helm test kamiwaza --namespace kamiwaza-examples --timeout 35m
-./verify.sh
+KAMIWAZA_NAMESPACE=kamiwaza-examples KAMIWAZA_MANAGER_NAMESPACE=kamiwaza-examples-system KAMIWAZA_PLATFORM_NAME=kamiwaza ./verify.sh
+test -d "${record:?Use the original private preview directory}"
+test "$(kubectl --request-timeout=15s get namespace kamiwaza-examples-system -o jsonpath='{.metadata.uid}')" = "${manager_ns_uid:?}"
+test "$(kubectl --request-timeout=15s -n kamiwaza-examples-system get deployment kamiwaza-platform-operator -o jsonpath='{.metadata.uid}')" = "${manager_uid:?}"
+test "$(kubectl --request-timeout=15s get namespace kamiwaza-examples -o jsonpath='{.metadata.uid}')" = "${platform_ns_uid:?}"
+helm -n kamiwaza-examples-system status kamiwaza-platform-operator -o json |
+  jq -e --arg context "$context" --arg uid "$manager_ns_uid" --arg deployment "$manager_uid" --arg rev "${manager_revision:?}" '
+    select(.name=="kamiwaza-platform-operator" and .namespace=="kamiwaza-examples-system" and
+      .info.status=="deployed" and (.version|tostring)==$rev) |
+    {context:$context, namespace:.namespace, namespaceUID:$uid, deploymentUID:$deployment, release:.name, revision:$rev}' >"$record/manager.json"
+revision=$(helm -n kamiwaza-examples status kamiwaza -o json | jq -er 'select(.name=="kamiwaza" and .namespace=="kamiwaza-examples" and .info.status=="deployed") | .version')
+test "$revision" = "${INSTALL_REVISION:?Set the revision returned by installation}"
+kubectl --request-timeout=15s -n kamiwaza-examples get kamiwazaplatform kamiwaza -o json |
+  jq -e --arg context "$context" --arg namespaceUID "$platform_ns_uid" --arg revision "$revision" \
+    --arg uid "${platform_uid:?}" --arg cluster "${EXPECTED_CLUSTER_ID:?}" '
+    select(.metadata.uid==$uid and .spec.clusterID==$cluster and .metadata.deletionTimestamp==null and
+      .metadata.annotations["meta.helm.sh/release-name"]=="kamiwaza" and
+      .metadata.annotations["meta.helm.sh/release-namespace"]=="kamiwaza-examples") |
+    {context:$context, namespace:.metadata.namespace, namespaceUID:$namespaceUID, release:"kamiwaza", revision:$revision,
+     platformUID:.metadata.uid, clusterID:.spec.clusterID}' >"$record/installation.json"
+test "$(kubectl config current-context)" = "$context"
+kubectl --request-timeout=15s -n kamiwaza-examples get pvc,secret -o json |
+  jq -er --arg uid "$(jq -er .platformUID "$record/installation.json")" '
+    .items[] | select(.metadata.labels["platform.kamiwaza.ai/uid"]==$uid) |
+    [.kind,.metadata.name,.metadata.uid] | @tsv' | LC_ALL=C sort >"$record/retained.tsv"
+printf 'Private installation receipt and retention inventory: %s\n' "$record"
 ```
 
 `verify.sh` checks that the manager is available and the platform is Ready
@@ -315,17 +391,9 @@ matches `spec.version`. A fresh quickstart has no `ModelDeployment` objects.
 
 ## Cleanup
 
-Use the [deletion and retention](../deletion/) workflow. Remove release 2 first:
+Compare `retained.tsv` (kind, name, UID) against the complete provisioned claim and generated credential inventory, including any credentials with earlier ownership labels. Resolve omissions and document exceptions independently. Preserve the private receipt in the approved installation record before leaving the change window. After approved changes, update the revision from the change result and retain the previous receipt. Existing installations need an equivalent independently maintained record. Never recreate approval from the live object. Set `EXPECTED_CONTEXT`, `EXPECTED_REVISION`, `OLD_UID` and `EXPECTED_CLUSTER_ID` from that record.
 
-```bash
-helm uninstall kamiwaza --namespace kamiwaza-examples
-kubectl -n kamiwaza-examples wait --for=delete kamiwazaplatform/kamiwaza --timeout=10m
-```
-
-This deletes the `KamiwazaPlatform`. Under `deletionPolicy: RetainData`, its
-volumes and credentials stay, and a later install of the same platform adopts
-them. Do not uninstall release 1 before the platform finalizer completes.
-Uninstalling release 1 keeps the CRDs and every custom resource.
+Start with [Confirm the policy and capture the baseline](../deletion/#1-confirm-the-policy-and-capture-the-baseline). Verify the recorded release, cluster ID, platform UID and live `RetainData` policy before uninstall. Stop if any differ. Keep the manager running until the platform finalizer completes.
 
 ## Validate changes to the inputs
 

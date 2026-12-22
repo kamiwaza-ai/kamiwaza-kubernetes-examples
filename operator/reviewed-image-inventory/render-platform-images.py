@@ -47,7 +47,7 @@ def release_inventory(metadata):
     )
     platform_version = metadata.get("platformVersion")
     require(isinstance(platform_version, str), "release metadata must name platformVersion")
-    require(bool(platform_version), "release metadata must name platformVersion")
+    require(bool(platform_version.strip()), "release metadata must name platformVersion")
     images = metadata.get("reviewedImages")
     require(isinstance(images, list), "release metadata must contain reviewedImages")
     require(
@@ -65,11 +65,14 @@ def selected_capabilities(images, requested):
         "(adminPolicy.images.pinned in the operator release), "
         "not platform image intent",
     )
-    available = {
-        image.get("capability")
-        for image in images
-        if isinstance(image, dict) and isinstance(image.get("capability"), str)
-    }
+    available = set()
+    for index, image in enumerate(images):
+        capability = image.get("capability")
+        require(
+            isinstance(capability, str) and capability.strip(),
+            f"reviewedImages[{index}].capability must be a nonempty string",
+        )
+        available.add(capability)
     unknown = sorted(selected - available)
     require(not unknown, "unknown capability selection: " + ", ".join(unknown))
     return selected
@@ -92,7 +95,7 @@ def reviewed_pin(image, selected, seen):
         return None
     role = image.get("role")
     require(isinstance(role, str), f"{capability} image must name a role")
-    require(bool(role), f"{capability} image must name a role")
+    require(bool(role.strip()), f"{capability} image must name a role")
     key = (capability, role)
     require(key not in seen, f"duplicate reviewed image: {capability}/{role}")
     seen.add(key)

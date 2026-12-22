@@ -21,8 +21,14 @@ adminPolicy:
       kind: ClusterIssuer
       name: infra-ca
     certificate:
-      duration: 8760h
-      renewBefore: 720h
+      # Each platform requests its own certificate lifetimes in
+      # spec.certificates. A request outside these bounds is refused.
+      leafValidity:
+        minimum: 24h
+        maximum: 2160h
+      authorityValidity:
+        minimum: 720h
+        maximum: 8760h
       privateKey:
         algorithm: ECDSA
         size: 384
@@ -35,17 +41,14 @@ adminPolicy:
   images:
     requireDigests: true
     allowedRepositoryPrefixes:
-      - ghcr.io/kamiwaza-internal/
+      - registry.example.invalid/
       - ghcr.io/authzed/
       - cgr.dev/kamiwaza/
+    # Only the signer in the manager namespace uses this infrastructure credential here.
     pullSecretNames:
-      - registry-pull
-  modelRegistry:
-    type: OCIRegistry
-    endpoint: registry.kw-production-secure.svc.cluster.local:5000
-    credentialSecretName: kamiwaza-registry-credentials
-    usernameKey: username
-    passwordKey: password
+      - kamiwaza-image-pull
+  allowedModelRegistries:
+    registry.kw-production-secure.svc.cluster.local:5000: {}
   metadataCatalog:
     provider: DataHub
   observability:
@@ -53,12 +56,11 @@ adminPolicy:
       - Disabled
     approvedSinks: []
     monitoring:
-      enabled: true
+      allowed: true
       provider: PrometheusOperator
   operations:
     adoptionAllowed: false
     deleteAllAllowed: false
-    genericSecretRotationAllowed: false
   extensions:
     enabled: true
     allowedNamespaces:
@@ -90,10 +92,6 @@ adminPolicy:
     issuance:
       mode: PlatformIssued
       platformIssued:
-        authorityValidity: 8760h
-        authorityRenewBefore: 720h
-        leafValidity: 2160h
-        leafRenewBefore: 360h
         expirationPolicy: ReplaceKey
         privateKeyPolicy:
           algorithm: ECDSA
@@ -117,33 +115,72 @@ adminPolicy:
     edge:
       listenerCertificate: PlatformIssued
       listenerCertificateSecretName: kamiwaza-gateway-tls
+    # Core's key-value store client authenticates with this certificate.
+    clientIdentities:
+      - name: core-client
+        commonName: core-client
+        validity: 2160h
+        renewBefore: 360h
+        secretRef:
+          name: kamiwaza-core-client
     internal:
       defaultTransport: PlatformTLS
       workloadIngressFloor: true
+      # Platform-issued workload identity needs the exact peers each
+      # protected hop accepts. Without them the platform reports
+      # HopUnprotected.
+      hops:
+        - name: CoreToApplicationDatabase
+          transport: PlatformTLS
+          authentication:
+            type: None
+        - name: InitializationJobToDatastore
+          transport: PlatformTLS
+          authentication:
+            type: None
+        - name: CoreToKeyValueStore
+          transport: PlatformTLS
+          authentication:
+            type: MutualTLS
+            maxConnectionAge: 30m
+            mutualTLS:
+              clientIdentityRef: core-client
+        - name: CoreToObjectStorage
+          transport: PlatformTLS
+          authentication:
+            type: None
+        - name: CoreToDistributedCompute
+          transport: PlatformTLS
+          authentication:
+            type: WorkloadIdentityX509
+            maxConnectionAge: 30m
+            workloadIdentityX509:
+              trustDomain: secure.example.invalid
+              acceptedIdentities:
+                - spiffe://secure.example.invalid/ns/kw-production-secure/sa/core-api
+                - spiffe://secure.example.invalid/ns/kw-production-secure/sa/core-ray
+                - spiffe://secure.example.invalid/ns/kw-production-secure/sa/core-scheduler
+        - name: CoreToRetrievalStreamer
+          transport: PlatformTLS
+          authentication:
+            type: WorkloadIdentityX509
+            maxConnectionAge: 30m
+            workloadIdentityX509:
+              trustDomain: secure.example.invalid
+              acceptedIdentities:
+                - spiffe://secure.example.invalid/ns/kw-production-secure/sa/core-api
+        - name: CoreToServedModel
+          transport: PlatformTLS
+          authentication:
+            type: WorkloadIdentityX509
+            maxConnectionAge: 30m
+            workloadIdentityX509:
+              trustDomain: secure.example.invalid
+              acceptedIdentities:
+                - spiffe://secure.example.invalid/ns/kw-production-secure/sa/core-api
     egress:
       deniedNetworks:
         - Loopback
         - LinkLocal
         - CloudMetadata
         - PrivateRanges
-  authProfiles:
-    - name: production
-      methods:
-        - name: builtin
-          type: BuiltInKeycloak
-          providerID: builtin-keycloak
-          enabled: true
-          realm: kamiwaza
-          clientID: kamiwaza-platform
-      jitAdmission: PreAdmissionRequired
-      requiredClaims:
-        - sub
-      authorizationProjection: ReBACOnly
-      tenantContext: RequiredClaimThenReBAC
-      assurance: {}
-      session:
-        overallTimeout: 8h
-        inactivityTimeout: 15m
-        reauthentication: StepUpForSensitiveAction
-        tokenAudience: kamiwaza-platform
-      failureMode: FailClosed

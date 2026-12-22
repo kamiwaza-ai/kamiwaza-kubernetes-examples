@@ -1,12 +1,7 @@
 # Operator Helm values that publish the manager's metrics to this stack.
 #
-# Pass this file as an additional `--values` to the operator's `helm upgrade
-# --install`, after `certificate.yaml` is Ready and after kube-prometheus-stack
-# has installed the Prometheus Operator CRDs:
-#
-#   helm upgrade --install kamiwaza-platform-operator <operator chart> \
-#     --namespace kamiwaza --values <your values> \
-#     --values monitoring/grafana-prometheus/operator-metrics/values.yaml
+# Upgrade the existing manager in its own namespace as described in the parent
+# guide. The serving certificate and Prometheus Operator CRDs must be ready.
 #
 # The chart then serves metrics on 8443 over TLS, authenticates every scrape
 # with a TokenReview and SubjectAccessReview, grants `GET /metrics` to the one

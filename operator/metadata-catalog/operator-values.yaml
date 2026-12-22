@@ -1,3 +1,4 @@
+# Dedicated disposable manager only. These lists replace existing targets.
 manager:
   watchNamespaces:
     - kw-metadata-catalog
@@ -18,8 +19,6 @@ adminPolicy:
       kind: ClusterIssuer
       name: infra-ca
     certificate:
-      duration: 8760h
-      renewBefore: 720h
       privateKey:
         algorithm: ECDSA
         size: 384
@@ -32,17 +31,14 @@ adminPolicy:
   images:
     requireDigests: true
     allowedRepositoryPrefixes:
-      - ghcr.io/kamiwaza-internal/
+      - registry.example.invalid/
       - cgr.dev/kamiwaza/
       - ghcr.io/authzed/
+    # Only the signer in the manager namespace uses this infrastructure credential here.
     pullSecretNames:
-      - registry-pull
-  modelRegistry:
-    type: OCIRegistry
-    endpoint: registry.kw-metadata-catalog.svc.cluster.local:5000
-    credentialSecretName: kamiwaza-registry-credentials
-    usernameKey: username
-    passwordKey: password
+      - kamiwaza-image-pull
+  allowedModelRegistries:
+    registry.kw-metadata-catalog.svc.cluster.local:5000: {}
   metadataCatalog:
     provider: DataHub
   observability:
@@ -50,12 +46,11 @@ adminPolicy:
       - Disabled
     approvedSinks: []
     monitoring:
-      enabled: false
+      allowed: false
       provider: PrometheusOperator
   operations:
     adoptionAllowed: false
     deleteAllAllowed: false
-    genericSecretRotationAllowed: false
   extensions:
     enabled: true
     allowedNamespaces:

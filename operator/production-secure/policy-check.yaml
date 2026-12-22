@@ -37,10 +37,11 @@ roleRef:
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: platform-policy-check
+  generateName: platform-policy-check-
   namespace: kw-production-secure
 spec:
   backoffLimit: 3
+  activeDeadlineSeconds: 1500
   ttlSecondsAfterFinished: 600
   template:
     spec:
@@ -60,7 +61,7 @@ spec:
             - -c
           args:
             - |
-              import json, os, ssl, time, urllib.request
+              import json, os, re, ssl, time, urllib.request
 
               token = open("/var/run/secrets/kubernetes.io/serviceaccount/token").read()
               ca = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
@@ -71,6 +72,8 @@ spec:
                       request, context=ssl.create_default_context(cafile=ca), timeout=10
                   ) as response:
                       platform = json.load(response)
+                  if platform["metadata"]["uid"] != os.environ["PLATFORM_UID"]:
+                      raise SystemExit("platform identity changed")
                   conditions = {
                       item["type"]: item for item in platform.get("status", {}).get("conditions", [])
                   }
@@ -84,16 +87,24 @@ spec:
                       raise SystemExit(("platform not current and Ready", ready))
                   time.sleep(min(1 + attempt // 5, 10))
               spec = platform["spec"]
-              assert spec["deletionPolicy"] == "RetainData"
-              assert spec["observability"] == {
-                  "mode": "External",
-                  "sinkRef": {"name": "production-otel"},
-              }
-              assert all("@sha256:" in pin["reference"] for pin in spec["images"]["pinned"])
-              assert spec["components"]["identityAndAccess"]["profileRef"]["name"] == "production"
+              if spec["deletionPolicy"] != "RetainData":
+                  raise SystemExit("Expected RetainData")
+              if spec["observability"] != {"mode": "Disabled", "metricsDiscovery": "Enabled"}:
+                  raise SystemExit("Expected disabled telemetry with metrics discovery")
+              pins = spec["images"]["pinned"]
+              if not pins or not all(re.fullmatch(r".+@sha256:[0-9a-f]{64}", pin["ref"]) for pin in pins):
+                  raise SystemExit("Expected digest-pinned images")
+              login = spec["components"]["identityAndAccess"]
+              sessions = login.get("sessions", {})
+              if (sessions.get("idleTimeoutSeconds"), sessions.get("maxLifespanSeconds")) != (900, 28800):
+                  raise SystemExit("Expected production session limits")
+              limit = login.get("sessionLimit", {})
+              if (limit.get("maxSessionsPerUser"), limit.get("behavior")) != (3, "DenyNew"):
+                  raise SystemExit("Expected a bounded session count per user")
               print(
                   json.dumps(
                       {
+                          "platformUID": platform["metadata"]["uid"],
                           "readyReason": ready["reason"],
                           "observedGeneration": ready["observedGeneration"],
                       }

@@ -14,7 +14,7 @@
 
 SET client_min_messages = warning;
 
-CREATE SCHEMA IF NOT EXISTS tomo_reporting;
+-- connect-tomo.sh creates or verifies the role and schema in this transaction.
 REVOKE ALL ON SCHEMA tomo_reporting FROM PUBLIC;
 
 CREATE TABLE IF NOT EXISTS tomo_reporting.member_key_secret (
@@ -57,7 +57,8 @@ RETURNS TABLE (
     approval_mode text, uses_connectors boolean, uses_subagents boolean,
     conversation_key text, member_key text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
-    SELECT accepted_at, started_at, completed_at, kind, status, execution_mode, reasoning_effort, agent_name,
+    SELECT accepted_at, started_at, completed_at, kind, status, execution_mode, reasoning_effort,
+           tomo_reporting.member_key('agent:' || agent_name),
            COALESCE(NULLIF(model_catalog_id, ''), NULLIF(model_deployment_id, ''), 'Default model'),
            approval_mode,
            COALESCE(cardinality(connector_ids), 0) > 0,
@@ -100,27 +101,49 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
      WHERE actor_kind = 'requester' AND occurred_at >= p_from AND occurred_at < p_to
 $$;
 
--- One row per thumbs-up or thumbs-down on an answer, with what produced that
--- answer: the latest turn in the same conversation that finished before the vote.
+-- Keep every vote. Attribute it to the completed input named by its turn_id, which must
+-- belong to the vote's conversation when the vote names one. A vote without a turn_id is
+-- attributed only if exactly one answer in its conversation could have received it.
+-- Tomo records the IDs as the client sends them, so a vote is attributed only when its
+-- voter was already an actor in that conversation. Malformed IDs match nothing.
+-- Every lookup is indexed.
 CREATE OR REPLACE FUNCTION tomo_reporting.answer_votes(p_from timestamptz, p_to timestamptz)
 RETURNS TABLE (
     occurred_at timestamptz, vote text, member_key text,
     model text, agent_name text, execution_mode text, reasoning_effort text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
     SELECT vote.occurred_at, vote.payload ->> 'vote', tomo_reporting.member_key(vote.actor_id),
-           COALESCE(NULLIF(turn.model_catalog_id, ''), NULLIF(turn.model_deployment_id, ''), 'Default model'),
-           turn.agent_name, turn.execution_mode, turn.reasoning_effort
+           CASE WHEN turn.candidates = 1 THEN COALESCE(NULLIF(turn.model_catalog_id, ''), NULLIF(turn.model_deployment_id, ''), 'Default model') END,
+           tomo_reporting.member_key('agent:' || turn.agent_name), turn.execution_mode, turn.reasoning_effort
       FROM public.audit_event AS vote
+     CROSS JOIN LATERAL (
+          SELECT turn_id IS NOT NULL AS named,
+                 CASE WHEN turn_id ~* pattern THEN turn_id::uuid END AS turn_id,
+                 CASE WHEN conversation_id ~* pattern THEN conversation_id::uuid END AS conversation_id
+            FROM (VALUES (vote.payload ->> 'turn_id', vote.payload ->> 'conversation_id',
+                          '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$')) AS raw(turn_id, conversation_id, pattern)
+      ) AS ref
       LEFT JOIN LATERAL (
-          SELECT input.model_catalog_id, input.model_deployment_id, input.agent_name,
+          SELECT count(*) OVER () AS candidates,
+                 input.model_catalog_id, input.model_deployment_id, input.agent_name,
                  input.execution_mode, input.reasoning_effort
-            FROM public.conversation_input AS input
-           WHERE input.conversation_id::text = vote.payload ->> 'conversation_id'
-             AND input.kind IN ('message', 'steer')
-             AND input.completed_at <= vote.occurred_at
-           ORDER BY input.completed_at DESC
+            FROM (SELECT * FROM (SELECT * FROM public.conversation_input
+                                  WHERE id = ref.turn_id
+                                    AND (vote.payload ->> 'conversation_id' IS NULL OR conversation_id = ref.conversation_id)
+                                 UNION ALL
+                                 SELECT * FROM public.conversation_input
+                                  WHERE NOT ref.named AND conversation_id = ref.conversation_id) AS candidate
+                   WHERE candidate.kind IN ('message', 'steer')
+                     AND candidate.completed_at <= vote.occurred_at
+                     AND candidate.status IN ('completed', 'salvaged')
+                     AND EXISTS (SELECT FROM public.conversation_actor AS actor
+                                  WHERE actor.principal_id = vote.actor_id
+                                    AND actor.conversation_id = candidate.conversation_id
+                                    AND actor.created_at <= vote.occurred_at)
+                   -- Two rows tell one candidate from many without reading the whole history.
+                   LIMIT 2) AS input
            LIMIT 1
-      ) AS turn ON true
+      ) AS turn ON turn.candidates = 1
      WHERE vote.action = 'member.chat.feedback'
        AND vote.occurred_at >= p_from AND vote.occurred_at < p_to
 $$;
@@ -150,3 +173,32 @@ BEGIN
     END LOOP;
 END $$;
 GRANT USAGE ON SCHEMA tomo_reporting TO grafana_reader;
+
+-- Recheck effective access inside the provisioning transaction on every run.
+-- Direct revocation alone does not remove PUBLIC or inherited privileges.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT FROM pg_roles r
+         WHERE r.rolname = 'grafana_reader'
+           AND (r.rolconnlimit <> 6 OR NOT r.rolcanlogin OR r.rolsuper OR r.rolcreaterole OR r.rolcreatedb
+                OR r.rolreplication OR r.rolbypassrls
+                OR EXISTS (SELECT FROM pg_auth_members WHERE member = r.oid))
+    ) OR EXISTS (
+        SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE (n.nspname = 'public' OR c.oid = 'tomo_reporting.member_key_secret'::regclass)
+           AND c.relkind IN ('r','p','v','m','f')
+           AND (has_table_privilege('grafana_reader', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                OR has_any_column_privilege('grafana_reader', c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
+                -- PostgreSQL 17 adds MAINTAIN, which allows VACUUM, REINDEX and LOCK TABLE.
+                OR CASE WHEN current_setting('server_version_num')::int >= 170000
+                        THEN has_table_privilege('grafana_reader', c.oid, 'MAINTAIN') END)
+    ) OR EXISTS (
+        -- PUBLIC holds CREATE on the public schema before PostgreSQL 15.
+        SELECT FROM pg_namespace n
+         WHERE n.nspname IN ('public', 'tomo_reporting')
+           AND has_schema_privilege('grafana_reader', n.oid, 'CREATE')
+    ) THEN
+        RAISE EXCEPTION 'Unexpected reporting reader access. Stop for DBA review.';
+    END IF;
+END $$;

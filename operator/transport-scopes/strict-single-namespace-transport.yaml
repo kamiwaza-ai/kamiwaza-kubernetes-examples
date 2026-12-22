@@ -11,11 +11,9 @@
 # central namespace -- so a consumer in an unlisted namespace has no authority
 # to verify its backend against, whatever the manager can see.
 #
-# What stays out of this namespace no matter how narrow the scope is: the
-# authority keys. They exist only in the manager namespace, in
-# exact-name Secrets the isolated signer reads through the API. A namespace
-# administrator here cannot read or mount one, and this fragment has no field
-# that would let them.
+# The manager and platform share this namespace, including signer authority
+# Secrets. Every namespace administrator must be trusted. Use separate
+# placement and reviewed access controls to isolate tenant administrators.
 #
 # Strict scope does not mean fewer transport guarantees. Every hop is still
 # protected, the ingress floor is still emitted, and the denied network set is

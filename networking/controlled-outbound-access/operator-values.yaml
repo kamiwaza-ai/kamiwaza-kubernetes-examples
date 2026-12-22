@@ -14,8 +14,10 @@ adminPolicy:
   # this revision.
   revision: examples-controlled-egress-r1
   images:
+    runAsUserByImage:
+      "docker.io/library/python@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1": 65532
     allowedRepositoryPrefixes:
-      - ghcr.io/kamiwaza-internal/
+      - registry.example.invalid/
       - cgr.dev/kamiwaza/
       # The example extension runs a public Python image by digest.
       - docker.io/library/

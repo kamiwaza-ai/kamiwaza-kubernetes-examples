@@ -1,12 +1,12 @@
 # Failure modes: what the platform says when something it does not own is missing
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> [Platform signer enrollment failed and recovered. Administrator-supplied authorities were refused and recovered live, but that mode supplies no workload identity, so a Full platform stays Blocked.](../../VERIFICATION.md#transport-failure-modes)
 
 **Scenario:** read the transport plane's failure surface before you meet it in production. Every dependency the platform does not own — an external PKI, a certificate controller, the signer, an enforcing proxy, a Gateway — has a named outcome, a retry class, and an owner.
 
 **Tags:** #security #transport #failure #fail-closed #reasons
 
-Three refused documents are published here alongside a loadable one, because the refusals are the part that teaches. Every value is a placeholder; no credential or certificate body appears in any file.
+The policy loader rejects two examples and accepts the administrator-supplied policy. None of the three files contains credentials or certificates.
 
 ## The two kinds of failure, and why they are not the same
 
@@ -42,7 +42,7 @@ There is no unauthenticated fallback anywhere in that table. Every one of these 
 
 ## Steps
 
-1. Render each refused file and see the refusal without touching the cluster. The chart accepts the shape; the manager refuses the policy when it loads it. `helm template` proves the values render, and the manager log of a dry run proves the refusal:
+1. Render the two examples. This checks chart input and output only. It does not invoke the manager policy loader or prove refusal. The [recorded refusals](../../VERIFICATION.md#transport-failure-modes) come from separate offline policy checks.
 
    ```bash
    export CHART_REPOSITORY=oci://registry.example.com/kamiwaza   # as in the quickstart
@@ -56,29 +56,38 @@ There is no unauthenticated fallback anywhere in that table. Every one of these 
    done
    ```
 
-2. Optional, on a disposable installation only: apply a refused file. The new manager Pod exits at start with the reason in its log, and the old manager Pod keeps running. Read the log, then roll back:
+2. To check refusal independently, use the policy loader for your exact build offline. Require the expected reason from the table. Do not install a refused policy on a shared manager.
 
-   ```bash
-   helm upgrade kamiwaza-platform-operator \
-     "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-     --namespace kamiwaza-examples-system \
-     --values operator-values.local.yaml \
-     --values security/failure-modes/plaintext-without-exemption-refused.yaml \
-     --set adminPolicy.revision=examples-failure-refused-r1 \
-     --wait --timeout=3m || true
-   kubectl -n kamiwaza-examples-system get pods \
-     -l app.kubernetes.io/name=kamiwaza-platform-operator --sort-by=.metadata.creationTimestamp
-   kubectl -n kamiwaza-examples-system logs <newest-manager-pod> --previous | grep PlaintextDenied
-   helm rollback kamiwaza-platform-operator --namespace kamiwaza-examples-system --wait
-   ```
+3. Only on a disposable installation with the external PKI in place, follow the [chart upgrade procedure](../../operator/chart-upgrades/) with `administrator-supplied-fragment.yaml` and a new revision. The fragment sets `adminPolicy.transport.issuance.platformIssued: null`. This clears the `platformIssued` settings of your base values. If you remove that line and your base values set `platformIssued`, the loader refuses the policy with `IssuanceModeUnsatisfied`. Pass `--set adminPolicy.transport.issuance.platformIssued=null` to get the same result.
 
-3. With the external PKI in place, apply the loadable fragment the same way, with `administrator-supplied-fragment.yaml` and a new revision. The fragment sets `adminPolicy.transport.issuance.platformIssued: null`. This clears the `platformIssued` settings of your base values. If you remove that line and your base values set `platformIssued`, the loader refuses the policy with `IssuanceModeUnsatisfied`. Pass `--set adminPolicy.transport.issuance.platformIssued=null` to get the same result.
+   Expect the platform to stay Blocked. This mode validates and publishes the authorities but issues no workload identity, so a hop that requires one is refused (see [live results](#live-results)).
+
+4. After you create, replace or delete the authority Secret, update the platform object, for example with a new annotation value, so that the next reconcile reads it. The operator reads the Secret but does not watch it. Without an update, a blocked platform notices the change within 10 minutes.
 
 ## What cannot be shown from a repository
 
 A dependency outage is a runtime condition. Nothing in this directory can make a signer time out or a proxy disappear, and a file claiming to demonstrate one would be a claim rather than a demonstration. What is published here is the half that _is_ checkable without a cluster: the documents the platform refuses at policy load, before anything is written.
 
-The runtime half is proven in the operator's own conformance suite, which exercises unavailable, timeout, and malformed-response paths against fakes and interceptors rather than a live provider. Read the reason table above, and expect the reason rather than a stack trace.
+The operator tests simulate unavailable, timeout and malformed responses with fakes and interceptors. They do not establish live outage behavior. Verify the dependency transition, reason and recovery on an isolated installation.
+
+## Live results
+
+A disposable Kind installation applied the fragment with lab-only authorities. Each authority Secret change was followed by a platform update, and each outcome appeared within 15 seconds.
+
+| Authority Secret                        | Trust component                                                                          |
+| --------------------------------------- | ---------------------------------------------------------------------------------------- |
+| absent at install                       | Blocked `SuppliedMaterialInvalid`, naming the namespace and Secret                       |
+| a certificate that is not a CA          | Blocked `SuppliedMaterialInvalid`, naming the certificate                                |
+| root before its intermediate            | Blocked `SuppliedMaterialInvalid`, naming the order                                      |
+| `client-ca.pem` absent                  | Blocked `SuppliedMaterialInvalid`, naming the key                                        |
+| a private key in place of a certificate | Blocked `SuppliedMaterialInvalid`; the key bytes do not appear in status                 |
+| intermediate expiring inside the window | Ready `SuppliedMaterialExpiring`, naming the authority and the expiry                    |
+| valid                                   | Ready `TransportReady`; the trust bundle publishes both chains                           |
+| deleted after Ready, then restored      | Blocked with dependants `DependencyBlocked` and running Pods unchanged, then Ready again |
+
+Without a platform update, the change appeared only at the 10-minute blocked-platform backstop, after about six minutes in this run.
+
+The platform did not reach Ready. The relationship store reported `HopUnprotected` and model serving reported `WorkloadIdentityRejected`, because only `PlatformIssued` issues workload identities. The internal Secret contract names an `identitySecretPrefix`, but no workload reads those Secrets. Until the operator adds an identity source for this mode, use it only to validate supplied authorities.
 
 ## Files
 
@@ -130,4 +139,4 @@ Each file was rendered with `helm template` of the operator chart on top of the 
 
 The chart schema accepts all three files. Both refusals come from the manager's policy rules, which see the whole document at once.
 
-The operator does not publish the AdministratorSupplied Secret contract in `KamiwazaPlatform` status. It builds the contract internally, and the trust component message names a missing Secret. Read the message, not a status field.
+The operator does not publish the AdministratorSupplied Secret contract in `KamiwazaPlatform` status. It builds the contract internally, and the trust component message names a missing Secret. Read the message, not a status field. The [live results](#live-results) came from a separate Kind run.

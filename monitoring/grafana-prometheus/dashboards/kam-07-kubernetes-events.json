@@ -177,7 +177,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "round(sum(increase(kube_pod_container_status_restarts_total{namespace=\"$namespace\"}[1h]))) or vector(0)",
+                        "expr": "round(sum(increase(kube_pod_container_status_restarts_total{namespace=\"$namespace\"}[1h])))",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -240,8 +240,8 @@
         "kind": "Panel",
         "spec": {
           "id": 2,
-          "title": "OOM kills (1h)",
-          "description": "Containers restarted after an out-of-memory kill in the last hour",
+          "title": "Restarted containers: last exit OOM (1h)",
+          "description": "Containers with a restart in the last hour and OOMKilled as their latest recorded termination. Repeated restarts count once. A later exit can hide an earlier OOM. Shows no value while a restarted container reports no termination reason.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -258,7 +258,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "count(max by (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{namespace=\"$namespace\", reason=\"OOMKilled\"}) * on (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{namespace=\"$namespace\"}[1h]) > 0)) or vector(0)",
+                        "expr": "count((max by (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{namespace=\"$namespace\", reason=\"OOMKilled\"}) == 1) * on (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{namespace=\"$namespace\"}[1h]) > 0)) or (0 * (sum(increase(kube_pod_container_status_restarts_total{namespace=\"$namespace\"}[1h])) == 0)) or ((0 * count((increase(kube_pod_container_status_restarts_total{namespace=\"$namespace\"}[1h]) > 0) and on (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{namespace=\"$namespace\"} == 1))) unless on () count((increase(kube_pod_container_status_restarts_total{namespace=\"$namespace\"}[1h]) > 0) unless on (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{namespace=\"$namespace\"} == 1)))",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -339,7 +339,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "count(kube_pod_container_status_waiting_reason{namespace=\"$namespace\", reason=\"CrashLoopBackOff\"}) or vector(0)",
+                        "expr": "sum(kube_pod_container_status_waiting_reason{namespace=\"$namespace\", reason=\"CrashLoopBackOff\"}) or (0 * (sum(kube_pod_container_status_waiting{namespace=\"$namespace\"}) == 0)) or ((0 * count((kube_pod_container_status_waiting{namespace=\"$namespace\"} == 1) and on (namespace, pod, container) (kube_pod_container_status_waiting_reason{namespace=\"$namespace\"} == 1))) unless on () count((kube_pod_container_status_waiting{namespace=\"$namespace\"} == 1) unless on (namespace, pod, container) (kube_pod_container_status_waiting_reason{namespace=\"$namespace\"} == 1)))",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -420,7 +420,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "count(kube_pod_status_phase{namespace=\"$namespace\", phase=\"Pending\"} == 1) or vector(0)",
+                        "expr": "sum(kube_pod_status_phase{namespace=\"$namespace\", phase=\"Pending\"})",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -501,7 +501,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "count(kube_pod_status_phase{namespace=\"$namespace\", phase=\"Failed\"} == 1) or vector(0)",
+                        "expr": "sum(kube_pod_status_phase{namespace=\"$namespace\", phase=\"Failed\"})",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -582,7 +582,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "count(kube_pod_container_status_waiting_reason{namespace=\"$namespace\", reason=~\"ImagePullBackOff|ErrImagePull\"}) or vector(0)",
+                        "expr": "sum(kube_pod_container_status_waiting_reason{namespace=\"$namespace\", reason=~\"ImagePullBackOff|ErrImagePull\"}) or (0 * (sum(kube_pod_container_status_waiting{namespace=\"$namespace\"}) == 0)) or ((0 * count((kube_pod_container_status_waiting{namespace=\"$namespace\"} == 1) and on (namespace, pod, container) (kube_pod_container_status_waiting_reason{namespace=\"$namespace\"} == 1))) unless on () count((kube_pod_container_status_waiting{namespace=\"$namespace\"} == 1) unless on (namespace, pod, container) (kube_pod_container_status_waiting_reason{namespace=\"$namespace\"} == 1)))",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -663,7 +663,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "count(up{namespace=\"$namespace\"} == 0) or vector(0)",
+                        "expr": "count(up{namespace=\"$namespace\"} == 0) or (0 * count(up{namespace=\"$namespace\"}))",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -699,6 +699,7 @@
               },
               "fieldConfig": {
                 "defaults": {
+                  "noValue": "Unavailable",
                   "color": {
                     "mode": "thresholds"
                   },
@@ -714,7 +715,20 @@
                         "color": "red"
                       }
                     ]
-                  }
+                  },
+                  "mappings": [
+                    {
+                      "type": "special",
+                      "options": {
+                        "match": "null+nan",
+                        "result": {
+                          "text": "Unavailable",
+                          "color": "#8e8e8e",
+                          "index": 90
+                        }
+                      }
+                    }
+                  ]
                 },
                 "overrides": []
               }
@@ -1248,9 +1262,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "joinByField",
+                  "kind": "Transformation",
+                  "group": "joinByField",
                   "spec": {
-                    "id": "joinByField",
                     "options": {
                       "byField": "persistentvolumeclaim",
                       "mode": "outer"
@@ -1258,9 +1272,9 @@
                   }
                 },
                 {
-                  "kind": "filterFieldsByName",
+                  "kind": "Transformation",
+                  "group": "filterFieldsByName",
                   "spec": {
-                    "id": "filterFieldsByName",
                     "options": {
                       "include": {
                         "names": ["persistentvolumeclaim", "Value #A", "Value #B"]
@@ -1269,9 +1283,9 @@
                   }
                 },
                 {
-                  "kind": "organize",
+                  "kind": "Transformation",
+                  "group": "organize",
                   "spec": {
-                    "id": "organize",
                     "options": {
                       "excludeByName": {},
                       "indexByName": {

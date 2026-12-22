@@ -1,6 +1,8 @@
 # Condition-driven failure diagnosis
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> [Image and placement repairs passed. The identity case requires a dedicated manager.](../../VERIFICATION.md#failure-diagnosis)
+
+Before using these manifests, [prepare release images](../../README.md#prepare-release-images) in a private copy. For image-pull failure only, confirm the all-zero fault digest is missing in the approved repository and the signed repair image is available. Stop if any image or allowed prefix still uses `registry.example.invalid/`.
 
 ## Purpose
 
@@ -10,7 +12,7 @@ Introduce one declarative fault at a time on an installed platform. Diagnose it 
 
 ## Grounded design
 
-Diagnosis starts with custom-resource status, not with logs. The operator copies the reason Kubernetes or the Gateway implementation published, so you see `ErrImagePull`, `Unschedulable`, or `NoMatchingListenerHostname` in operator status without a translation.
+Start with the resource that reports the fault. Look for `ErrImagePull` or `Unschedulable` on the model.
 
 - `KamiwazaPlatform` (`platform.kamiwaza.ai/v1alpha1`) reports the `Ready`, `Progressing`, `Blocked`, `PrerequisitesReady`, and `UpgradePreflightReady` conditions, one `status.components[]` entry for each component with `state` and `reason`, and `status.capabilities[]`.
 - `ModelDeployment` (`serving.kamiwaza.io/v1alpha1`) reports a `Ready` condition and a derived `status.phase`: `Ready`, `Pending`, `Failed`, or `NoFit`. The `Ready` condition is the source of truth. The phase exists for Core, which waits on it (ADR-0064).
@@ -19,44 +21,48 @@ Diagnosis starts with custom-resource status, not with logs. The operator copies
 ## Prerequisites
 
 - A platform installed through Helm, as in the [operator quickstart](../quickstart/), with `KamiwazaPlatform` reporting `Ready=True`.
-- `kubectl` access to the platform namespace with create and delete on `modeldeployments.serving.kamiwaza.io` and `secrets`.
-- For the platform cases only: Helm access to the platform release and the operator release, and write access to the administrator Gateway. Run the platform cases only on a disposable installation or with explicit approval. They make the shared platform not Ready until you repair them.
+- Access to create, get, watch, patch and delete your model fixtures, inspect their Pods and read Events. Only the missing-Secret repair needs permission to create, get and delete its credential Secret.
+- For the platform cases: Helm access to the platform and operator releases. Use a disposable installation or obtain explicit approval before changing platform readiness.
 - No GPU, external identity provider, or provider account is necessary. The cases use deliberately absent resources.
 
 Set the inputs once:
 
 ```bash
-export NS=kamiwaza                      # namespace of the KamiwazaPlatform
-export PLATFORM=kamiwaza                # metadata.name of the KamiwazaPlatform
-export PLATFORM_RELEASE=kamiwaza        # Helm release of the kamiwaza-platform chart
-export OPERATOR_NS=kamiwaza-system      # namespace of the operator release
-export OPERATOR_RELEASE=kamiwaza-platform-operator
-export GATEWAY=kamiwaza-gateway         # Gateway named by adminPolicy.routing.gatewayRef
-kubectl -n "${NS}" get kamiwazaplatform "${PLATFORM}"
+export NS=kamiwaza-examples             # disposable quickstart namespace
+set -euo pipefail
+test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
 ```
 
-Run each case from this directory. Repair and clean up each case before you start the next one.
+Confirm the approved namespace. The platform cases separately require release identities. Stop on any difference. Run each case from this directory. Repair and clean up each case before you start the next one. Use a disposable namespace with no concurrent writers. Record the UID printed at creation. If creation fails, stop: never repair or delete an existing object. Before any change or cleanup, compare the live UID (`kubectl -n "${NS}" get KIND/NAME -o jsonpath='{.metadata.uid}'`) with the recorded UID. Stop on a mismatch.
 
 ## Observation order
 
-Run these commands for every case, in this order:
+Run only the section for your case. For model-only work, use the model list, authorized model Pods and Events. Do not request platform or release access.
 
 ```bash
-# 1. Platform conditions and components.
-kubectl -n "${NS}" get kamiwazaplatform "${PLATFORM}" \
+# Only after the platform case setup: platform conditions and components.
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get kamiwazaplatform "${PLATFORM}" \
   -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\t"}{.observedGeneration}{"\n"}{end}'
-kubectl -n "${NS}" get kamiwazaplatform "${PLATFORM}" \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get kamiwazaplatform "${PLATFORM}" \
   -o jsonpath='{range .status.components[*]}{.name}{"\t"}{.state}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
 
-# 2. Model deployments, with the Ready reason and the derived phase.
-kubectl -n "${NS}" get modeldeployments.serving.kamiwaza.io \
+```
+
+```bash
+# Model deployments only, with the Ready reason and the derived phase.
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get modeldeployments.serving.kamiwaza.io \
   -o custom-columns='NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,REASON:.status.conditions[?(@.type=="Ready")].reason,PHASE:.status.phase,GEN:.metadata.generation,OBSERVED:.status.observedGeneration'
 
-# 3. Owned children and routes.
-kubectl -n "${NS}" get deployment,statefulset,job,pod,pvc,httproute
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" get pods
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" events --types=Warning
+```
 
-# 4. Warning Events.
-kubectl -n "${NS}" events --types=Warning
+```bash
+# Platform cases: owned children.
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get deployment,statefulset,job,pod,pvc
+
+# Warning Events.
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" events --types=Warning
 ```
 
 Read logs only for a child that a status message or Event names. Never begin with logs.
@@ -75,9 +81,13 @@ These cases create and delete only their own `ModelDeployment` and `Secret` obje
 ### admission-rejection
 
 ```bash
-kubectl -n "${NS}" apply --server-side --field-manager=failure-diagnosis --dry-run=server \
-  -f cases/admission-rejection/failure.yaml   # expect the Unsupported value error
-kubectl -n "${NS}" apply --server-side --field-manager=failure-diagnosis --dry-run=server \
+if refusal=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "${NS}" apply --server-side --field-manager=failure-diagnosis --dry-run=server \
+  -f cases/admission-rejection/failure.yaml 2>&1); then
+  echo 'Unexpected admission of invalid model state' >&2
+  exit 1
+fi
+[[ $refusal == *'spec.state: Unsupported value: "Running"'* ]] || { echo 'Unexpected admission error' >&2; exit 1; }
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "${NS}" apply --server-side --field-manager=failure-diagnosis --dry-run=server \
   -f cases/admission-rejection/repair.yaml    # expect "serverside-applied (server dry run)"
 ```
 
@@ -86,156 +96,200 @@ Both commands use server dry run, so the case leaves nothing behind.
 ### missing-secret
 
 ```bash
-kubectl -n "${NS}" apply --server-side --field-manager=failure-diagnosis -f cases/missing-secret/failure.yaml
-kubectl -n "${NS}" wait modeldeployments.serving.kamiwaza.io/failure-missing-secret \
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "${NS}" create -f cases/missing-secret/failure.yaml -o jsonpath='{.metadata.uid}{"\n"}'
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait modeldeployments.serving.kamiwaza.io/failure-missing-secret \
   --for=jsonpath='{.status.conditions[?(@.type=="Ready")].reason}'=ProviderCredentialPending --timeout=2m
 ```
 
-Repair: create the Secret from a file. The controller checks that the key exists. It does not read or validate the value, so use a placeholder file unless you also test the provider through Core.
+For an approved repair, create the Secret from a protected credential file outside the repository. Otherwise stop at `ProviderCredentialPending` and remove only the model. The controller checks the key, not whether the provider accepts its value.
 
 ```bash
-kubectl -n "${NS}" create secret generic failure-provider-credential \
-  --from-file=credential=./provider-credential.txt
-kubectl -n "${NS}" wait modeldeployments.serving.kamiwaza.io/failure-missing-secret \
-  --for=jsonpath='{.status.phase}'=Ready --timeout=2m
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "${NS}" create secret generic failure-provider-credential \
+  --from-file=credential="${CREDENTIAL_FILE:?set the approved credential path}" -o jsonpath='{.metadata.uid}{"\n"}'
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait modeldeployments.serving.kamiwaza.io/failure-missing-secret \
+  --for=jsonpath='{.status.conditions[?(@.type=="Ready")].reason}'=HostedByProvider --timeout=2m
 ```
 
-After repair the reason is `HostedByProvider`. A hosted model has no in-cluster endpoint, so `status.endpoint` stays empty.
+Require current `Ready=True` with reason `HostedByProvider` and no in-cluster `status.endpoint`. After checking UIDs, delete `modeldeployment/failure-missing-secret`. Delete `secret/failure-provider-credential` only if you created it in this case.
 
 ### image-pull-failure
 
 ```bash
-kubectl -n "${NS}" apply --server-side --field-manager=failure-diagnosis -f cases/image-pull-failure/failure.yaml
-kubectl -n "${NS}" wait modeldeployments.serving.kamiwaza.io/failure-image-pull \
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "${NS}" create -f cases/image-pull-failure/failure.yaml -o jsonpath='{.metadata.uid}{"\n"}'
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait modeldeployments.serving.kamiwaza.io/failure-image-pull \
   --for=jsonpath='{.status.conditions[?(@.type=="Ready")].reason}'=ImagePullBackOff --timeout=5m
-kubectl -n "${NS}" describe pod -l serving.kamiwaza.ai/deployment-name=failure-image-pull | tail -20
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" describe pod -l serving.kamiwaza.ai/deployment-name=failure-image-pull | tail -20
 ```
 
-Repair with the reviewed digest. The operator projects its identity agent and transport proxy into the carried Pod template under its own field manager, and the container list there is atomic. Server-side apply therefore reports a conflict on `.spec.carriedPodTemplate.spec.containers`. Take the list back with `--force-conflicts`; the operator projects its containers again on its next pass:
+Repair only the `server` image on your test `ModelDeployment`. The operator can add containers to the same list. Do not force ownership of that list or edit the child Deployment. Check the current resource version and container name before you replace the failed digest:
 
 ```bash
-kubectl -n "${NS}" apply --server-side --force-conflicts --field-manager=failure-diagnosis -f cases/image-pull-failure/repair.yaml
-kubectl -n "${NS}" wait modeldeployments.serving.kamiwaza.io/failure-image-pull \
-  --for=jsonpath='{.status.phase}'=Ready --timeout=5m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" edit modeldeployment/failure-image-pull
+# Set only the server image to the value in cases/image-pull-failure/repair.yaml.
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait modeldeployments.serving.kamiwaza.io/failure-image-pull \
+  --for=condition=Ready --timeout=5m
 ```
+
+After checking its UID, delete only `modeldeployment/failure-image-pull`.
 
 ### unsatisfied-model-placement
 
 ```bash
-kubectl -n "${NS}" apply --server-side --field-manager=failure-diagnosis -f cases/unsatisfied-model-placement/failure.yaml
-kubectl -n "${NS}" wait modeldeployments.serving.kamiwaza.io/failure-placement \
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "${NS}" create -f cases/unsatisfied-model-placement/failure.yaml -o jsonpath='{.metadata.uid}{"\n"}'
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait modeldeployments.serving.kamiwaza.io/failure-placement \
   --for=jsonpath='{.status.phase}'=NoFit --timeout=5m
-kubectl -n "${NS}" get modeldeployments.serving.kamiwaza.io failure-placement -o jsonpath='{.status.noFit}{"\n"}'
-kubectl -n "${NS}" get pod -l serving.kamiwaza.ai/deployment-name=failure-placement \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get modeldeployments.serving.kamiwaza.io failure-placement -o jsonpath='{.status.noFit}{"\n"}'
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get pod -l serving.kamiwaza.ai/deployment-name=failure-placement \
   -o jsonpath='{range .items[*]}{.status.conditions[?(@.type=="PodScheduled")].message}{"\n"}{end}'
 ```
 
 The `PodScheduled` message contains `Insufficient nvidia.com/gpu`. If a Pod is held back by another cause, such as a taint, the reason is still `Unschedulable` but the phase stays `Pending`.
 
-Repair by removing the device request. As above, take the container list back with `--force-conflicts`:
+On Kubernetes 1.36.1 the scheduler can append `no new claims to deallocate, preemption:` after the shortage. An operator that does not recognize that suffix can stay `Pending` even when capacity is the only blocker. Record the full scheduling reason and the operator build. Do not count `Unschedulable` alone as `NoFit`.
+
+Remove only `spec.gpuCount` and `spec.requiredVendor` from your test object. The fixture runs `sleep`, so readiness proves placement, not inference.
 
 ```bash
-kubectl -n "${NS}" apply --server-side --force-conflicts --field-manager=failure-diagnosis -f cases/unsatisfied-model-placement/repair.yaml
-kubectl -n "${NS}" wait modeldeployments.serving.kamiwaza.io/failure-placement \
-  --for=jsonpath='{.status.phase}'=Ready --timeout=5m
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "${NS}" patch modeldeployment/failure-placement --type=json \
+  -p='[{"op":"test","path":"/spec/gpuCount","value":99},{"op":"test","path":"/spec/requiredVendor","value":"nvidia"},{"op":"remove","path":"/spec/gpuCount"},{"op":"remove","path":"/spec/requiredVendor"}]'
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait modeldeployments.serving.kamiwaza.io/failure-placement \
+  --for=condition=Ready --timeout=5m
 ```
 
-### Model case cleanup
-
-```bash
-kubectl -n "${NS}" delete modeldeployments.serving.kamiwaza.io \
-  failure-missing-secret failure-image-pull failure-placement --ignore-not-found
-kubectl -n "${NS}" delete secret failure-provider-credential --ignore-not-found
-```
-
-The operator owns the Deployment, Service, ServiceAccount, and NetworkPolicy of each served fixture and removes them with the `ModelDeployment`.
+After checking its UID, delete only `modeldeployment/failure-placement`. For both served fixtures the operator removes the Deployment, Service, ServiceAccount and NetworkPolicy with the `ModelDeployment`.
 
 ## Platform cases
 
-These cases change the shared platform. Run them only on a disposable installation or with approval. Change the platform through its Helm release, which owns the `KamiwazaPlatform` (ADR-0066), and repair with `helm rollback`. Use the chart reference and version of the installed release:
+The storage and identity cases change the platform. Use a disposable installation or obtain approval. Change the platform through its Helm release, which owns the `KamiwazaPlatform` (ADR-0066), and repair with `helm rollback`. Use a fresh exclusive window per case. From the independent record set `EXPECTED_CONTEXT`, `OLD_UID`, `PLATFORM_NS_UID`, `MANAGER_NS_UID`, `PLATFORM_SOURCE` and `OPERATOR_SOURCE` to the approved context, platform UID, platform namespace UID, manager namespace UID and healthy release revisions. Set `MANAGER_RECORD` to the quickstart `manager.json`. Never substitute live revisions on drift. Use the installed chart references and versions:
 
 ```bash
-helm -n "${NS}" get metadata "${PLATFORM_RELEASE}"
+set -euo pipefail
+export PLATFORM=kamiwaza                # metadata.name of the KamiwazaPlatform
+export PLATFORM_RELEASE=kamiwaza        # Helm release of the kamiwaza-platform chart
+export OPERATOR_NS=kamiwaza-examples-system
+export OPERATOR_RELEASE=kamiwaza-platform-operator
+umask 077
+fault=$(mktemp -d)
+printf 'Private recovery receipts: %s\n' "$fault"
+release_guard() {
+  local live_uid
+  test "$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s get namespace "$NS" -o jsonpath='{.metadata.uid}')" = "${PLATFORM_NS_UID:?}" || return 1
+  live_uid=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$OPERATOR_NS" get deployment kamiwaza-platform-operator -o jsonpath='{.metadata.uid}') || return 1
+  jq -e --arg c "${EXPECTED_CONTEXT:?}" --arg ns "$OPERATOR_NS" --arg n "${MANAGER_NS_UID:?}" --arg uid "${live_uid:?}" '
+    .context==$c and .namespace==$ns and .namespaceUID==$n and .release=="kamiwaza-platform-operator" and .deploymentUID==$uid' \
+    "${MANAGER_RECORD:?Select the approved original manager.json}" >/dev/null || return 1
+  test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
+  test "$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$NS" get kamiwazaplatform "$PLATFORM" -o jsonpath='{.metadata.uid}')" = "${OLD_UID:?}"
+  test "$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s get namespace "$OPERATOR_NS" -o jsonpath='{.metadata.uid}')" = "${MANAGER_NS_UID:?}"
+  helm --kube-context "${EXPECTED_CONTEXT:?}" -n "$1" status "$2" -o json |
+    jq -e --arg ns "$1" --arg release "$2" --arg rev "${3:?}" '
+      .info.status=="deployed" and .namespace==$ns and .name==$release and (.version|tostring)==$rev'
+}
+printf '%s\n' "${PLATFORM_SOURCE:?}" >"$fault/platform.before"
+printf '%s\n' "${OPERATOR_SOURCE:?}" >"$fault/operator.before"
+release_guard "$NS" "$PLATFORM_RELEASE" "$PLATFORM_SOURCE"
+release_guard "$OPERATOR_NS" "$OPERATOR_RELEASE" "$OPERATOR_SOURCE"
+helm --kube-context "${EXPECTED_CONTEXT:?}" -n "${NS}" get metadata "${PLATFORM_RELEASE}"
 export PLATFORM_CHART=oci://registry.example.com/kamiwaza-platform   # or a reviewed local chart path
 export PLATFORM_CHART_VERSION=0.1.0                                  # the installed chart version
-helm -n "${OPERATOR_NS}" get metadata "${OPERATOR_RELEASE}"
+helm --kube-context "${EXPECTED_CONTEXT:?}" -n "${OPERATOR_NS}" get metadata "${OPERATOR_RELEASE}"
 export OPERATOR_CHART=oci://registry.example.com/kamiwaza-platform-operator
 export OPERATOR_CHART_VERSION=0.1.0
 ```
 
-| Case                         | Fault                                                      | Expected evidence                                                                                                                                                      | Classification                                                             |
-| ---------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `storage-class-not-allowed`  | `spec.storage.statefulClassName` outside admin policy      | Component `statefulStorage` has state `Blocked`, reason `StorageClassNotAllowed`, message `stateful StorageClass is outside immutable policy`. Platform `Ready=False`. | Terminal input. Only a changed class or a changed admin policy repairs it. |
-| `rejected-gateway-route`     | Gateway listener hostname differs from the platform domain | Each platform `HTTPRoute` reports parent condition `Accepted=False`, reason `NoMatchingListenerHostname`. The components that publish routes copy that reason.         | Terminal until the listener hostname or the platform domain changes.       |
-| `identity-dependency-outage` | Brokered OIDC profile with an unreachable issuer           | Today: component `identityAndAccess` has state `Blocked`, reason `ProviderIntentUntranslatable`. See the operator gap below.                                           | Blocked by an operator gap.                                                |
+| Case                         | Fault                                                 | Expected evidence                                                                                                           | Classification                                                             |
+| ---------------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `storage-class-not-allowed`  | `spec.storage.statefulClassName` outside admin policy | Component `statefulStorage` has state `Blocked` and reason `StorageClassNotAllowed`. Platform `Ready=False`.                | Terminal input. Only a changed class or a changed admin policy repairs it. |
+| `identity-dependency-outage` | Brokered OIDC provider with an unreachable issuer     | Capability `identityProvider.enterprise-oidc` reports reason `DependencyUnavailable`. `identityAndAccess` is `Progressing`. | Transient. It clears when the issuer answers, with no spec change.         |
 
 ### storage-class-not-allowed
 
 ```bash
-helm -n "${NS}" upgrade "${PLATFORM_RELEASE}" "${PLATFORM_CHART}" --version "${PLATFORM_CHART_VERSION}" \
-  --reuse-values --set spec.storage.statefulClassName=failure-not-approved
-kubectl -n "${NS}" wait kamiwazaplatform "${PLATFORM}" \
+release_guard "$NS" "$PLATFORM_RELEASE" "$(<"$fault/platform.before")"
+helm --kube-context "${EXPECTED_CONTEXT:?}" -n "${NS}" upgrade "${PLATFORM_RELEASE}" "${PLATFORM_CHART}" --version "${PLATFORM_CHART_VERSION}" \
+  --reuse-values --set spec.storage.statefulClassName=failure-not-approved -o json |
+  jq -er '.version | numbers | select(.>0)' >"$fault/platform.exercise"
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait kamiwazaplatform "${PLATFORM}" \
   --for=jsonpath='{.status.components[?(@.name=="statefulStorage")].reason}'=StorageClassNotAllowed --timeout=5m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get kamiwazaplatform "${PLATFORM}" -o json |
+  jq -e --arg uid "$OLD_UID" '
+    .metadata.generation as $g |
+    .metadata.uid==$uid and .status.observedGeneration==$g and
+    .spec.storage.statefulClassName=="failure-not-approved" and
+    any(.status.components[]; .name=="statefulStorage" and .state=="Blocked" and .reason=="StorageClassNotAllowed") and
+    any(.status.conditions[]; .type=="Ready" and .status=="False" and .observedGeneration==$g)'
 ```
 
-Repair and verify:
+The message varies by validation stage. Check the reason and generation, not the message text. Run the repair in a separate step even if the check fails.
 
 ```bash
-helm -n "${NS}" rollback "${PLATFORM_RELEASE}"
-kubectl -n "${NS}" wait kamiwazaplatform "${PLATFORM}" --for=condition=Ready --timeout=15m
-```
-
-### rejected-gateway-route
-
-The administrator owns the Gateway, so this case patches it directly. Record the current hostname first. The `test` operation stops the patch if listener `0` is not the listener named `https`.
-
-```bash
-export ORIGINAL_HOSTNAME="$(kubectl -n "${NS}" get gateway "${GATEWAY}" \
-  -o jsonpath='{.spec.listeners[?(@.name=="https")].hostname}')"
-kubectl -n "${NS}" patch gateway "${GATEWAY}" --type=json -p '[
-  {"op":"test","path":"/spec/listeners/0/name","value":"https"},
-  {"op":"replace","path":"/spec/listeners/0/hostname","value":"mismatch.example.invalid"}]'
-kubectl -n "${NS}" get httproute \
-  -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{range .status.parents[*]}{.conditions[?(@.type=="Accepted")].status}{"/"}{.conditions[?(@.type=="Accepted")].reason}{" "}{end}{"\n"}{end}'
-```
-
-Repair and verify:
-
-```bash
-kubectl -n "${NS}" patch gateway "${GATEWAY}" --type=json -p "[
-  {\"op\":\"test\",\"path\":\"/spec/listeners/0/name\",\"value\":\"https\"},
-  {\"op\":\"replace\",\"path\":\"/spec/listeners/0/hostname\",\"value\":\"${ORIGINAL_HOSTNAME}\"}]"
-kubectl -n "${NS}" wait kamiwazaplatform "${PLATFORM}" --for=condition=Ready --timeout=15m
+release_guard "$NS" "$PLATFORM_RELEASE" "$(<"$fault/platform.exercise")"
+helm --kube-context "${EXPECTED_CONTEXT:?}" -n "${NS}" rollback "${PLATFORM_RELEASE}" "$(<"$fault/platform.before")" --timeout=10m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait kamiwazaplatform "${PLATFORM}" --for=condition=Ready --timeout=15m
 ```
 
 ### identity-dependency-outage
 
-This case selects a brokered OIDC profile whose issuer host does not resolve. It needs a new admin policy revision in the operator release and a profile selection in the platform release. The overlay declares `adminPolicy.transport`, so the operator release must also set `rbac.transportManager.enabled=true`; the chart refuses to render otherwise.
+Use only a dedicated manager and disposable platform for this case. The supplied overlay replaces the egress list and selects `PlatformIssued`. Do not use it where other destinations or an existing issuer must survive. Inspect the rendered diff and record the two previous revisions before any change.
 
-**Operator gap.** The admin policy schema accepts `BrokeredOIDC` methods, but the identity component has no runtime configurator for them. Any enabled method other than `BuiltInKeycloak` makes `identityAndAccess` report `Blocked` with reason `ProviderIntentUntranslatable` and the message `authentication method type "BrokeredOIDC" has no installed runtime configurator`. That happens before any contact with the issuer. The outage evidence, reason `EgressEnforcementUnavailable` with retry class `Transient`, cannot be observed until the operator configures brokered OIDC.
+On a write timeout, keep the receipts and inspect the original target before retrying. The server may have accepted the request.
+
+The platform overlay declares the OIDC issuer and local client Secret. The operator overlay approves the test destination, enables transport RBAC, and declares the platform-issued transport that a declared transport section requires. The manager needs a new revision only for these infrastructure changes.
+
+First verify the provider reports a missing credential (`EgressTrustPending`) without the Secret. Create the Secret. The operator then reads the issuer's discovery document through the approved destination class. The issuer name does not resolve, so the provider reports `DependencyUnavailable` with the message `waiting for the issuer`. This is transient: `identityAndAccess` is `Progressing`, never `Blocked`, and the generation does not change. The operator does not watch the Secret or the issuer, so it sees both on its periodic reconcile: expect each reason within a few minutes, not at once. When the issuer answers again, the provider returns to `IdentityProviderConverged` at the same generation. `ProviderIntentUntranslatable` is a different, terminal cause: administrator policy does not admit the provider. This case does not test end-user sign-in through the broker.
 
 ```bash
-kubectl -n "${NS}" create secret generic enterprise-oidc-client \
-  --from-file=client-secret=./oidc-client-secret.txt
-export POLICY_REVISION="$(kubectl -n "${NS}" get kamiwazaplatform "${PLATFORM}" -o jsonpath='{.status.adminPolicyRevision}')"
-helm -n "${OPERATOR_NS}" upgrade "${OPERATOR_RELEASE}" "${OPERATOR_CHART}" --version "${OPERATOR_CHART_VERSION}" \
+release_guard "$NS" "$PLATFORM_RELEASE" "$(<"$fault/platform.before")"
+release_guard "$OPERATOR_NS" "$OPERATOR_RELEASE" "$(<"$fault/operator.before")"
+POLICY_REVISION=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$NS" get kamiwazaplatform "$PLATFORM" -o jsonpath='{.status.adminPolicyRevision}')
+test -n "$POLICY_REVISION"
+helm --kube-context "$EXPECTED_CONTEXT" -n "$OPERATOR_NS" get values "$OPERATOR_RELEASE" --all --revision "$(<"$fault/operator.before")" -o json |
+  jq -e --arg revision "$POLICY_REVISION" '.adminPolicy.revision==$revision' >/dev/null
+release_guard "$OPERATOR_NS" "$OPERATOR_RELEASE" "$(<"$fault/operator.before")"
+helm --kube-context "${EXPECTED_CONTEXT:?}" -n "${OPERATOR_NS}" upgrade "${OPERATOR_RELEASE}" "${OPERATOR_CHART}" --version "${OPERATOR_CHART_VERSION}" \
   --reuse-values -f cases/identity-dependency-outage/operator-values.yaml \
-  --set adminPolicy.revision="${POLICY_REVISION}-oidc-outage" --set rbac.transportManager.enabled=true
-kubectl -n "${OPERATOR_NS}" rollout status deployment/"${OPERATOR_RELEASE}"
-helm -n "${NS}" upgrade "${PLATFORM_RELEASE}" "${PLATFORM_CHART}" --version "${PLATFORM_CHART_VERSION}" \
-  --reuse-values -f cases/identity-dependency-outage/platform-values.yaml
-kubectl -n "${NS}" get kamiwazaplatform "${PLATFORM}" \
-  -o jsonpath='{range .status.components[?(@.name=="identityAndAccess")]}{.state}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
+  --set adminPolicy.revision="${POLICY_REVISION}-oidc-outage" --set rbac.transportManager.enabled=true -o json |
+  jq -er '.version | numbers | select(.>0)' >"$fault/operator.exercise"
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${OPERATOR_NS}" rollout status deployment/"${OPERATOR_RELEASE}" --timeout=5m
+release_guard "$NS" "$PLATFORM_RELEASE" "$(<"$fault/platform.before")"
+helm --kube-context "${EXPECTED_CONTEXT:?}" -n "${NS}" upgrade "${PLATFORM_RELEASE}" "${PLATFORM_CHART}" --version "${PLATFORM_CHART_VERSION}" \
+  --reuse-values -f cases/identity-dependency-outage/platform-values.yaml -o json |
+  jq -er '.version | numbers | select(.>0)' >"$fault/platform.identity"
+provider='{.status.capabilities[?(@.name=="identityProvider.enterprise-oidc")].reason}'
+kubectl --context "$EXPECTED_CONTEXT" -n "$NS" wait "kamiwazaplatform/$PLATFORM" --timeout=10m --for="jsonpath=$provider=EgressTrustPending"
+generation=$(kubectl --context "$EXPECTED_CONTEXT" -n "$NS" --request-timeout=15s get kamiwazaplatform "$PLATFORM" -o jsonpath='{.metadata.generation}')
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "${NS}" create secret generic enterprise-oidc-client \
+  --from-file=client-secret="${OIDC_FILE:?set the approved client secret path}" -o jsonpath='{.metadata.uid}' >"$fault/secret.uid"
+kubectl --context "$EXPECTED_CONTEXT" -n "$NS" wait "kamiwazaplatform/$PLATFORM" --timeout=10m --for="jsonpath=$provider=DependencyUnavailable"
+test "$generation" = "$(kubectl --context "$EXPECTED_CONTEXT" -n "$NS" --request-timeout=15s get kamiwazaplatform "$PLATFORM" -o jsonpath='{.metadata.generation}')"
+test Progressing = "$(kubectl --context "$EXPECTED_CONTEXT" -n "$NS" --request-timeout=15s get kamiwazaplatform "$PLATFORM" \
+  -o jsonpath='{.status.components[?(@.name=="identityAndAccess")].state}')"
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get kamiwazaplatform "${PLATFORM}" \
+  -o jsonpath='{range .status.capabilities[?(@.name=="identityProvider.enterprise-oidc")]}{.allowed}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
 ```
 
-Repair: roll back the platform release first, then the operator release.
+Recover from the private receipts even if the manager rollout timed out. A missing platform result is not proof that nothing changed. Verify the original deployed revision before manager-only recovery. If the platform revision advanced without a receipt, the operation is pending, or the manager result is unknown, stop. Reconcile the release history, rendered change and actual platform with the administrator before approving any rollback. Never infer the exercise revision from the current release.
 
 ```bash
-helm -n "${NS}" rollback "${PLATFORM_RELEASE}"
-helm -n "${OPERATOR_NS}" rollback "${OPERATOR_RELEASE}"
-kubectl -n "${OPERATOR_NS}" rollout status deployment/"${OPERATOR_RELEASE}"
-kubectl -n "${NS}" wait kamiwazaplatform "${PLATFORM}" --for=condition=Ready --timeout=15m
-kubectl -n "${NS}" delete secret enterprise-oidc-client
+set -euo pipefail
+if [[ -s $fault/platform.identity ]]; then
+  release_guard "$NS" "$PLATFORM_RELEASE" "$(<"$fault/platform.identity")"
+  helm --kube-context "$EXPECTED_CONTEXT" -n "$NS" rollback "$PLATFORM_RELEASE" "$(<"$fault/platform.before")" --timeout=10m
+else
+  release_guard "$NS" "$PLATFORM_RELEASE" "$(<"$fault/platform.before")"
+fi
+release_guard "$OPERATOR_NS" "$OPERATOR_RELEASE" "$(<"$fault/operator.exercise")"
+helm --kube-context "${EXPECTED_CONTEXT:?}" -n "${OPERATOR_NS}" rollback "${OPERATOR_RELEASE}" "$(<"$fault/operator.before")" --timeout=10m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${OPERATOR_NS}" rollout status deployment/"${OPERATOR_RELEASE}" --timeout=5m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait kamiwazaplatform "${PLATFORM}" --for=condition=Ready --timeout=15m
+```
+
+After both releases are restored, verify no workload references the test Secret. Remove only the recorded UID:
+
+```bash
+uid=$(<"$fault/secret.uid")
+jq -n --arg uid "${uid:?}" '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
+  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=30s delete --raw "/api/v1/namespaces/$NS/secrets/enterprise-oidc-client" -f - >/dev/null
 ```
 
 ## Repair rules

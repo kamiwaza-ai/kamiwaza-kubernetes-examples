@@ -1,0 +1,83 @@
+$ python3 -m unittest discover -s tests -p test_workstation_checks.py
+mutate workstation
+files monitoring/grafana-prometheus/tomo/connect-tomo.sh, troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh, extensions/remove-check.sh, security/ldap/keycloak-federation/keycloak-declarative-common.sh, security/ldap/keycloak-federation/apply-keycloak-ldap.sh, operations/apply-overrides-reinstall/compare-release.py, operator/quickstart/verify.sh, security/certificate-lifecycle/README.md, operator/retention-recovery/README.md, operations/apply-overrides-reinstall/README.md, monitoring/grafana-prometheus/tomo/reporting.sql, operator/failure-diagnosis/README.md, networking/endpoints.jq, models/local-serving/README.md, operator/metadata-catalog/README.md, networking/gateway-api-external-access/README.md, monitoring/platform-observability/README.md, operator/first-chat/README.md, scheduling/multi-zone/README.md, operator/quickstart/README.md, extensions/http-webhook-connector/README.md, scheduling/application-api-autoscaling/README.md, scheduling/core-target.sh, security/authentication/README.md
+planted 68 edits from the list you wrote.
+killed    68. The check failed on a planted defect.
+survived  0. The check passed with the defect in place.
+invalid   0. The edit left code that does not parse, so it was not run.
+score     68 of 68 caught of the defects that ran, 100%.
+
+What this cannot show. A survivor is a defect the check did not notice, or an edit that changes nothing a person could see (an equivalent defect). Only a reader can tell which.
+A count is about the defects planted and says nothing about the ones that were not.
+Edits are single and come from a fixed list, so a defect that needs two is not measured.
+The automatic edits read JavaScript and TypeScript. --edits takes a list of edits for any other language.
+
+every defect
+  killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:563  edit: ignore failed discovery. exit 1
+  killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:308  edit: share PodMonitor between namespaces. exit 1
+  killed    troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh:170  edit: hide denied read. exit 1
+  killed    extensions/remove-check.sh:71  edit: delete replacement instead of original. exit 1
+  killed    troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh:23  edit: allow ambiguous installations. exit 1
+  killed    security/ldap/keycloak-federation/keycloak-declarative-common.sh:320  edit: allow unexpected client roles. exit 1
+  killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:79  edit: ignore catalog installations. exit 1
+  killed    security/ldap/keycloak-federation/apply-keycloak-ldap.sh:27  edit: accept a partially failed sync. exit 1
+  killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:94  edit: pick the first of two database Pods. exit 1
+  killed    troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh:87  edit: stale Ready condition. exit 1
+  killed    security/ldap/keycloak-federation/keycloak-declarative-common.sh:259  edit: omit provider check for third user. exit 1
+  killed    operations/apply-overrides-reinstall/compare-release.py:22  edit: private changes on stdout. exit 1
+  killed    troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh:179  edit: stale model Ready condition. exit 1
+  killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:533  edit: reconnect accepts drifted settings. exit 1
+  killed    operator/quickstart/verify.sh:15  edit: accept a manager scaled to zero. exit 1
+  killed    operator/quickstart/verify.sh:16  edit: accept stale manager availability. exit 1
+  killed    operator/quickstart/verify.sh:17  edit: accept insufficient manager replicas. exit 1
+  killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:225  edit: allow withdrawal against a replacement monitor. exit 1
+  killed    security/ldap/keycloak-federation/keycloak-declarative-common.sh:418  edit: treat a redirect as successful federation teardown. exit 1
+  killed    security/certificate-lifecycle/README.md:225  edit: compare retention before deletion finishes. exit 1
+  killed    security/ldap/keycloak-federation/keycloak-declarative-common.sh:42  edit: omit verified transport key. exit 1
+  killed    security/ldap/keycloak-federation/keycloak-declarative-common.sh:210  edit: ignore mapper configuration. exit 1
+  killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:175  edit: retry against replacement object. exit 1
+  killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:176  edit: write an existing peer rather than verifying drift. exit 1
+  killed    extensions/remove-check.sh:21  edit: accept cleanup in a replaced namespace. exit 1
+  killed    troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh:197  edit: report a required edge read failure as success. exit 1
+  killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:208  edit: retire the policy despite an unrecorded monitor. exit 1
+  killed    operator/retention-recovery/README.md:58  edit: accept a reinstalled manager when changing policy. exit 1
+  killed    operations/apply-overrides-reinstall/README.md:54  edit: accept a reinstalled manager when changing policy. exit 1
+  killed    troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh:62  edit: accept stale manager status despite matched replica counts. exit 1
+  killed    monitoring/grafana-prometheus/tomo/reporting.sql:61  edit: disclose a private agent label to the reporting reader. exit 1
+  killed    monitoring/grafana-prometheus/tomo/reporting.sql:112  edit: expose the agent label through attributed votes. exit 1
+  killed    operator/failure-diagnosis/README.md:179  edit: modify a replacement manager during an OIDC outage. exit 1
+  killed    troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh:95  edit: mark a healthy external component as failed. exit 1
+  killed    networking/endpoints.jq:32  edit: accept an address outside the verified Pod. exit 1
+  killed    networking/endpoints.jq:31  edit: accept an endpoint in the wrong address family. exit 1
+  killed    networking/endpoints.jq:18  edit: ignore the resolved TCP port. exit 1
+  killed    models/local-serving/README.md:150  edit: allow an older image on the stream recipient. exit 1
+  killed    operator/metadata-catalog/README.md:99  edit: lose progress when the log includes a traceback. exit 1
+  killed    networking/gateway-api-external-access/README.md:182  edit: abort on the first pending parent status. exit 1
+  killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:117  edit: permit a different database endpoint address. exit 1
+  killed    networking/gateway-api-external-access/README.md:123  edit: accept live TLSRoute backend drift. exit 1
+  killed    monitoring/platform-observability/README.md:103  edit: ignore resolved collector metrics port drift. exit 1
+  killed    operator/metadata-catalog/README.md:95  edit: drop checkpoint on an interrupted log read. exit 1
+  killed    operator/failure-diagnosis/README.md:269  edit: derive OIDC revision from unapproved policy. exit 1
+  killed    networking/gateway-api-external-access/README.md:194  edit: publish DNS after acceptance was withdrawn. exit 1
+  killed    monitoring/grafana-prometheus/tomo/connect-tomo.sh:110  edit: accept a DNS alias instead of the approved ClusterIP Service. exit 1
+  killed    operator/first-chat/README.md:143  edit: attribute First chat to the wrong server image. exit 1
+  killed    networking/gateway-api-external-access/README.md:132  edit: allow PreviouslyAccepted instead of Accepted. exit 1
+  killed    networking/gateway-api-external-access/README.md:146  edit: publish a changed DNS destination. exit 1
+  killed    networking/endpoints.jq:3  edit: resolve a different Service alias. exit 1
+  killed    scheduling/multi-zone/README.md:194  edit: credit a stalled probe as continuous. exit 1
+  killed    operator/quickstart/README.md:49  edit: allow a relative path in a fresh shell. exit 1
+  killed    networking/gateway-api-external-access/README.md:71  edit: allow a UDP ingress Service. exit 1
+  killed    extensions/http-webhook-connector/README.md:41  edit: create the namespace before checking the original installation. exit 1
+  killed    scheduling/multi-zone/README.md:191  edit: accept progress first observed after recovery. exit 1
+  killed    scheduling/application-api-autoscaling/README.md:158  edit: credit redirected load to Core. exit 1
+  killed    networking/endpoints.jq:11  edit: credit an unrelated named port. exit 1
+  killed    networking/endpoints.jq:9  edit: accept a stale ready slice for an unready Envoy Pod. exit 1
+  killed    scheduling/core-target.sh:30  edit: ignore a changed Core target. exit 1
+  killed    extensions/http-webhook-connector/README.md:81  edit: drop the reviewed chart version in a fresh shell. exit 1
+  killed    scheduling/multi-zone/README.md:220  edit: accept a paused probe after recovery. exit 1
+  killed    networking/gateway-api-external-access/README.md:150  edit: allow changed route kinds at DNS publication. exit 1
+  killed    monitoring/platform-observability/README.md:86  edit: credit a collector with failed Pod readiness gates. exit 1
+  killed    security/authentication/README.md:94  edit: omit the dedicated manager pull credential. exit 1
+  killed    scheduling/multi-zone/README.md:139  edit: replace the recorded placement inventory. exit 1
+  killed    scheduling/application-api-autoscaling/README.md:210  edit: credit stale PodMetrics. exit 1
+  killed    scheduling/application-api-autoscaling/README.md:215  edit: credit a replacement autoscaler. exit 1

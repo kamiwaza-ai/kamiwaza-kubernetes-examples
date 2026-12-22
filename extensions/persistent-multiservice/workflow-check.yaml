@@ -11,6 +11,13 @@ metadata:
   namespace: kw-persistent-extension
 rules:
   - apiGroups:
+      - apps
+    resources:
+      - replicasets
+      - deployments
+    verbs:
+      - get
+  - apiGroups:
       - ""
     resources:
       - pods
@@ -66,7 +73,7 @@ metadata:
   namespace: kw-persistent-extension
 spec:
   backoffLimit: 0
-  activeDeadlineSeconds: 300
+  activeDeadlineSeconds: 240
   ttlSecondsAfterFinished: 600
   template:
     metadata:
@@ -89,10 +96,11 @@ spec:
             - -c
           args:
             - |
-              import json, os, ssl, time, urllib.error, urllib.parse, urllib.request
+              import json, os, ssl, time, urllib.error, urllib.parse, urllib.request, uuid
 
               api = "http://persistent-workflow-api-c5bf5c234c:8080"
-              payload = {"id": "workflow001", "input": "durable-result"}
+              payload = {"id": uuid.uuid4().hex, "input": "durable-result"}
+              task = "/tasks/" + payload["id"]
 
 
               def call(method, path, body=None):
@@ -102,12 +110,23 @@ spec:
                       headers={"Content-Type": "application/json"},
                       method=method,
                   )
-                  return json.load(urllib.request.urlopen(request, timeout=10))
+                  with urllib.request.urlopen(request, timeout=10) as response:
+                      return response.status, json.load(response)
 
 
-              first = call("POST", "/tasks", payload)
-              second = call("POST", "/tasks", payload)
-              assert first == second and first["result"] == "tluser-elbarud"
+              try:
+                  call("GET", task)
+              except urllib.error.HTTPError as exc:
+                  if exc.code != 404:
+                      raise
+              else:
+                  raise SystemExit("Workflow already exists")
+              created, first = call("POST", "/tasks", payload)
+              replayed, second = call("POST", "/tasks", payload)
+              if (created, replayed) != (201, 200) or first != second:
+                  raise SystemExit("Expected one creation and one identical replay")
+              if first["id"] != payload["id"] or first["result"] != "tluser-elbarud":
+                  raise SystemExit("Wrong workflow result")
               host = os.environ["KUBERNETES_SERVICE_HOST"]
               port = os.environ["KUBERNETES_SERVICE_PORT_HTTPS"]
               root = f"https://{host}:{port}"
@@ -134,12 +153,46 @@ spec:
                   "kamiwaza.ai/extension=persistent-workflow,kamiwaza.ai/component=worker"
               )
               path = "/api/v1/namespaces/kw-persistent-extension/pods?labelSelector=" + selector
-              old = kube(path)["items"][0]
+              def ready(pod):
+                  return not pod["metadata"].get("deletionTimestamp") and any(
+                      c["type"] == "Ready" and c["status"] == "True"
+                      for c in pod.get("status", {}).get("conditions", [])
+                  )
+
+
+              def controller(obj, kind):
+                  owners = [ref for ref in obj["metadata"].get("ownerReferences", []) if ref.get("controller")]
+                  if len(owners) != 1 or owners[0]["kind"] != kind:
+                      raise SystemExit("unexpected worker controller")
+                  return owners[0]
+
+
+              def verify_worker(pod):
+                  apps = "/apis/apps/v1/namespaces/kw-persistent-extension/"
+                  child = pod
+                  for kind, resource in [("ReplicaSet", "replicasets"), ("Deployment", "deployments")]:
+                      ref = controller(child, kind)
+                      child = kube(apps + resource + "/" + ref["name"])
+                      if child["metadata"]["uid"] != ref["uid"] or child["metadata"].get("deletionTimestamp"):
+                          raise SystemExit("worker controller changed")
+                  if child["metadata"]["uid"] != os.environ["WORKER_UID"]:
+                      raise SystemExit("wrong worker Deployment")
+                  owner = controller(child, "Extension")
+                  if owner["name"] != "persistent-workflow" or owner["uid"] != os.environ["EXTENSION_UID"]:
+                      raise SystemExit("wrong worker Extension")
+
+
+              original = kube(path)["items"]
+              if len(original) != 1 or not ready(original[0]):
+                  raise SystemExit("expected one stable Ready worker before eviction")
+              old = original[0]
+              verify_worker(old)
               name = old["metadata"]["name"]
               uid = old["metadata"]["uid"]
               eviction = {
                   "apiVersion": "policy/v1",
                   "kind": "Eviction",
+                  "deleteOptions": {"preconditions": {"uid": uid}},
                   "metadata": {"name": name, "namespace": "kw-persistent-extension"},
               }
               kube(
@@ -149,27 +202,22 @@ spec:
               )
               for _ in range(120):
                   items = kube(path)["items"]
-                  if any(
-                      item["metadata"]["uid"] != uid
-                      and any(
-                          c["type"] == "Ready" and c["status"] == "True"
-                          for c in item.get("status", {}).get("conditions", [])
-                      )
-                      for item in items
-                  ):
+                  if len(items) == 1 and items[0]["metadata"]["uid"] != uid and ready(items[0]):
+                      verify_worker(items[0])
                       break
                   time.sleep(1)
               else:
                   raise AssertionError("replacement worker never became ready")
               for _ in range(60):
                   try:
-                      restored = call("GET", "/tasks/workflow001")
+                      status, restored = call("GET", task)
                       break
                   except urllib.error.URLError:
                       time.sleep(1)
               else:
                   raise AssertionError("durable result never returned")
-              assert restored == first
+              if status != 200 or restored != first:
+                  raise SystemExit("Workflow changed after replacement")
               print("one idempotent workflow survived worker replacement")
           resources:
             requests:

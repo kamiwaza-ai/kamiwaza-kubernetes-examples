@@ -150,7 +150,7 @@
           "allowCustomValue": false,
           "regex": "",
           "sort": "alphabeticalAsc",
-          "definition": "label_values(kamiwaza_platform_condition, namespace)",
+          "definition": "label_values(kamiwaza_extension_info{product=\"kaizen\"}, namespace)",
           "query": {
             "kind": "DataQuery",
             "group": "prometheus",
@@ -159,7 +159,7 @@
               "name": "${datasource}"
             },
             "spec": {
-              "query": "label_values(kamiwaza_platform_condition, namespace)",
+              "query": "label_values(kamiwaza_extension_info{product=\"kaizen\"}, namespace)",
               "refId": "PrometheusVariableQueryEditor-VariableQuery"
             }
           }
@@ -204,7 +204,7 @@
           "name": "tomo_db",
           "pluginId": "grafana-postgresql-datasource",
           "refresh": "onDashboardLoad",
-          "regex": "/^Tomo · ${extension}$/",
+          "regex": "/^Tomo · ${namespace}\\/${extension}$/",
           "current": {
             "text": "",
             "value": ""
@@ -242,7 +242,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "max by (reason) (kamiwaza_extension_condition{namespace=\"$namespace\", name=\"$extension\", type=\"Ready\"}) or on () label_replace(vector(0), \"reason\", \"NotInstalled\", \"\", \"\")",
+                        "expr": "max by (reason) (kamiwaza_extension_condition{namespace=\"$namespace\", name=\"$extension\", type=\"Ready\"})",
                         "legendFormat": "{{reason}}",
                         "instant": true,
                         "range": false
@@ -278,6 +278,7 @@
               },
               "fieldConfig": {
                 "defaults": {
+                  "noValue": "Unavailable",
                   "color": {
                     "mode": "thresholds"
                   },
@@ -307,6 +308,17 @@
                           "text": "Ready",
                           "color": "green",
                           "index": 1
+                        }
+                      }
+                    },
+                    {
+                      "type": "special",
+                      "options": {
+                        "match": "null+nan",
+                        "result": {
+                          "text": "Unavailable",
+                          "color": "#8e8e8e",
+                          "index": 90
                         }
                       }
                     }
@@ -340,7 +352,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "count(kube_pod_status_ready{namespace=\"$namespace\", condition=\"true\"} == 1 and on (namespace, pod) kube_pod_labels{namespace=\"$namespace\", label_kamiwaza_ai_extension=\"$extension\", label_kamiwaza_ai_extension!=\"\"}) or vector(0)",
+                        "expr": "count(kube_pod_status_ready{namespace=\"$namespace\", condition=\"true\"} == 1 and on (namespace, pod) kamiwaza_extension_pod_labels{namespace=\"$namespace\", extension=\"$extension\", extension!=\"\"}) or vector(0)",
                         "legendFormat": "ready",
                         "instant": true,
                         "range": false
@@ -361,7 +373,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "count(kube_pod_labels{namespace=\"$namespace\", label_kamiwaza_ai_extension=\"$extension\", label_kamiwaza_ai_extension!=\"\"} and on (namespace, pod) (kube_pod_status_phase{namespace=\"$namespace\", phase=~\"Pending|Running\"} == 1))",
+                        "expr": "count(kamiwaza_extension_pod_labels{namespace=\"$namespace\", extension=\"$extension\", extension!=\"\"} and on (namespace, pod) (kube_pod_status_phase{namespace=\"$namespace\", phase=~\"Pending|Running\"} == 1))",
                         "legendFormat": "desired",
                         "instant": true,
                         "range": false
@@ -382,7 +394,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "count(kube_pod_labels{namespace=\"$namespace\", label_kamiwaza_ai_extension=\"$extension\", label_kamiwaza_ai_extension!=\"\"} and on (namespace, pod) (kube_pod_status_phase{namespace=\"$namespace\", phase=~\"Pending|Running\"} == 1))",
+                        "expr": "count(kamiwaza_extension_pod_labels{namespace=\"$namespace\", extension=\"$extension\", extension!=\"\"} and on (namespace, pod) (kube_pod_status_phase{namespace=\"$namespace\", phase=~\"Pending|Running\"} == 1))",
                         "legendFormat": "desired",
                         "instant": true,
                         "range": false
@@ -395,9 +407,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "configFromData",
+                  "kind": "Transformation",
+                  "group": "configFromData",
                   "spec": {
-                    "id": "configFromData",
                     "options": {
                       "configRefId": "B",
                       "applyTo": {
@@ -487,8 +499,8 @@
         "kind": "Panel",
         "spec": {
           "id": 3,
-          "title": "Dependencies down",
-          "description": "Tomo's own probes of its database, queue, object store, model platform, and sandbox. Unknown while Tomo's API is not scraped.",
+          "title": "Dependencies down on all reporting replicas",
+          "description": "Count dependencies reporting failure on every reporting replica. Unknown without API scrape health or dependency samples.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -505,7 +517,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "((count(max by (dependency) (kaizen_dependency_up{extension=\"$extension\"}) == 0) or vector(0)) and on () (max(up{job=\"tomo\", extension=\"$extension\", component=\"api-backend\"}) == 1)) or on () vector(-2)",
+                        "expr": "((count(max by (dependency) (kaizen_dependency_up{namespace=\"$namespace\", extension=\"$extension\"}) == 0) or vector(0)) and on () count(kaizen_dependency_up{namespace=\"$namespace\", extension=\"$extension\"}) and on () (max(up{job=\"tomo\", namespace=\"$namespace\", extension=\"$extension\", component=\"api-backend\"}) == 1)) or on () vector(-2)",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -774,7 +786,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "(100 * sum(increase(kaizen_llm_request_total{extension=\"$extension\", outcome!=\"ok\"}[1h])) / sum(increase(kaizen_llm_request_total{extension=\"$extension\"}[1h]))) or on () (vector(-1) and on () ((max(up{job=\"tomo\", extension=\"$extension\", component=\"api-backend\"}) == 1) and on () (max(up{job=\"tomo\", extension=\"$extension\", component=\"background-worker\"}) == 1))) or on () vector(-2)",
+                        "expr": "(((100 * (sum(increase(kaizen_llm_request_total{namespace=\"$namespace\", extension=\"$extension\", outcome!=\"ok\"}[1h])) or (0 * sum(increase(kaizen_llm_request_total{namespace=\"$namespace\", extension=\"$extension\"}[1h])))) / (sum(increase(kaizen_llm_request_total{namespace=\"$namespace\", extension=\"$extension\"}[1h])) > 0)) or (-1 + (sum(increase(kaizen_llm_request_total{namespace=\"$namespace\", extension=\"$extension\"}[1h])) == 0))) and on () ((max(up{job=\"tomo\", namespace=\"$namespace\", extension=\"$extension\", component=\"api-backend\"}) == 1) and on () (max(up{job=\"tomo\", namespace=\"$namespace\", extension=\"$extension\", component=\"background-worker\"}) == 1))) or on () vector(-2)",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -883,7 +895,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "((round(sum(increase(tool_run_total{extension=\"$extension\", outcome=~\"error|raised|timeout|abandoned\"}[1h]))) or vector(0)) and on () ((max(up{job=\"tomo\", extension=\"$extension\", component=\"api-backend\"}) == 1) and on () (max(up{job=\"tomo\", extension=\"$extension\", component=\"background-worker\"}) == 1))) or on () vector(-2)",
+                        "expr": "((round(sum(increase(tool_run_total{namespace=\"$namespace\", extension=\"$extension\", outcome=~\"error|raised|timeout|abandoned\"}[1h]))) or vector(0)) and on () ((max(up{job=\"tomo\", namespace=\"$namespace\", extension=\"$extension\", component=\"api-backend\"}) == 1) and on () (max(up{job=\"tomo\", namespace=\"$namespace\", extension=\"$extension\", component=\"background-worker\"}) == 1))) or on () vector(-2)",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -989,9 +1001,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "filterFieldsByName",
+                  "kind": "Transformation",
+                  "group": "filterFieldsByName",
                   "spec": {
-                    "id": "filterFieldsByName",
                     "options": {
                       "include": {
                         "names": [
@@ -1010,9 +1022,9 @@
                   }
                 },
                 {
-                  "kind": "organize",
+                  "kind": "Transformation",
+                  "group": "organize",
                   "spec": {
-                    "id": "organize",
                     "options": {
                       "excludeByName": {},
                       "indexByName": {
@@ -1515,7 +1527,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum by (route, failure) (rate(kaizen_llm_request_total{extension=\"$extension\", outcome!=\"ok\"}[$__rate_interval])) > 0",
+                        "expr": "sum by (route, failure) (rate(kaizen_llm_request_total{namespace=\"$namespace\", extension=\"$extension\", outcome!=\"ok\"}[$__rate_interval])) > 0",
                         "legendFormat": "{{route}} · {{failure}}"
                       }
                     },
@@ -1615,9 +1627,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "filterFieldsByName",
+                  "kind": "Transformation",
+                  "group": "filterFieldsByName",
                   "spec": {
-                    "id": "filterFieldsByName",
                     "options": {
                       "include": {
                         "names": ["model", "outcome", "error", "calls", "last_seen"]
@@ -1626,9 +1638,9 @@
                   }
                 },
                 {
-                  "kind": "organize",
+                  "kind": "Transformation",
+                  "group": "organize",
                   "spec": {
-                    "id": "organize",
                     "options": {
                       "excludeByName": {},
                       "indexByName": {
@@ -1753,9 +1765,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "filterFieldsByName",
+                  "kind": "Transformation",
+                  "group": "filterFieldsByName",
                   "spec": {
-                    "id": "filterFieldsByName",
                     "options": {
                       "include": {
                         "names": [
@@ -1773,9 +1785,9 @@
                   }
                 },
                 {
-                  "kind": "organize",
+                  "kind": "Transformation",
+                  "group": "organize",
                   "spec": {
-                    "id": "organize",
                     "options": {
                       "excludeByName": {},
                       "indexByName": {
@@ -2071,9 +2083,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "filterFieldsByName",
+                  "kind": "Transformation",
+                  "group": "filterFieldsByName",
                   "spec": {
-                    "id": "filterFieldsByName",
                     "options": {
                       "include": {
                         "names": ["agent", "mode", "turns", "failed"]
@@ -2082,9 +2094,9 @@
                   }
                 },
                 {
-                  "kind": "organize",
+                  "kind": "Transformation",
+                  "group": "organize",
                   "spec": {
-                    "id": "organize",
                     "options": {
                       "excludeByName": {},
                       "indexByName": {
@@ -2251,7 +2263,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "round(sum by (tool, capability, outcome) (increase(tool_run_total{extension=\"$extension\"}[$__range]))) > 0",
+                        "expr": "round(sum by (tool, capability, outcome) (increase(tool_run_total{namespace=\"$namespace\", extension=\"$extension\"}[$__range]))) > 0",
                         "legendFormat": "",
                         "instant": true,
                         "range": false,
@@ -2265,9 +2277,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "groupingToMatrix",
+                  "kind": "Transformation",
+                  "group": "groupingToMatrix",
                   "spec": {
-                    "id": "groupingToMatrix",
                     "options": {
                       "columnField": "outcome",
                       "rowField": "tool",
@@ -2277,9 +2289,9 @@
                   }
                 },
                 {
-                  "kind": "renameByRegex",
+                  "kind": "Transformation",
+                  "group": "renameByRegex",
                   "spec": {
-                    "id": "renameByRegex",
                     "options": {
                       "regex": "tool\\\\outcome",
                       "renamePattern": "tool"
@@ -2287,9 +2299,9 @@
                   }
                 },
                 {
-                  "kind": "filterFieldsByName",
+                  "kind": "Transformation",
+                  "group": "filterFieldsByName",
                   "spec": {
-                    "id": "filterFieldsByName",
                     "options": {
                       "include": {
                         "names": [
@@ -2307,9 +2319,9 @@
                   }
                 },
                 {
-                  "kind": "organize",
+                  "kind": "Transformation",
+                  "group": "organize",
                   "spec": {
-                    "id": "organize",
                     "options": {
                       "excludeByName": {},
                       "indexByName": {
@@ -2559,7 +2571,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum by (tool) (rate(tool_run_total{extension=\"$extension\"}[$__rate_interval])) > 0",
+                        "expr": "sum by (tool) (rate(tool_run_total{namespace=\"$namespace\", extension=\"$extension\"}[$__rate_interval])) > 0",
                         "legendFormat": "{{tool}}"
                       }
                     },
@@ -2646,7 +2658,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum by (tool, outcome) (rate(tool_run_total{extension=\"$extension\", outcome=~\"error|raised|timeout|abandoned\"}[$__rate_interval])) > 0",
+                        "expr": "sum by (tool, outcome) (rate(tool_run_total{namespace=\"$namespace\", extension=\"$extension\", outcome=~\"error|raised|timeout|abandoned\"}[$__rate_interval])) > 0",
                         "legendFormat": "{{tool}} · {{outcome}}"
                       }
                     },
@@ -2746,9 +2758,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "filterFieldsByName",
+                  "kind": "Transformation",
+                  "group": "filterFieldsByName",
                   "spec": {
-                    "id": "filterFieldsByName",
                     "options": {
                       "include": {
                         "names": [
@@ -2765,9 +2777,9 @@
                   }
                 },
                 {
-                  "kind": "organize",
+                  "kind": "Transformation",
+                  "group": "organize",
                   "spec": {
-                    "id": "organize",
                     "options": {
                       "excludeByName": {},
                       "indexByName": {
@@ -2947,7 +2959,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum by (surface) (rate(kaizen_member_request_total{extension=\"$extension\", outcome=\"server_error\"}[$__rate_interval])) / sum by (surface) (rate(kaizen_member_request_total{extension=\"$extension\"}[$__rate_interval])) > 0",
+                        "expr": "sum by (surface) (rate(kaizen_member_request_total{namespace=\"$namespace\", extension=\"$extension\", outcome=\"server_error\"}[$__rate_interval])) / sum by (surface) (rate(kaizen_member_request_total{namespace=\"$namespace\", extension=\"$extension\"}[$__rate_interval])) > 0",
                         "legendFormat": "{{surface}}"
                       }
                     },
@@ -3048,7 +3060,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "histogram_quantile(0.95, sum by (le, surface) (rate(kaizen_member_request_latency_seconds_bucket{extension=\"$extension\"}[$__rate_interval])))",
+                        "expr": "histogram_quantile(0.95, sum by (le, surface) (rate(kaizen_member_request_latency_seconds_bucket{namespace=\"$namespace\", extension=\"$extension\"}[$__rate_interval])))",
                         "legendFormat": "{{surface}}"
                       }
                     },
@@ -3135,7 +3147,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum by (outcome) (rate(kaizen_retrieval_request_total{extension=\"$extension\"}[$__rate_interval])) > 0",
+                        "expr": "sum by (outcome) (rate(kaizen_retrieval_request_total{namespace=\"$namespace\", extension=\"$extension\"}[$__rate_interval])) > 0",
                         "legendFormat": "{{outcome}}"
                       }
                     },
@@ -3275,7 +3287,7 @@
         "spec": {
           "id": 26,
           "title": "Queued jobs",
-          "description": "Jobs waiting in the background worker queue. Unknown while Tomo's background worker is not scraped.",
+          "description": "Jobs waiting in the background worker queue. Unknown if the worker scrape fails or the depth gauge is missing.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -3292,7 +3304,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "((max(worker_queue_depth{extension=\"$extension\"}) or vector(0)) and on () (max(up{job=\"tomo\", extension=\"$extension\", component=\"background-worker\"}) == 1)) or on () vector(-2)",
+                        "expr": "(max(worker_queue_depth{namespace=\"$namespace\", extension=\"$extension\"}) and on () (max(up{job=\"tomo\", namespace=\"$namespace\", extension=\"$extension\", component=\"background-worker\"}) == 1)) or on () vector(-2)",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -3389,7 +3401,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "((sum(max by (state) (sandbox_workers{extension=\"$extension\", state=\"busy\"})) or vector(0)) and on () (max(up{job=\"tomo\", extension=\"$extension\", component=\"background-worker\"}) == 1)) or on () vector(-2)",
+                        "expr": "((sum(max by (state) (sandbox_workers{namespace=\"$namespace\", extension=\"$extension\", state=\"busy\"})) or vector(0)) and on () (max(up{job=\"tomo\", namespace=\"$namespace\", extension=\"$extension\", component=\"background-worker\"}) == 1)) or on () vector(-2)",
                         "legendFormat": "busy",
                         "instant": true,
                         "range": false
@@ -3410,7 +3422,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "((sum(max by (state) (sandbox_workers{extension=\"$extension\"})) or vector(0)) and on () (max(up{job=\"tomo\", extension=\"$extension\", component=\"background-worker\"}) == 1)) or on () vector(-2)",
+                        "expr": "((sum(max by (state) (sandbox_workers{namespace=\"$namespace\", extension=\"$extension\"})) or vector(0)) and on () (max(up{job=\"tomo\", namespace=\"$namespace\", extension=\"$extension\", component=\"background-worker\"}) == 1)) or on () vector(-2)",
                         "legendFormat": "pool",
                         "instant": true,
                         "range": false
@@ -3492,7 +3504,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "((max(kaizen_task_oldest_pending_seconds{extension=\"$extension\"}) or vector(0)) and on () (max(up{job=\"tomo\", extension=\"$extension\", component=\"background-worker\"}) == 1)) or on () vector(-2)",
+                        "expr": "((max(kaizen_task_oldest_pending_seconds{namespace=\"$namespace\", extension=\"$extension\"}) or vector(0)) and on () (max(up{job=\"tomo\", namespace=\"$namespace\", extension=\"$extension\", component=\"background-worker\"}) == 1)) or on () vector(-2)",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
@@ -3590,7 +3602,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum by (status) (increase(kaizen_task_runs_total{extension=\"$extension\"}[$__rate_interval])) > 0",
+                        "expr": "sum by (status) (increase(kaizen_task_runs_total{namespace=\"$namespace\", extension=\"$extension\"}[$__rate_interval])) > 0",
                         "legendFormat": "{{status}}"
                       }
                     },
@@ -3677,7 +3689,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum by (outcome) (increase(sandbox_run_total{extension=\"$extension\"}[$__rate_interval])) > 0",
+                        "expr": "sum by (outcome) (increase(sandbox_run_total{namespace=\"$namespace\", extension=\"$extension\"}[$__rate_interval])) > 0",
                         "legendFormat": "{{outcome}}"
                       }
                     },
@@ -3764,8 +3776,8 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "100 * max by (label_kamiwaza_ai_component) ((sum by (namespace, pod, container) (rate(container_cpu_usage_seconds_total{namespace=\"$namespace\", container!=\"\"}[$__rate_interval])) / on (namespace, pod, container) max by (namespace, pod, container) (kube_pod_container_resource_limits{namespace=\"$namespace\", resource=\"cpu\"})) * on (namespace, pod) group_left (label_kamiwaza_ai_component) max by (namespace, pod, label_kamiwaza_ai_component) (kube_pod_labels{namespace=\"$namespace\", label_kamiwaza_ai_extension=\"$extension\", label_kamiwaza_ai_extension!=\"\", label_kamiwaza_ai_component!=\"\"}))",
-                        "legendFormat": "{{label_kamiwaza_ai_component}}"
+                        "expr": "100 * max by (component) ((sum by (namespace, pod, container) (rate(container_cpu_usage_seconds_total{namespace=\"$namespace\", container!=\"\"}[$__rate_interval])) / on (namespace, pod, container) max by (namespace, pod, container) (kube_pod_container_resource_limits{namespace=\"$namespace\", resource=\"cpu\"})) * on (namespace, pod) group_left (component) max by (namespace, pod, component) (kamiwaza_extension_pod_labels{namespace=\"$namespace\", extension=\"$extension\", extension!=\"\", component!=\"\"}))",
+                        "legendFormat": "{{component}}"
                       }
                     },
                     "refId": "A",
@@ -3864,8 +3876,8 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "100 * max by (label_kamiwaza_ai_component) ((sum by (namespace, pod, container) (container_memory_working_set_bytes{namespace=\"$namespace\", container!=\"\"}) / on (namespace, pod, container) max by (namespace, pod, container) (kube_pod_container_resource_limits{namespace=\"$namespace\", resource=\"memory\"})) * on (namespace, pod) group_left (label_kamiwaza_ai_component) max by (namespace, pod, label_kamiwaza_ai_component) (kube_pod_labels{namespace=\"$namespace\", label_kamiwaza_ai_extension=\"$extension\", label_kamiwaza_ai_extension!=\"\", label_kamiwaza_ai_component!=\"\"}))",
-                        "legendFormat": "{{label_kamiwaza_ai_component}}"
+                        "expr": "100 * max by (component) ((sum by (namespace, pod, container) (container_memory_working_set_bytes{namespace=\"$namespace\", container!=\"\"}) / on (namespace, pod, container) max by (namespace, pod, container) (kube_pod_container_resource_limits{namespace=\"$namespace\", resource=\"memory\"})) * on (namespace, pod) group_left (component) max by (namespace, pod, component) (kamiwaza_extension_pod_labels{namespace=\"$namespace\", extension=\"$extension\", extension!=\"\", component!=\"\"}))",
+                        "legendFormat": "{{component}}"
                       }
                     },
                     "refId": "A",
@@ -4026,7 +4038,7 @@
             "spec": {
               "options": {
                 "mode": "markdown",
-                "content": "**Is Tomo answering members, and how are its models and tools doing?**\n\n- **Tomo installs** lists every install with its readiness and how many of its metrics targets Prometheus reaches. Click one, or pick it with **Tomo install**, to show it below.\n- **Selected install** is the operator's view of the extension, Tomo's own dependency probes, and the last hour of model and tool failures. A tile reads **Unknown** when the Tomo process that publishes it is down or has not been created; it never shows a healthy zero it could not observe.\n- **Failing components** lists every Tomo pod that is not ready and why. A component the operator has not created yet has no pod; the Tomo tile then reads **ComponentMissing**.\n- **Models** comes from Tomo's model-call audit log, so it names each model and keeps history across restarts. **Failures by reason** is live from Tomo's metrics, which carry the provider route but not the model.\n- **Turns** are member and task requests. Duration runs from when a worker starts the turn to when it finishes.\n- **Tools** counts first-party tools from Tomo's metrics, and connector tools from Tomo's capability receipts.\n\nMetrics need `tomo/connect-tomo.sh`, which connects every install: a scrape, and a datasource named **Tomo · <install>** that this dashboard selects with the install. That datasource reads only content-free columns: no message text, prompt, or member identity. Run the script again after installing, reinstalling, or removing Tomo.",
+                "content": "**Is Tomo answering members, and how are its models and tools doing?**\n\n- **Tomo installs** lists every install with its readiness and how many of its metrics targets Prometheus reaches. Click one, or pick it with **Tomo install**, to show it below.\n- **Selected install** is the operator's view of the extension, Tomo's own dependency probes, and the last hour of model and tool failures. A tile reads **Unknown** when the Tomo process that publishes it is down or has not been created; it never shows a healthy zero it could not observe.\n- **Failing components** lists every Tomo pod that is not ready and why. A component the operator has not created yet has no pod; the Tomo tile then reads **ComponentMissing**.\n- **Models** comes from Tomo's model-call audit log, so it names each model and keeps history across restarts. **Failures by reason** is live from Tomo's metrics, which carry the provider route but not the model.\n- **Turns** are member and task requests. Duration runs from when a worker starts the turn to when it finishes.\n- **Tools** counts first-party tools from Tomo's metrics, and connector tools from Tomo's capability receipts.\n\nRun `tomo/connect-tomo.sh` for metrics. The optional `--database --extension NAME` step provisions **Tomo · <namespace>/<install>** after database review. Before removing an install, run `--remove --extension NAME` with its source namespace and verify withdrawal. Repeating discovery does not remove connections.",
                 "code": {
                   "language": "plaintext",
                   "showLineNumbers": false,
@@ -4066,7 +4078,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "max by (pod, label_kamiwaza_ai_component, phase) (((kube_pod_status_ready{namespace=\"$namespace\", condition=\"false\"} == 1) unless on (namespace, pod) (kube_pod_status_phase{namespace=\"$namespace\", phase=\"Succeeded\"} == 1)) * on (namespace, pod) group_left (label_kamiwaza_ai_component) max by (namespace, pod, label_kamiwaza_ai_component) (kube_pod_labels{namespace=\"$namespace\", label_kamiwaza_ai_extension=\"$extension\", label_kamiwaza_ai_extension!=\"\", label_kamiwaza_ai_component!=\"\"}) * on (namespace, pod) group_left (phase) (kube_pod_status_phase{namespace=\"$namespace\"} == 1))",
+                        "expr": "max by (pod, component, phase) (((kube_pod_status_ready{namespace=\"$namespace\", condition=\"false\"} == 1) unless on (namespace, pod) (kube_pod_status_phase{namespace=\"$namespace\", phase=\"Succeeded\"} == 1)) * on (namespace, pod) group_left (component) max by (namespace, pod, component) (kamiwaza_extension_pod_labels{namespace=\"$namespace\", extension=\"$extension\", extension!=\"\", component!=\"\"}) * on (namespace, pod) group_left (phase) (kube_pod_status_phase{namespace=\"$namespace\"} == 1))",
                         "legendFormat": "",
                         "instant": true,
                         "range": false,
@@ -4088,7 +4100,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "max by (pod, waiting) (label_replace(kube_pod_container_status_waiting_reason{namespace=\"$namespace\"} == 1, \"waiting\", \"$1\", \"reason\", \"(.*)\")) and on (pod) ((kube_pod_status_ready{namespace=\"$namespace\", condition=\"false\"} == 1) unless on (namespace, pod) (kube_pod_status_phase{namespace=\"$namespace\", phase=\"Succeeded\"} == 1)) * on (namespace, pod) group_left (label_kamiwaza_ai_component) max by (namespace, pod, label_kamiwaza_ai_component) (kube_pod_labels{namespace=\"$namespace\", label_kamiwaza_ai_extension=\"$extension\", label_kamiwaza_ai_extension!=\"\", label_kamiwaza_ai_component!=\"\"})",
+                        "expr": "max by (pod, waiting) (label_replace(kube_pod_container_status_waiting_reason{namespace=\"$namespace\"} == 1, \"waiting\", \"$1\", \"reason\", \"(.*)\")) and on (pod) ((kube_pod_status_ready{namespace=\"$namespace\", condition=\"false\"} == 1) unless on (namespace, pod) (kube_pod_status_phase{namespace=\"$namespace\", phase=\"Succeeded\"} == 1)) * on (namespace, pod) group_left (component) max by (namespace, pod, component) (kamiwaza_extension_pod_labels{namespace=\"$namespace\", extension=\"$extension\", extension!=\"\", component!=\"\"})",
                         "legendFormat": "",
                         "instant": true,
                         "range": false,
@@ -4110,7 +4122,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "round(sum by (pod) (increase(kube_pod_container_status_restarts_total{namespace=\"$namespace\"}[1h]))) and on (pod) ((kube_pod_status_ready{namespace=\"$namespace\", condition=\"false\"} == 1) unless on (namespace, pod) (kube_pod_status_phase{namespace=\"$namespace\", phase=\"Succeeded\"} == 1)) * on (namespace, pod) group_left (label_kamiwaza_ai_component) max by (namespace, pod, label_kamiwaza_ai_component) (kube_pod_labels{namespace=\"$namespace\", label_kamiwaza_ai_extension=\"$extension\", label_kamiwaza_ai_extension!=\"\", label_kamiwaza_ai_component!=\"\"})",
+                        "expr": "round(sum by (pod) (increase(kube_pod_container_status_restarts_total{namespace=\"$namespace\"}[1h]))) and on (pod) ((kube_pod_status_ready{namespace=\"$namespace\", condition=\"false\"} == 1) unless on (namespace, pod) (kube_pod_status_phase{namespace=\"$namespace\", phase=\"Succeeded\"} == 1)) * on (namespace, pod) group_left (component) max by (namespace, pod, component) (kamiwaza_extension_pod_labels{namespace=\"$namespace\", extension=\"$extension\", extension!=\"\", component!=\"\"})",
                         "legendFormat": "",
                         "instant": true,
                         "range": false,
@@ -4132,7 +4144,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "max by (pod, last_exit) (label_replace(kube_pod_container_status_last_terminated_reason{namespace=\"$namespace\"} == 1, \"last_exit\", \"$1\", \"reason\", \"(.*)\")) and on (pod) ((kube_pod_status_ready{namespace=\"$namespace\", condition=\"false\"} == 1) unless on (namespace, pod) (kube_pod_status_phase{namespace=\"$namespace\", phase=\"Succeeded\"} == 1)) * on (namespace, pod) group_left (label_kamiwaza_ai_component) max by (namespace, pod, label_kamiwaza_ai_component) (kube_pod_labels{namespace=\"$namespace\", label_kamiwaza_ai_extension=\"$extension\", label_kamiwaza_ai_extension!=\"\", label_kamiwaza_ai_component!=\"\"})",
+                        "expr": "max by (pod, last_exit) (label_replace(kube_pod_container_status_last_terminated_reason{namespace=\"$namespace\"} == 1, \"last_exit\", \"$1\", \"reason\", \"(.*)\")) and on (pod) ((kube_pod_status_ready{namespace=\"$namespace\", condition=\"false\"} == 1) unless on (namespace, pod) (kube_pod_status_phase{namespace=\"$namespace\", phase=\"Succeeded\"} == 1)) * on (namespace, pod) group_left (component) max by (namespace, pod, component) (kamiwaza_extension_pod_labels{namespace=\"$namespace\", extension=\"$extension\", extension!=\"\", component!=\"\"})",
                         "legendFormat": "",
                         "instant": true,
                         "range": false,
@@ -4144,9 +4156,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "joinByField",
+                  "kind": "Transformation",
+                  "group": "joinByField",
                   "spec": {
-                    "id": "joinByField",
                     "options": {
                       "byField": "pod",
                       "mode": "outer"
@@ -4154,13 +4166,13 @@
                   }
                 },
                 {
-                  "kind": "filterFieldsByName",
+                  "kind": "Transformation",
+                  "group": "filterFieldsByName",
                   "spec": {
-                    "id": "filterFieldsByName",
                     "options": {
                       "include": {
                         "names": [
-                          "label_kamiwaza_ai_component",
+                          "component",
                           "phase",
                           "waiting",
                           "Value #C",
@@ -4172,13 +4184,13 @@
                   }
                 },
                 {
-                  "kind": "organize",
+                  "kind": "Transformation",
+                  "group": "organize",
                   "spec": {
-                    "id": "organize",
                     "options": {
                       "excludeByName": {},
                       "indexByName": {
-                        "label_kamiwaza_ai_component": 0,
+                        "component": 0,
                         "phase": 1,
                         "waiting": 2,
                         "Value #C": 3,
@@ -4186,7 +4198,7 @@
                         "pod": 5
                       },
                       "renameByName": {
-                        "label_kamiwaza_ai_component": "Component",
+                        "component": "Component",
                         "phase": "Phase",
                         "waiting": "Waiting",
                         "Value #C": "Restarts (1h)",
@@ -4375,7 +4387,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "count by (name) (label_replace((kube_pod_status_ready{namespace=\"$namespace\", condition=\"true\"} == 1) * on (namespace, pod) group_left (label_kamiwaza_ai_extension) max by (namespace, pod, label_kamiwaza_ai_extension) (kube_pod_labels{namespace=\"$namespace\", label_kamiwaza_ai_extension!=\"\"}), \"name\", \"$1\", \"label_kamiwaza_ai_extension\", \"(.*)\"))",
+                        "expr": "count by (name) (label_replace((kube_pod_status_ready{namespace=\"$namespace\", condition=\"true\"} == 1) * on (namespace, pod) group_left (extension) max by (namespace, pod, extension) (kamiwaza_extension_pod_labels{namespace=\"$namespace\", extension!=\"\"}), \"name\", \"$1\", \"extension\", \"(.*)\"))",
                         "legendFormat": "",
                         "instant": true,
                         "range": false,
@@ -4397,7 +4409,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "count by (name) (label_replace(max by (namespace, pod, label_kamiwaza_ai_extension) (kube_pod_labels{namespace=\"$namespace\", label_kamiwaza_ai_extension!=\"\"}) and on (namespace, pod) (kube_pod_status_phase{namespace=\"$namespace\", phase=~\"Pending|Running\"} == 1), \"name\", \"$1\", \"label_kamiwaza_ai_extension\", \"(.*)\"))",
+                        "expr": "count by (name) (label_replace(max by (namespace, pod, extension) (kamiwaza_extension_pod_labels{namespace=\"$namespace\", extension!=\"\"}) and on (namespace, pod) (kube_pod_status_phase{namespace=\"$namespace\", phase=~\"Pending|Running\"} == 1), \"name\", \"$1\", \"extension\", \"(.*)\"))",
                         "legendFormat": "",
                         "instant": true,
                         "range": false,
@@ -4419,7 +4431,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum by (name) (label_replace(up{job=\"tomo\"}, \"name\", \"$1\", \"extension\", \"(.*)\"))",
+                        "expr": "sum by (name) (label_replace(up{job=\"tomo\", namespace=\"$namespace\"}, \"name\", \"$1\", \"extension\", \"(.*)\"))",
                         "legendFormat": "",
                         "instant": true,
                         "range": false,
@@ -4431,9 +4443,9 @@
               ],
               "transformations": [
                 {
-                  "kind": "joinByField",
+                  "kind": "Transformation",
+                  "group": "joinByField",
                   "spec": {
-                    "id": "joinByField",
                     "options": {
                       "byField": "name",
                       "mode": "outer"
@@ -4441,9 +4453,9 @@
                   }
                 },
                 {
-                  "kind": "filterByValue",
+                  "kind": "Transformation",
+                  "group": "filterByValue",
                   "spec": {
-                    "id": "filterByValue",
                     "options": {
                       "type": "include",
                       "match": "any",
@@ -4460,9 +4472,9 @@
                   }
                 },
                 {
-                  "kind": "filterFieldsByName",
+                  "kind": "Transformation",
+                  "group": "filterFieldsByName",
                   "spec": {
-                    "id": "filterFieldsByName",
                     "options": {
                       "include": {
                         "names": [
@@ -4479,9 +4491,9 @@
                   }
                 },
                 {
-                  "kind": "organize",
+                  "kind": "Transformation",
+                  "group": "organize",
                   "spec": {
-                    "id": "organize",
                     "options": {
                       "excludeByName": {},
                       "indexByName": {

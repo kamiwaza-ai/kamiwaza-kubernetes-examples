@@ -44,15 +44,9 @@ adminPolicy:
     # Replace this example with prefixes from the selected image inventory.
     allowedRepositoryPrefixes:
       - registry.example.com/kamiwaza/
-    # The Secret the administrator creates in the platform namespace. No
-    # registry credential belongs in a values file.
+    # Only the signer in the manager namespace uses this infrastructure credential here.
     pullSecretNames:
       - kamiwaza-image-pull
-  # The Secret that holds the signed license file. Remove this block only for
-  # an application build that does not enforce a license.
-  license:
-    secretName: kamiwaza-license
-    fileKey: license.lic
   extensions:
     platformNamespace: kamiwaza-examples
     runtimeNamespace: kamiwaza-examples
@@ -61,4 +55,3 @@ adminPolicy:
   operations:
     adoptionAllowed: false
     deleteAllAllowed: false
-    genericSecretRotationAllowed: false

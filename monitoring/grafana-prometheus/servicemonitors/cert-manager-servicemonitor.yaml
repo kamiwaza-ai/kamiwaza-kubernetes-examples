@@ -26,7 +26,8 @@ spec:
       app.kubernetes.io/name: cert-manager
       app.kubernetes.io/component: controller
   endpoints:
-    - port: tcp-prometheus-servicemonitor
+    # This is the controller Service port name, not the container port.
+    - port: http-metrics
       honorLabels: true
       path: /metrics
       interval: 60s

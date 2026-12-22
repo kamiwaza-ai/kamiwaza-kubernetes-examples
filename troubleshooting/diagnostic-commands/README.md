@@ -1,6 +1,6 @@
 # Diagnostic commands
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> [The revised diagnostics detected an existing readiness failure and one restart warning.](../../VERIFICATION.md#diagnostics)
 
 **Scenario:** read-only diagnostic commands for a Kamiwaza platform that the Kamiwaza Platform Operator manages. Run `kamiwaza-diagnostics.sh` for a full report, or use single commands from this reference.
 
@@ -9,18 +9,24 @@
 ## Prerequisites
 
 - A platform installed through Helm, as in the [operator quickstart](../../operator/quickstart/).
+- Bash, `jq` and GNU `timeout` for the diagnostic script. Reads have a 15-second request limit. Database probes have a 20-second wall-clock limit with a 5-second kill grace period.
 - `kubectl` read access to the platform and operator namespaces, including Services and EndpointSlices. The etcd and PostgreSQL checks also need `pods/exec` in the platform namespace.
 
 ```bash
-export NS=kamiwaza                 # namespace of the KamiwazaPlatform
-export OPERATOR_NS=kamiwaza-system # namespace of the operator release
-export PLATFORM="$(kubectl -n "${NS}" get kamiwazaplatforms.platform.kamiwaza.ai -o jsonpath='{.items[0].metadata.name}')"
+export NS=kamiwaza-examples
+export OPERATOR_NS=kamiwaza-examples-system
+export PLATFORM=kamiwaza
+export EXPECTED_CONTEXT="${EXPECTED_CONTEXT:?Set the kubectl context from the approved installation record}"
 ```
+
+Match these quickstart values to the selected installation record before running diagnostics. Without `KAMIWAZA_PLATFORM`, the script requires exactly one platform in the selected namespace.
 
 ## Quick start
 
 ```bash
 chmod +x troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh
+# The script uses the current kubectl context.
+test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
 KAMIWAZA_NAMESPACE="${NS}" OPERATOR_NAMESPACE="${OPERATOR_NS}" KAMIWAZA_PLATFORM="${PLATFORM}" \
   ./troubleshooting/diagnostic-commands/kamiwaza-diagnostics.sh
 ```
@@ -111,14 +117,16 @@ kubectl -n "${NS}" port-forward svc/core-raycluster-head-svc 8265:8265
 
 ### PostgreSQL
 
+For the database and etcd probes below, GNU `timeout` bounds each full command. Exit 124 means timeout; 137 can indicate forced termination. Neither proves dependency health.
+
 The Core database is StatefulSet `core-postgres`, user `core`, database `kamiwaza`. Keycloak has its own StatefulSet, `keycloak-postgres`.
 
 ```bash
 kubectl -n "${NS}" get pods -l 'app.kubernetes.io/name in (core-postgres,keycloak-postgres)'
-kubectl -n "${NS}" exec core-postgres-0 -c postgres -- pg_isready -U core -d kamiwaza
+timeout -k 5s 20s kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "${NS}" exec core-postgres-0 -c postgres -- pg_isready -U core -d kamiwaza
 
 # Long-running queries.
-kubectl -n "${NS}" exec core-postgres-0 -c postgres -- psql -U core -d kamiwaza -c \
+timeout -k 5s 20s kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "${NS}" exec core-postgres-0 -c postgres -- psql -U core -d kamiwaza -c \
   "SELECT pid, now() - query_start AS duration, left(query, 80) FROM pg_stat_activity WHERE state = 'active' AND query NOT LIKE '%pg_stat%' ORDER BY duration DESC LIMIT 5;"
 ```
 
@@ -127,9 +135,9 @@ kubectl -n "${NS}" exec core-postgres-0 -c postgres -- psql -U core -d kamiwaza 
 etcd uses mutual TLS. The container sets `ETCDCTL_ENDPOINTS`, `ETCDCTL_CACERT`, `ETCDCTL_CERT`, and `ETCDCTL_KEY`, so `etcdctl` works without flags.
 
 ```bash
-kubectl -n "${NS}" exec core-etcd-0 -c etcd -- etcdctl endpoint health
-kubectl -n "${NS}" exec core-etcd-0 -c etcd -- etcdctl endpoint status --cluster --write-out=table
-kubectl -n "${NS}" exec core-etcd-0 -c etcd -- etcdctl member list --write-out=table
+timeout -k 5s 20s kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "${NS}" exec core-etcd-0 -c etcd -- etcdctl endpoint health
+timeout -k 5s 20s kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "${NS}" exec core-etcd-0 -c etcd -- etcdctl endpoint status --cluster --write-out=table
+timeout -k 5s 20s kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "${NS}" exec core-etcd-0 -c etcd -- etcdctl member list --write-out=table
 ```
 
 ### Keycloak
@@ -154,7 +162,7 @@ kubectl -n "${NS}" logs deployment/frontend -c frontend --tail=50
 
 The operator owns Envoy and its Service. Ready endpoints confirm a backend
 exists, not that public DNS, TLS, or authorization works. Those checks belong
-to the [public access guide](../../networking/gateway-api-external-access/).
+to the [service access guide](../../networking/external-access/#verify-public-access).
 
 ```bash
 kubectl -n "${NS}" get service kamiwaza-envoy
@@ -193,7 +201,7 @@ kubectl -n "${NS}" get kamiwazaplatform "${PLATFORM}" \
 
 ## Verification
 
-Run the script on a healthy platform. Expect `[OK] <platform> Ready=True/AllComponentsReady`, `[OK] all enabled components Ready`, and exit code `0`.
+Run the script on a healthy platform. Expect `[OK] <platform> Ready at current generation` and `[OK] all reported components Ready, ExternalReady or disabled by plan`. Record the exit status and the summary. A nonzero status means errors. Zero can still include warnings; record and investigate each warning separately.
 
 ## Notes
 

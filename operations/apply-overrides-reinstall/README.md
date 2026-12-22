@@ -1,10 +1,10 @@
 # Apply configuration changes, reinstall, and uninstall
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> [Settings matched after rollback. A separate development installation passed the retained-data reinstall and sign-in checks.](../../VERIFICATION.md#configuration-and-reinstall)
 
 Change the configuration of a running platform, reinstall it, or uninstall it.
 Helm is the complete install interface (ADR-0066). Every change goes through
-one of the three quickstart releases.
+one of the two quickstart releases.
 
 **Tags:** #operations #helm #day2 #install #uninstall
 
@@ -15,7 +15,7 @@ one of the three quickstart releases.
 | 1       | `kamiwaza-platform-operator` | `kamiwaza-examples-system` | Manager, RBAC, CRDs, and the immutable admin policy      |
 | 2       | `kamiwaza-platform`          | `kamiwaza-examples`        | The `KamiwazaPlatform` spec: domain, components, scaling |
 
-Each release takes the quickstart values file first and your overlay last.
+Use the exact installed chart and current values for the selected release.
 Helm merges maps and replaces lists, so an overlay list must restate every
 entry it keeps.
 
@@ -32,100 +32,78 @@ reconcile. See [drift repair](../../operator/drift-repair/).
 
 ## 1. Preview the change
 
+Set `COMPARE` to the absolute path of [compare-release.py](compare-release.py). Use standard-library Python 3, Bash, `jq` and the exact installed chart package. Work in an exclusive change window. Confirm release name, namespace, chart version and deployed revision against the installation record. Choose **one** target per review. From the independent record set `EXPECTED_CONTEXT`, `EXPECTED_REVISION`, and `OLD_UID` for the platform or `MANAGER_NS_UID` and `MANAGER_RECORD` (original `manager.json`) for the operator namespace. Use a private directory outside the checkout because the render and diff may contain sensitive values.
+
 ```bash
-helm template kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  "${chart_version_args[@]}" \
-  --namespace kamiwaza-examples \
-  --values ../../operator/quickstart/platform-values.local.yaml \
-  --values platform-overrides.yaml \
-  --show-only templates/kamiwazaplatform.yaml |
-  kubectl diff --server-side -f -
+set -euo pipefail
+umask 077
+work=$(mktemp -d)
+case "${TARGET:?Set operator or platform}" in
+  operator) release=kamiwaza-platform-operator; ns=kamiwaza-examples-system ;;
+  platform) release=kamiwaza; ns=kamiwaza-examples ;;
+  *) exit 1 ;;
+esac
+revision() {
+  test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}" || return 1
+  if [[ $release == kamiwaza ]]; then
+    test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$ns" get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}')" = "${OLD_UID:?}" || return 1
+  else
+    local live_uid
+    live_uid=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$ns" get deployment kamiwaza-platform-operator -o jsonpath='{.metadata.uid}') || return 1
+    jq -e --arg c "$EXPECTED_CONTEXT" --arg ns "$ns" --arg n "${MANAGER_NS_UID:?}" --arg uid "${live_uid:?}" '
+      .context==$c and .namespace==$ns and .namespaceUID==$n and .release=="kamiwaza-platform-operator" and .deploymentUID==$uid' \
+      "${MANAGER_RECORD:?Select the approved original manager.json}" >/dev/null || return 1
+    test "$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s get namespace "$ns" -o jsonpath='{.metadata.uid}')" = "${MANAGER_NS_UID:?}" || return 1
+  fi
+  helm --kube-context "${EXPECTED_CONTEXT:?}" status "$release" -n "$ns" -o json |
+    jq -er 'select(.info.status=="deployed") | .version'
+}
+before=$(revision)
+test "$before" = "${EXPECTED_REVISION:?Set the recorded release revision}"
+helm --kube-context "${EXPECTED_CONTEXT:?}" get values "$release" -n "$ns" --revision "$before" -o yaml >"$work/current.yaml"
+helm --kube-context "${EXPECTED_CONTEXT:?}" get manifest "$release" -n "$ns" --revision "$before" >"$work/live.yaml"
+cp "${OVERLAY:?Set the reviewed overlay path}" "$work/change.yaml"
+args=("$release" "${CHART:?Set the exact installed chart path}" -n "$ns" -f "$work/current.yaml" -f "$work/change.yaml")
+helm --kube-context "${EXPECTED_CONTEXT:?}" template "${args[@]}" --is-upgrade --no-hooks >"$work/ordinary.yaml"
+helm --kube-context "${EXPECTED_CONTEXT:?}" template "${args[@]}" --is-upgrade >"$work/next.yaml"
+helm --kube-context "$EXPECTED_CONTEXT" get hooks "$release" -n "$ns" --revision "$before" >"$work/hooks.yaml"
+python3 "${COMPARE:?}" "$work"
 ```
 
-Helm validates the values against the platform chart schema. The schema
-comes from the served CRD, so Helm refuses a field the operator does not
-serve.
+Inspect both `live.diff` and `hooks.diff` privately. Never copy them to a terminal log. Review the **entire** release diff. Stop on unrelated changes to policy, scope, issuer, pins, pull Secrets, workloads or storage. Any changed policy needs a new `adminPolicy.revision`. Do not change the reviewed inputs between preview and upgrade. Repeat this procedure if another revision intervenes.
 
 ## 2. Apply a platform change
 
 ```bash
-helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  "${chart_version_args[@]}" \
-  --namespace kamiwaza-examples \
-  --values ../../operator/quickstart/platform-values.local.yaml \
-  --values platform-overrides.yaml \
-  --timeout=5m
-kubectl -n kamiwaza-examples wait --for=condition=Ready \
-  kamiwazaplatform/kamiwaza --timeout=30m
-helm test kamiwaza --namespace kamiwaza-examples --timeout 35m
+test "$release" = kamiwaza
+test "$(revision)" = "${before:?}"
+helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade "${args[@]}" --timeout=5m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "$ns" wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=30m
+helm --kube-context "${EXPECTED_CONTEXT:?}" test kamiwaza --namespace "$ns" --timeout 35m
 ```
-
-`helm upgrade` returns before the operator converges. `helm test` waits for
-`Ready=True` at the current `observedGeneration`.
 
 ## 3. Apply an administrator policy change
 
-The admin policy is immutable inside one manager revision. A change rolls the
-manager. Bump `adminPolicy.revision` with every policy change.
+Use the operator preview from step 1, not the platform preview.
 
 ```bash
-helm upgrade kamiwaza-platform-operator \
-  "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  "${chart_version_args[@]}" \
-  --namespace kamiwaza-examples-system \
-  --values ../../operator/quickstart/operator-values.local.yaml \
-  --values operator-overrides.yaml \
-  --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
-  --set-json 'image.pullSecrets=["kamiwaza-image-pull"]' \
-  --rollback-on-failure \
-  --timeout=10m
-kubectl -n kamiwaza-examples-system rollout status \
-  deployment/kamiwaza-platform-operator --timeout=5m
+test "$release" = kamiwaza-platform-operator
+test "$(revision)" = "${before:?}"
+helm --kube-context "${EXPECTED_CONTEXT:?}" upgrade "${args[@]}" --rollback-on-failure --timeout=10m
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "$ns" rollout status deployment/kamiwaza-platform-operator --timeout=5m
 ```
 
 A chart version change follows [chart upgrades](../../operator/chart-upgrades/).
 
 ## 4. Reinstall the platform
 
-Uninstall the platform release, wait for the finalizer, then install it again. The
-quickstart sets `deletionPolicy: RetainData`, so volumes and generated
-credentials stay, and the new platform adopts them.
+Follow [deletion and retention](../../operator/deletion/) instead of uninstalling from the quickstart defaults. Before removing the platform, confirm the live UID, cluster ID, release revisions and `RetainData` policy against your installation record. Stop on any mismatch. Capture the retained resources, database identities and a tested [backup](../backup-restore/).
 
-```bash
-helm uninstall kamiwaza --namespace kamiwaza-examples
-kubectl -n kamiwaza-examples wait --for=delete \
-  kamiwazaplatform/kamiwaza --timeout=15m
-kubectl -n kamiwaza-examples get pvc
-
-helm upgrade --install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  "${chart_version_args[@]}" \
-  --namespace kamiwaza-examples \
-  --values ../../operator/quickstart/platform-values.local.yaml \
-  --timeout=5m
-helm test kamiwaza --namespace kamiwaza-examples --timeout 35m
-```
-
-The platform is unavailable from the uninstall until `helm test` passes. For
-the full retention checks, see
-[deletion and retention](../../operator/deletion/).
+For recovery, use the recorded chart version and **all** the effective platform values, including the step 2 overlay. Store those inputs securely outside the checkout. The platform remains unavailable until the current-generation Helm test passes. Compare the retained identities and check sign-in before accepting recovery.
 
 ## 5. Uninstall
 
-Uninstall in reverse order. Wait for the platform finalizer before you remove
-the operator release.
-
-```bash
-helm uninstall kamiwaza --namespace kamiwaza-examples
-kubectl -n kamiwaza-examples wait --for=delete \
-  kamiwazaplatform/kamiwaza --timeout=15m
-helm uninstall kamiwaza-platform-operator --namespace kamiwaza-examples-system
-```
-
-The operator release keeps its CRDs and every custom resource. Retained PVCs and Secrets
-stay until you delete them.
-
-**Warning:** Deleting a retained PVC permanently deletes its data. Take a
-[backup](../backup-restore/) first.
+For permanent removal, use the same [guarded procedure](../../operator/deletion/) through the retention checks. Stop before reinstalling. Leave the manager running until every finalizer completes. Remove it only if no other installation depends on it. Do not remove the namespace, retained claims or Secrets as part of this procedure.
 
 ## Extensions
 
@@ -138,11 +116,11 @@ renders the workloads again. See
 ## Verification
 
 ```bash
-helm list -n kamiwaza-examples
-helm list -n kamiwaza-examples-system
-kubectl -n kamiwaza-examples get kamiwazaplatform kamiwaza \
+helm --kube-context "${EXPECTED_CONTEXT:?}" list -n kamiwaza-examples
+helm --kube-context "${EXPECTED_CONTEXT:?}" list -n kamiwaza-examples-system
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get kamiwazaplatform kamiwaza \
   -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.reason}{"\n"}{end}'
-kubectl -n kamiwaza-examples get deploy,sts
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n kamiwaza-examples get deploy,sts
 ```
 
 - The release shows a new revision.

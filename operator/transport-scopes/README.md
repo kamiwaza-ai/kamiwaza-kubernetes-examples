@@ -1,6 +1,6 @@
 # Transport under a strict and a relaxed scope
 
-> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+> [A Kind lab verified bounded and all-namespace scopes, tenant authorization, cross-namespace traffic denial and two-step narrowing.](../../VERIFICATION.md#transport-scopes)
 
 **Scenario:** the same transport contract on two installations that differ only in how much the manager may see — one namespace, or the whole cluster. Namespace scope and transport policy are separate decisions that have to agree, and this directory is where they meet.
 
@@ -23,11 +23,18 @@ Because a `BackendTLSPolicy` certificate-authority reference is **namespace-loca
 
 A cross-namespace copy cannot carry an owner reference, so it carries the platform UID, the policy revision, and the content digest instead, with deterministic field ownership. The root finalizer prunes it when the namespace or the platform leaves scope — which means **removing a namespace from the approved list is a deletion**, not a no-op.
 
+The operator can delete only what its grant still reaches. Narrow a namespace out in two policy revisions:
+
+1. Remove it from `trust.targetNamespaces` and keep it in `manager.watchNamespaces` and `adminPolicy.allowedTargetNamespaces`. Wait until the platform reports `Ready=True` at the new revision and the namespace no longer holds the copy.
+2. Remove it from the watch and approved lists.
+
+If one revision removes all three, the grant leaves before the prune runs. The copy stays, and the platform reports advisory `TrustDistributionRetained` with the namespace and the cleanup steps. Restoring the grant for one revision lets the operator prune it.
+
 ## What does not widen with the scope
 
 Three things, and they are the reason a relaxed scope is a defensible choice rather than a loose one:
 
-- **Authority keys.** They exist only in exact-name Secrets in the manager namespace (`kamiwaza-<namespace>-<platform>-client-authority` and `kamiwaza-<namespace>-<platform>-server-authority`), read through the API by the isolated signer. A target-namespace administrator cannot read or mount one at any scope, and the policy has no field that would let them.
+- **Authority keys.** They exist only in exact-name Secrets in the manager namespace (`kamiwaza-<namespace>-<platform>-client-authority` and `kamiwaza-<namespace>-<platform>-server-authority`), read through the API by the isolated signer. In strict co-location, a namespace administrator can access manager authority. Use only trusted administrators and workloads in that namespace. To isolate tenant administrators, put the manager in a separate namespace and deny tenant access there.
 - **Identity verification.** Trust-domain membership is not authorization. A hop that requires a workload identity names the exact identities it accepts, an empty accepted set is invalid rather than permissive, and there is no "anything in this trust domain" value for a wider cache to unlock.
 - **Secret mutation.** With `watchAnyNamespace: true` the cache is cluster-wide and non-sensitive target rules become a ClusterRole, but Secret mutation stays in namespaced Roles limited to the approved targets.
 
@@ -89,28 +96,51 @@ The chart refuses rather than picking one, because either choice would be an aut
 
 ## Verification
 
+Use the recorded layout and manager namespace. Run `kubectl auth whoami -o json` in the tenant administrator's authenticated context. Record the username and all effective groups privately. Do not substitute a default ServiceAccount.
+
+Return to the administrator context authorized to impersonate that principal. Set `TENANT_NS` to the namespace that the principal administers. Verify a known permission there before you count any denials. Repeat for each tenant.
+
 ```bash
-# Which scope the platform believes it is in, and which policy revision said so.
-kubectl -n kamiwaza-examples get kamiwazaplatform kamiwaza \
-  -o jsonpath='{.status.controllerNamespace}{"\t"}{.status.watchAnyNamespace}{"\t"}{.status.adminPolicyRevision}{"\n"}'
-
-# One distribution per approved namespace, under one name, with the digest and
-# revision that produced it.
-for namespace in kamiwaza-examples kamiwaza-examples-tenant; do
-  kubectl -n "${namespace}" get configmap kamiwaza-trust-bundle \
-    -o jsonpath='{.metadata.namespace}{"\t"}{.metadata.labels.transport\.kamiwaza\.ai/bundle-digest}{"\t"}{.metadata.annotations.transport\.kamiwaza\.ai/policy-revision}{"\n"}' 2>/dev/null
+set -euo pipefail
+platform_ns=kamiwaza-examples
+targets=("$platform_ns")
+case "${LAYOUT:?Select same, bounded or all}" in
+  same) manager_ns=$platform_ns ;;
+  bounded|all) manager_ns=${MANAGER_NAMESPACE:?}; test "$manager_ns" != "$platform_ns"
+    targets+=(kamiwaza-examples-tenant) ;;
+  *) exit 1 ;;
+esac
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$platform_ns" get kamiwazaplatform kamiwaza -o json |
+  jq -e --arg ns "$manager_ns" '.status.controllerNamespace==$ns'
+for namespace in "${targets[@]}"; do
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$namespace" get configmap kamiwaza-trust-bundle -o json |
+    jq -er '[.metadata.namespace,.metadata.labels["transport.kamiwaza.ai/bundle-digest"],
+      .metadata.annotations["transport.kamiwaza.ai/policy-revision"]] | @tsv'
 done
-
-# The authority keys are not in a target namespace. The first command must
-# print "no". The second command must print nothing.
-kubectl auth can-i --as=system:serviceaccount:kamiwaza-examples:default \
-  get secrets -n kamiwaza-examples-system
-kubectl -n kamiwaza-examples get secrets -o name | grep -E -- '-(client|server)-authority$'
-
-# The signer lives in the manager namespace, named for its platform.
-kubectl -n kamiwaza-examples-system get deployment,service \
-  -l app.kubernetes.io/name=transport-signer
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$manager_ns" get deployment,service -l app.kubernetes.io/name=transport-signer
 ```
+
+Compare every digest and revision with the approved distribution. In `same`, the authority Secrets reside alongside the platform. This layout does **not** isolate namespace administrators. Only for separate placement, set the Bash array `tenant` to `--as=USER` and one `--as-group=GROUP` per effective group, including inherited groups. Require `no` for each check. An error is not denial evidence.
+
+```bash
+set -euo pipefail
+test "$manager_ns" != "$platform_ns"
+: "${tenant[0]:?Set the actual impersonation flags}"
+: "${TENANT_NS:?Set the namespace administered by the tenant}"
+test "$TENANT_NS" != "$manager_ns"
+control=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s auth can-i "${tenant[@]}" create deployments.apps -n "$TENANT_NS")
+test "$control" = yes
+for access in 'list secrets' 'watch secrets' 'create pods' 'create deployments.apps'   "get secrets/kamiwaza-${platform_ns}-kamiwaza-client-authority"   "get secrets/kamiwaza-${platform_ns}-kamiwaza-server-authority"; do
+  read -r verb resource <<<"$access"
+  rc=0
+  result=$(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s auth can-i "${tenant[@]}" "$verb" "$resource" -n "$manager_ns") || rc=$?
+  test "$rc" -eq 1 && test "$result" = no || exit 1
+done
+```
+
+Repeat the six checks against the other tenant's namespace. Use that tenant's namespace for `-n`, not for the impersonation flags. Review the full grants in each namespace for indirect workload creation, impersonation and access to manager credentials.
+
+An incomplete rules review or a failed positive control invalidates the result. These checks test Kubernetes authorization, not network traffic or application tenant membership.
 
 ## On an installation that has not migrated
 

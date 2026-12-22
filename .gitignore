@@ -1,9 +1,10 @@
 .DS_Store
 tmp/
 
+# Private site values
+operator-values.local.yaml
+platform-values.local.yaml
+
 # Python bytecode
 __pycache__/
 *.pyc
-
-# openssl serial files (demo PKI build artifacts)
-*.srl

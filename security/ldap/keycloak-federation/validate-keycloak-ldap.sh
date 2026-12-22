@@ -1,12 +1,8 @@
 #!/usr/bin/env bash
 # Validate Keycloak LDAP federation matches manifest (post-apply checks).
 #
-# Requires: bash, curl, jq
-# Uses same env as apply-keycloak-ldap.sh (KEYCLOAK_URL, KEYCLOAK_ADMIN_PASSWORD, etc.)
-#
-# Usage:
-#   ./validate-keycloak-ldap.sh
-#   KEYCLOAK_URL=https://localhost:8443 KEYCLOAK_INSECURE_TLS=1 ./validate-keycloak-ldap.sh
+# Requires Bash, curl 7.84+ and jq. Follow the verified transport and
+# credential procedure in ../docs/OPERATOR_GUIDE.md before running.
 
 set -euo pipefail
 
@@ -14,7 +10,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=/dev/null
 source "${ROOT}/keycloak-declarative-common.sh"
 
-kc_decl_load_env apply
+kc_decl_load_env validate
 
 require_cmd curl
 require_cmd jq
@@ -56,7 +52,7 @@ fi
 
 echo ""
 echo "== User federation mappers"
-if verify_federation_mappers_present "$TOKEN" "$LDAP_CID"; then
+if verify_federation_mappers "$TOKEN" "$LDAP_CID"; then
   while IFS= read -r row; do
     [[ -z $row ]] && continue
     fname="$(echo "$row" | jq -r .file)"
@@ -70,7 +66,7 @@ fi
 echo ""
 echo "== Provider is read-only federation"
 LDAP_JSON="$(kc_curl -sS -f "$(kc_admin_api)/realms/$(realm_name)/components/${LDAP_CID}" \
-  -H "Authorization: Bearer ${TOKEN}")"
+  -H @<(printf 'Authorization: Bearer %s\n' "$TOKEN"))"
 edit_mode="$(echo "$LDAP_JSON" | jq -r '(.config.editMode // [])[0] // empty')"
 sync_registrations="$(echo "$LDAP_JSON" | jq -r '(.config.syncRegistrations // [])[0] // empty')"
 bind_dn="$(echo "$LDAP_JSON" | jq -r '(.config.bindDn // [])[0] // empty')"
@@ -86,10 +82,13 @@ else
   echo "FAIL: syncRegistrations='${sync_registrations}' (expected false)" >&2
   fail=1
 fi
-case "$bind_dn" in
-cn=federation-reader,*) echo "OK: bindDn is the read-only federation account" ;;
-*) echo "WARN: bindDn='${bind_dn}' is not the read-only federation account" >&2 ;;
-esac
+expected_dn=$(jq -er '.config.bindDn[0] | strings | select(length > 0)' "$DECL_ROOT/$(mnf '.ldap_provider.config_file')")
+if [[ $bind_dn == "$expected_dn" ]]; then
+  echo "OK: bindDn matches the configured federation reader"
+else
+  echo "FAIL: bindDn differs from the configured federation reader" >&2
+  fail=1
+fi
 
 echo ""
 echo "== Synchronization is bounded"
@@ -98,20 +97,17 @@ echo "== Synchronization is bounded"
 # return an arbitrary number of entries. Asserting the bounds here is the point
 # of a validator — configuring them and never checking is how they get dropped
 # by a later edit without anyone noticing.
-for bound in pagination:true batchSizeForSync: connectionTimeout: readTimeout:; do
-  key="${bound%%:*}"
-  want="${bound#*:}"
-  got="$(echo "$LDAP_JSON" | jq -r "(.config.${key} // [])[0] // empty")"
-  if [[ -z $got ]]; then
-    echo "FAIL: ${key} is unset (synchronization would be unbounded)" >&2
-    fail=1
-  elif [[ -n $want && $got != "$want" ]]; then
-    echo "FAIL: ${key}='${got}' (expected ${want})" >&2
-    fail=1
-  else
-    echo "OK: ${key}=${got}"
-  fi
-done
+approved="$DECL_ROOT/$(mnf '.ldap_provider.config_file')"
+if ! jq -e --slurpfile expected "$approved" '
+  .config as $live | $live.pagination == ["true"] and
+    all(("batchSizeForSync", "connectionTimeout", "readTimeout");
+      . as $key | $live[$key] == $expected[0].config[$key] and
+      ($live[$key] | type == "array" and length == 1 and (.[0] | type == "string" and test("^[1-9][0-9]*$"))))' <<<"$LDAP_JSON" >/dev/null; then
+  echo "FAIL: pagination or synchronization limits differ from approved values" >&2
+  fail=1
+else
+  echo "OK: pagination and synchronization limits match"
+fi
 
 echo ""
 echo "== Group -> realm role mappings"
@@ -122,38 +118,7 @@ else
 fi
 
 echo ""
-echo "== Federated user sample (alice — demo user from examples)"
-USERS_JSON="$(kc_curl -sS -G "$(kc_admin_api)/realms/$(realm_name)/users" \
-  -H "Authorization: Bearer ${TOKEN}" \
-  --data-urlencode "username=alice" \
-  --data-urlencode "exact=true")"
-cnt="$(echo "$USERS_JSON" | jq 'length')"
-if [[ $cnt -ge 1 ]]; then
-  echo "OK: user 'alice' present in realm ($(echo "$USERS_JSON" | jq -r '.[0].id'))"
-  fed="$(echo "$USERS_JSON" | jq -r '.[0].federationLink // empty')"
-  if [[ -n $fed ]]; then
-    echo "OK: alice has federationLink=${fed}"
-  else
-    echo "WARN: alice has no federationLink (may be local user or different Keycloak version shape)" >&2
-  fi
-else
-  echo "WARN: user 'alice' not found — ensure the ldap-bootstrap-import Job finished, then run a Keycloak user sync" >&2
-fi
-
-echo ""
-if command -v kubectl >/dev/null 2>&1; then
-  if kubectl get job -n ldap ldap-bootstrap-import >/dev/null 2>&1; then
-    echo "== Kubernetes Job ldap-bootstrap-import"
-    succeeded="$(kubectl get job -n ldap ldap-bootstrap-import -o jsonpath='{.status.succeeded}' 2>/dev/null || true)"
-    if [[ ${succeeded:-0} == "1" ]]; then
-      # The Job proves the federation bind account is read-only before it
-      # succeeds, so a completed Job is that proof.
-      echo "OK: job succeeded (completionTime=$(kubectl get job -n ldap ldap-bootstrap-import -o jsonpath='{.status.completionTime}'))"
-    else
-      echo "WARN: job .status.succeeded=${succeeded:-unset} (expected 1 when the last run finished cleanly)" >&2
-    fi
-  fi
-fi
+verify_fixture_users "$TOKEN" "$LDAP_CID" || fail=1
 
 if [[ $fail -ne 0 ]]; then
   echo "" >&2

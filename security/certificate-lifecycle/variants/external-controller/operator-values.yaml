@@ -40,13 +40,11 @@ adminPolicy:
   images:
     requireDigests: true
     allowedRepositoryPrefixes:
-      - ghcr.io/kamiwaza-internal/
+      - registry.example.invalid/
       - cgr.dev/kamiwaza/
+    # Only the signer in the manager namespace uses this infrastructure credential here.
     pullSecretNames:
       - kamiwaza-image-pull
-  license:
-    secretName: kamiwaza-license
-    fileKey: license.lic
   extensions:
     platformNamespace: kw-cert-controller
     runtimeNamespace: kw-cert-controller
@@ -55,7 +53,6 @@ adminPolicy:
   operations:
     adoptionAllowed: false
     deleteAllAllowed: false
-    genericSecretRotationAllowed: false
   transport:
     issuance:
       # The operator creates namespaced certificate intent; the approved
@@ -66,14 +63,10 @@ adminPolicy:
           group: cert-manager.io
           kind: ClusterIssuer
           name: example-ca
-        leafValidity: 2160h
-        leafRenewBefore: 360h
         privateKeyPolicy:
           algorithm: ECDSA
           size: 384
           rotationPolicy: Always
-      maintenanceWindows:
-        - "0 2 * * 6"
 
     trust:
       bundleConfigMapName: kamiwaza-trust-bundle
@@ -120,11 +113,6 @@ adminPolicy:
               trustDomain: cert-controller.example.invalid
               acceptedIdentities:
                 - spiffe://cert-controller.example.invalid/ns/kw-cert-controller/sa/core-api
-        - name: DistributedComputeInternal
-          transport: MeshDelegated
-          evidenceSource: AdminAttested
-          authentication:
-            type: None
 
     egress:
       deniedNetworks:

@@ -1,5 +1,5 @@
 # Additions for the persistent-multiservice scenario. Merge into the installed
-# operator release with `helm upgrade --reuse-values -f operator-values.yaml`.
+# policy in a private site file. Preserve the existing issuer.
 # Helm replaces lists. Before you apply, make each list below the union of the
 # entries the release already has (at least `kamiwaza-examples`) and these entries.
 rbac:

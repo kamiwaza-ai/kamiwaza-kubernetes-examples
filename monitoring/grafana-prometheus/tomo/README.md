@@ -1,6 +1,6 @@
 # Tomo monitoring
 
-> See [verification status](../../../VERIFICATION.md) for observed results and unverified steps.
+> [No Tomo database query was run with the intended dashboard reader.](../../../VERIFICATION.md#tomo-monitoring)
 
 `connect-tomo.sh` connects every installed Tomo extension to this monitoring stack for two dashboards:
 
@@ -9,16 +9,16 @@
 
 ## What Tomo records, and where
 
-| Question                                                       | Where Tomo keeps the answer                                                                           | Read through           |
-| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------- |
-| Who sent what kind of input, to which model, agent, and effort | `conversation_input`, one row per message, steer, or stop                                             | `turns()`, `members()` |
-| Which features members used                                    | `audit_event`, one row per member action                                                              | `member_events()`      |
-| How members rated answers                                      | `audit_event`, `member.chat.feedback` rows                                                            | `answer_votes()`       |
-| Which models answered, how fast, with how many tokens          | `llm_audit_event`, one row per model call                                                             | `model_calls()`        |
-| Which connector tools ran, and how they ended                  | `capability_invocation_receipt`                                                                       | `connector_calls()`    |
-| First-party tool calls by tool and outcome                     | `tool_run_total{tool, capability, outcome}`                                                           | Prometheus             |
-| Model-call failures by provider route and reason, live         | `kaizen_llm_request_total{route, purpose, outcome, failure}`                                          | Prometheus             |
-| Member API, search, scheduled tasks, sandboxes, dependencies   | `kaizen_member_request_*`, `kaizen_retrieval_*`, `kaizen_task_*`, `sandbox_*`, `kaizen_dependency_up` | Prometheus             |
+| Question                                                                                                                                         | Where Tomo keeps the answer                                                                           | Read through           |
+| ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- | ---------------------- |
+| Who sent what kind of input, to which model, agent, and effort                                                                                   | `conversation_input`, one row per message, steer, or stop                                             | `turns()`, `members()` |
+| Which features members used                                                                                                                      | `audit_event`, one row per member action                                                              | `member_events()`      |
+| How members rated answers (attributed to the named turn; an unnamed vote only when unambiguous; only for a voter who acted in that conversation) | `audit_event`, `member.chat.feedback` rows                                                            | `answer_votes()`       |
+| Which models answered, how fast, with how many tokens                                                                                            | `llm_audit_event`, one row per model call                                                             | `model_calls()`        |
+| Which connector tools ran, and how they ended                                                                                                    | `capability_invocation_receipt`                                                                       | `connector_calls()`    |
+| First-party tool calls by tool and outcome                                                                                                       | `tool_run_total{tool, capability, outcome}`                                                           | Prometheus             |
+| Model-call failures by provider route and reason, live                                                                                           | `kaizen_llm_request_total{route, purpose, outcome, failure}`                                          | Prometheus             |
+| Member API, search, scheduled tasks, sandboxes, dependencies                                                                                     | `kaizen_member_request_*`, `kaizen_retrieval_*`, `kaizen_task_*`, `sandbox_*`, `kaizen_dependency_up` | Prometheus             |
 
 Tomo's metrics deliberately carry the provider route, not the model or the member: a label per model or member would multiply every series. Those are recorded only in the database, so product and per-model views come from there. The metrics are the live, alertable view; the database is the durable, per-member and per-model view.
 
@@ -26,7 +26,7 @@ The API serves `/metrics` on port 8000. The background and document workers serv
 
 ## What the reporting functions expose
 
-`reporting.sql` creates a schema, `tomo_reporting`, in each install's database, with one function per source above. Each takes a time range and returns rows without content: no message text, prompt, name, or email, and no audit payload except a vote's direction.
+With `--database`, `connect-tomo.sh` installs `reporting.sql` in the `tomo_reporting` schema in each install's database, with one function per source above. Each takes a time range and returns rows without content: no message text, prompt, name, or email, and no audit payload except a vote's direction. In both turn and vote results, `agent_name` holds a per-install keyed pseudonym, not the private label. Reapply the reviewed reporting functions before enabling the dashboard. Do not use this dashboard with earlier functions returning raw labels.
 
 A member appears only as `member_key`, a keyed hash of their identity. The key is random per install and lives in `tomo_reporting.member_key_secret`, which the reader cannot read, so a key cannot be reversed by hashing known identities. A member keeps the same key across runs of the script, which is what lets kam-10 count active members, repeat use, and retention.
 
@@ -34,52 +34,53 @@ The function bodies are plain SQL text, so PostgreSQL records no dependency on T
 
 ## Connect
 
-Run the script after installing, reinstalling, or removing Tomo. It connects every install at once:
+Use Bash 4+, `kubectl`, `sha256sum`, OpenSSL and `jq`. Use a dedicated database server per install. Reserve the example's object names and restrict writes to the monitoring administrator. Verify that no old connection uses those names. Do not connect existing independently managed readers or shared databases.
+
+Use Bash, jq, GNU timeout and a PodMonitor CRD supporting `portNumber`. Reads have a 15-second request limit. Database exec has a 45-second wall-clock limit and 5-second kill grace. A database failure leaves the scrape in place. Inspect staged resources before rerunning.
+
+The script discovers served `Extension` and [catalog `KamiwazaExtension`](../../../multi-tenancy/tomo-shared-workrooms/) resources labelled `extensions.kamiwaza.io/name=kaizen`. Add `--extension NAME` to select one. The same name in both kinds is ambiguous and stops the run. Use a DNS label of at most 63 characters. For `--database`, start with a letter and use at most 50 characters to leave room for `-reporting-db`. Verify the actual Pods before connecting: native `kamiwaza.ai/extension` and `kamiwaza.ai/component` (or the `kamiwaza.io` pair on builds that use it), or catalog `extensions.kamiwaza.io/deployment-id` and `extensions.kamiwaza.io/service`. Require `api-backend` (8000), `background-worker` and `document-worker` (9100) and, for the database, `postgres`. If the selected release uses different labels, components or ports, stop. In the stack values keep only served Extension kinds and their corresponding list/watch grants. Require the recording rule `kamiwaza_extension_pod_labels` and check the actual Prometheus targets before trusting dashboards. Failed discovery stops the run. Empty discovery leaves existing connections untouched. Each connection uses the source namespace and Extension name as its identity. The first 24 hexadecimal characters of their SHA-256 hash identify the PodMonitor, datasource Secret and Grafana UID. Both dashboards select **Tomo · namespace/install**.
+
+**Before making any change**, reserve an exclusive deployment window. For every selected installation review the effective ingress policies on the API, both workers and, for database access, PostgreSQL. Confirm that each Pod is already ingress-isolated and that separate policies admit every required application caller, including the application's database client. A first ingress policy can interrupt existing callers. Stop if any allowance or isolation is unknown. Have a member run an authenticated request and confirm a successful application database read before and after each stage. If either fails, withdraw only this connection and investigate.
+
+Before connecting or removing, set `EXPECTED_CONTEXT` from the approved installation record and `TOMO_STATE` to a dedicated private directory outside the checkout (mode `0700`). Export both. Keep an exclusive change window. Reuse the same protected directory for retries and withdrawal, even after the Extension disappears. It records both namespace UIDs and the created objects. Each successful create gets its own UID receipt. Stop for administrator reconciliation on a missing receipt for an existing object, an unknown write outcome, a changed namespace or a replaced object. Never adopt an unrecorded existing connection.
+
+Set `TOMO_INGRESS_REVIEWED` to the reviewed source namespace only after those checks. Do not leave it exported.
 
 ```bash
-monitoring/grafana-prometheus/tomo/connect-tomo.sh
+TOMO_INGRESS_REVIEWED=kamiwaza monitoring/grafana-prometheus/tomo/connect-tomo.sh --namespace kamiwaza --monitoring-namespace monitoring
 ```
 
-It finds each Tomo extension in namespace `kamiwaza` by its `extensions.kamiwaza.io/name=kaizen` label. Pass `--extension <name>` to act on one install only, and `--namespace` or `--monitoring-namespace` for other namespaces.
+By default only step 1 runs. For steps 2 and 3, require DBA approval, an encrypted database listener with a certificate for `<install>-reporting-db.<namespace>.svc.cluster.local` and its CA trusted by Grafana. Verify the server name and chain from Grafana first. If that cannot be established, leave database integration off. Do not reuse an older plaintext datasource.
 
-For each install, the script applies, in order:
-
-1. **Scrape.** A PodMonitor, `tomo-<install>`, for the API and both workers, and a NetworkPolicy, `<install>-allow-prometheus`, that admits only the Prometheus pods to ports 8000 and 9100. Port 8000 also serves Tomo's member API; that API still authenticates every request. Every install's targets share `job="tomo"` and carry `extension="<install>"`.
-2. **Database access.** A PostgreSQL role, `grafana_reader`, in that install's database, created through the database pod's own superuser. The role holds no privilege on any Tomo table: it can only call the functions in `reporting.sql`, which its search path finds by name. It is read-only by default, holds at most 6 connections, and each statement is cancelled after 15 seconds.
-3. **Datasource.** A Service, `<install>-reporting-db`, in front of that database; a NetworkPolicy, `<install>-allow-grafana-db`, that admits only the Grafana pods to it; and a Secret, `tomo-datasource-<install>`, that Grafana's datasource sidecar provisions as **Tomo · &lt;install&gt;**. kam-09 and kam-10 select that datasource when you select the install.
-
-Every object the script creates carries `app.kubernetes.io/name: tomo-connection` and `monitoring.kamiwaza.ai/extension: <install>`.
-
-Every run sets a new random password on each role and rewrites its datasource, so repeating it is safe. The password exists only in that Secret.
-
-## Installs that are starting, failing, or gone
-
-Each install is handled on its own, so one that cannot be connected never stops the others.
-
-- **Starting or failing.** Scrape comes first because it needs nothing from the database, so a failing install still reports what its running processes can. If its database is not running, or its API has not created its tables, the script says so for that install and moves on. It exits with status 3 when any install is left waiting; run it again later.
-- **Gone.** An install that no longer exists is disconnected: its PodMonitor, NetworkPolicies, and Service are deleted. Its database, and the role in it, went with the install.
-- **Its datasource.** Deleting a provisioning file does not remove the datasource from Grafana, and Grafana refuses to delete a provisioned datasource through its API. So the script replaces a disconnected install's datasource Secret with one that tells Grafana to delete the datasource, labelled `app.kubernetes.io/name: tomo-connection-retired`. The next run deletes that Secret.
-
-kam-09 shows the same states. The **Tomo installs** table lists every install with its readiness, the operator's reason, pods ready, and how many of its metrics targets Prometheus reaches. For the selected install, **Failing components** lists every pod that is not ready and why. A tile whose source is down or not yet created reads **Unknown** rather than a healthy zero.
-
-## When to run it again
-
-- **After installing, reinstalling, or removing Tomo.** A new install is a new extension name and a new, empty database.
-- **After updating `reporting.sql`**, for example when a Tomo upgrade renames a column it reads. Until then, only the panel that reads that column reports an error.
-
-An upgrade of the same install keeps the extension name, so the Service, NetworkPolicies, PodMonitor, and role keep working.
-
-## Disconnect
+Obtain `DB_CONTROLLER_UID` from the reviewed direct controller of this installation's database Pod. Verify its owner chain up to the selected extension first. Obtain `DB_SYSTEM_ID` from the DBA's provisioning record. Require a single Ready, nonterminating database Pod and no concurrent rollout. The database stage checks EndpointSlice Pod identities before writes and before publishing. If the Service has not converged, verify it and rerun.
 
 ```bash
-monitoring/grafana-prometheus/tomo/connect-tomo.sh --remove                      # every connected install
-monitoring/grafana-prometheus/tomo/connect-tomo.sh --remove --extension <install> # one install
+TOMO_INGRESS_REVIEWED=kamiwaza DB_CONTROLLER_UID="${DB_CONTROLLER_UID:?}" DB_SYSTEM_ID="${DB_SYSTEM_ID:?}" \
+  monitoring/grafana-prometheus/tomo/connect-tomo.sh --namespace kamiwaza --extension "${INSTALL:?}" --database
 ```
 
-This deletes each install's PodMonitor, NetworkPolicies, and Service, retires its datasource, and, when its database is still running, drops the `tomo_reporting` schema and the role.
+1. A PodMonitor and NetworkPolicy admit Prometheus to the API and worker metrics. Port 8000 also serves the authenticated member API.
+2. The script applies the Service and ingress policy, verifies endpoints and stages a dedicated datasource Secret before provisioning PostgreSQL. A transaction creates `grafana_reader` and `tomo_reporting` together. It records the connection key and Secret UID in both comments. A mismatch, including an existing unmarked role or schema, stops database setup. Before publishing, setup requires the six-connection limit and refuses role memberships, administrative privileges and effective table or column access to application data or the reporting key, including through `PUBLIC`. If a previously published reader has drifted, withdraw access immediately and have the DBA review it. The reader gets reporting function access, a six-connection limit and a 15-second statement timeout **by default at login**. Sessions can change the timeout. Require a DBA-enforced query budget and verify it with the actual reader if a hard limit is necessary.
+3. The script rechecks endpoints and labels the Secret for Grafana. Check that Grafana can query the reporting functions and that Prometheus sees the selected namespace and install. Successful configuration alone does not prove either query works.
+
+## Retry and remove
+
+A failed connection returns status 3 after trying other installs. After an interrupted pair, first verify the recorded object and confirm the other name is absent. Rerun to create only the missing peer, or withdraw the verified partial set. If an object exists without a receipt, never infer its identity. Reruns reuse the staged credential, even after a failed transaction. They never reset a working password. For rotation, have the DBA stage a separate reader and verify a second datasource before retiring the old one. Never overwrite a credential in place.
+
+Withdrawal needs permission to check every expected object name, including optional database resources and the datasource Secret. A live or unreadable peer without a receipt stops all writes. Confirm absence or reconcile the original creation with the administrator.
+
+A complete older `scrape` or `database` receipt is read as two ordered identities. Keep the original files. The script checks both names, copies the original UIDs into individual receipts and checks live identities before withdrawal. For an incomplete pair, a `.new` file or an unknown creation outcome, preserve all files and stop. Have the administrator reconcile creation audit records, live UIDs and effective ingress before separately approving any corrective action. Never infer ownership from names alone. Retry uses a server dry-run diff for an existing peer and refuses drift. Updating configuration requires separate approval and a conditional write with the original UID and current resourceVersion.
+
+Before removing or reusing an installation name, review its labels and withdraw its connection explicitly:
+
+```bash
+monitoring/grafana-prometheus/tomo/connect-tomo.sh --namespace kamiwaza --remove --extension "${INSTALL:?Set the approved extension}"
+```
+
+This withdraws the matching scrape, Service and network policies. It replaces the datasource Secret with a Grafana deletion instruction. Verify removal in Grafana before deleting that retired Secret. No run automatically prunes another installation or drops database objects. Have the DBA disable the matching reader and review dependent objects and retention before retiring it and the schema. Compare both database comments to the original Secret UID and connection key recorded before removal. Never drop an unrelated role or schema. Do not reconnect a retired name until that review is complete. To reconnect, delete the retired Secret and rerun with the same `TOMO_STATE`. The script refuses while the retired Secret or any withdrawn object still exists. It then moves the old receipts, with their UIDs, into a `withdrawn.*` directory beside the new ones. A reader role or schema that still carries the old UID stops provisioning for DBA review.
 
 ## Boundaries
 
-- Grafana reads each Tomo database directly. That couples kam-09 and kam-10 to Tomo's schema, and crosses each install's isolation for one role and one port. The functions, the read-only role, the connection limit, and the statement timeout keep that crossing narrow; remove it with `--remove`.
-- The connection to the database is not encrypted, the same as Tomo's own services inside the cluster.
+- Grafana reads each Tomo database directly. That couples kam-09 and kam-10 to Tomo's schema, and crosses each install's isolation for one role and one port. The functions, the read-only role, and the connection limit keep that crossing narrow; withdraw network access with `--remove` and retire the reader separately.
+- The optional datasource requires `verify-full`. Metrics-only runs do not withdraw a previously installed datasource.
 - Anyone who can edit dashboards in Grafana can call the functions with their own SQL. They return no content and no identity, but they do reveal usage volume, timing, and one member's activity pattern under a pseudonymous key.

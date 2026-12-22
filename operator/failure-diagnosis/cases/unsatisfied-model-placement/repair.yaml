@@ -1,8 +1,8 @@
 # Diagnosis fixture, not a model server. The container runs the reviewed
 # model-fetch image and sleeps. It gives the serving controller a real Pod to
 # place without a model download or an egress path.
-# Repair: the same object without the device request. Apply it with the same
-# field manager, so server-side apply removes gpuCount and requiredVendor.
+# Reference state after repair. Remove only gpuCount and requiredVendor
+# from the live fixture as described in the guide. Keep injected containers.
 apiVersion: serving.kamiwaza.io/v1alpha1
 kind: ModelDeployment
 metadata:
@@ -24,7 +24,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: server
-          image: ghcr.io/kamiwaza-internal/containers/images/model-fetch@sha256:ae20c33de54ab28f67513ae71432468ee603415e8462dc7d6d760ff174033a96
+          image: registry.example.invalid/containers/images/model-fetch@sha256:ae20c33de54ab28f67513ae71432468ee603415e8462dc7d6d760ff174033a96
           command:
             - sleep
             - "2147483647"
