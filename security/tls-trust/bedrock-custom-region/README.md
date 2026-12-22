@@ -1,5 +1,7 @@
 # Custom Bedrock region enablement
 
+> **Historical or lab-only.** Do not apply this as an operator runbook. See [verification status](../../../VERIFICATION.md).
+
 **Scenario:** drive a **custom / non-default AWS Bedrock endpoint** (a region that is
 not in botocore's bundled region list) from Kamiwaza on Kubernetes. botocore ships
 endpoint data only for the regions baked into the version installed, so a custom

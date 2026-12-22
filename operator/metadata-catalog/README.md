@@ -1,5 +1,7 @@
 # Metadata Catalog opt-in
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 ## Purpose
 
 Enable the provider-neutral Metadata Catalog capability, ingest one deterministic entity and relationship through the application API, disable workloads without deleting state, then re-enable and query the same result.
@@ -14,8 +16,8 @@ The only provider in this release is DataHub (`adminPolicy.metadataCatalog.provi
 
 - StorageClass `example-rwo` and existing platform credential Secrets named in `base/platform.yaml`.
 - Existing `catalog-client` bearer-token Secret for the check Jobs.
-- Gateway certificate Secret `kamiwaza-gateway-tls`.
-- Administrator-owned Gateway `kamiwaza-gateway` in `kw-metadata-catalog` with listener `https`, and DNS for `catalog.example.invalid`.
+- A verified DNS and TLS path to the operator-owned edge for the catalog platform domain. Use the [Gateway passthrough example](../../networking/gateway-api-external-access/) if it matches your infrastructure.
+- Apply `base/namespace.yaml` before installing the dedicated manager. Use the matching `platformTransport` pins for a source chart.
 - Pull Secret `registry-pull` and every Secret under `spec.secrets.existing` in `base/platform.yaml`.
 - Shared manager installed through the [operator quickstart](../quickstart/) with this scenario's `operator-values.yaml`. The values set `adminPolicy.extensions.platformNamespace` and `runtimeNamespace` to `kw-metadata-catalog`, because the chart requires the extension sandbox namespace to be a watched namespace.
 
@@ -23,29 +25,43 @@ Replace `catalog.example.invalid` and all environment-specific names. Runtime en
 
 ## Enable and ingest
 
+Install the manager with this scenario's `operator-values.yaml`, then wait
+for rollout. Apply `base` on this disposable installation only.
+
 ```bash
 kubectl apply --server-side --field-manager=platform-operator-user -k base
 kubectl -n kw-metadata-catalog wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=30m
+kubectl apply --server-side --field-manager=catalog-tester -f base/catalog-checks.yaml
 kubectl -n kw-metadata-catalog wait --for=condition=complete job/catalog-ingest --timeout=10m
 kubectl -n kw-metadata-catalog wait --for=condition=complete job/catalog-query --timeout=10m
 kubectl -n kw-metadata-catalog logs job/catalog-query
 ```
 
-The checks use the application API's public `/api/catalog` dataset and container contract through the Gateway. They never call the internal catalog provider Service or leak its schema into the example.
+The check Jobs use `/api/catalog` through Envoy, never the internal provider Service. They trust the published platform CA bundle. Their catalog token must be authorized for the test resources.
 
 ## Disable, retain, and re-enable
 
 ```bash
 kubectl apply --server-side --field-manager=platform-operator-user -k disabled
+kubectl -n kw-metadata-catalog wait --timeout=15m \
+  --for=jsonpath='{.status.components[?(@.name=="metadataCatalog")].reason}'=MetadataCatalogWithdrawn \
+  kamiwazaplatform/kamiwaza
 kubectl -n kw-metadata-catalog get kamiwazaplatform kamiwaza \
   -o jsonpath='{.status.components[?(@.name=="metadataCatalog")].reason}{"\n"}'
 kubectl -n kw-metadata-catalog get pods,pvc
 kubectl apply --server-side --field-manager=platform-operator-user -k base
 kubectl -n kw-metadata-catalog wait --for=condition=Ready kamiwazaplatform/kamiwaza --timeout=30m
 kubectl -n kw-metadata-catalog delete job/catalog-query --ignore-not-found
-kubectl -n kw-metadata-catalog apply -f base/catalog-checks.yaml
+kubectl create --dry-run=client -f base/catalog-checks.yaml -o json |
+  jq -s 'map(if .kind == "List" then .items[] else . end)
+    | map(select(.kind == "Job" and .metadata.name == "catalog-query"))
+    | .[0] // error("catalog-query is missing")' |
+  kubectl create -f -
+kubectl -n kw-metadata-catalog wait --for=condition=Complete job/catalog-query --timeout=10m
 kubectl -n kw-metadata-catalog logs job/catalog-query
 ```
+
+Do not rerun ingestion before the second query. It would not prove retention.
 
 Disabled state reports `MetadataCatalogWithdrawn`. It removes catalog workloads, routes, and configuration, but retains catalog PVCs and credential Secrets. Re-enable must return the same entity and relationship. It must not bootstrap a second logical catalog.
 
@@ -54,6 +70,7 @@ During a catalog-only dependency outage, Metadata Catalog reports a component-sp
 ## Cleanup
 
 ```bash
+kubectl -n kw-metadata-catalog delete job catalog-ingest catalog-query --ignore-not-found
 kubectl delete -k disabled
 kubectl -n kw-metadata-catalog get pvc
 ```

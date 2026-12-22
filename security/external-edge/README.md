@@ -1,144 +1,43 @@
-# The external edge: what the platform requires, and what it will not claim
+# External edge TLS and client certificates
 
-**Scenario:** publish platform paths through a Gateway the administrator owns, with the listener certificate the platform issues, and read back what the platform will and will not assert about that edge. The interesting half is the refusals: an edge the platform cannot prove is an edge the platform reports as unproven.
+The operator owns the Envoy edge and its listener policy. The administrator owns any external Gateway, ingress, or load balancer. It forwards TLS to `kamiwaza-envoy:9443`. See the [TLS passthrough example](../../networking/gateway-api-external-access/).
 
-**Tags:** #security #transport #gateway-api #external-edge #mtls
+**Verification:** The listener policy is checked offline. Live client-certificate acceptance and denial were not verified. See [status](../../VERIFICATION.md).
 
-Every value here is an obviously synthetic placeholder. The only host is the placeholder `kamiwaza-examples.example.com`, no certificate body or key appears in any file, and the material the platform issues is referenced by object name.
+## Require a client certificate at Envoy
 
-## The division of labour
+Use a disposable platform with a working TLS passthrough path for `spec.domain`. Do not terminate TLS before Envoy when Envoy must authenticate the client certificate. A service or backend certificate presented by an ingress is not the original client's certificate. The internal `https` port is not the public test path.
 
-North-south transport is expressed only through Gateway API standard kinds. The operator creates no `Gateway`, no mesh object, and no implementation-specific routing or policy object.
-
-| Object                            | Who creates it | Purpose                                                                        |
-| --------------------------------- | -------------- | ------------------------------------------------------------------------------ |
-| `Gateway`                         | administrator  | terminates public TLS; the platform reads its status and never writes it       |
-| listener certificate `Secret`     | platform       | the material `certificateRefs` names                                           |
-| `HTTPRoute`, `ReferenceGrant`     | platform       | attaches platform paths, permits cross-namespace references                    |
-| `BackendTLSPolicy`                | platform       | requires the gateway to originate TLS to a platform Service                    |
-| edge client-authority `ConfigMap` | platform       | the `ca.crt` the Gateway references for frontend client-certificate validation |
-
-In this operator release the listener certificate `Secret` and the edge client-authority `ConfigMap` are contract only: the operator validates the policy fields, but it does not write either object. See [Operator gaps](#operator-gaps-in-this-release).
-
-## Three things the platform refuses to pretend
-
-**It will not assert edge TLS it has not proven.** For every listener it depends on, the proof is `Programmed=True` **and** `ResolvedRefs=True` **and** `Accepted=True`, each at the object's own generation. `Programmed` alone reports that configuration was generated, not that references resolved. Short of that the outcome is `EdgeListenerUnverified`, and no issuer is derived from an assertion that the edge terminated TLS.
-
-**It will not emit an object the implementation would reject.** Scheme redirect and `BackendTLSPolicy` are Extended Gateway API features, so `RequireWhenSupported` emits them only where the feature is attested (`adminPolicy.dependencies.gatewayAPI.attestedFeatures`) or advertised by the GatewayClass, and reports `EdgeFeatureUnsupported` where it is not. In this release only `BackendTLSPolicy` is emitted; the redirect filter is not.
-
-**It will not accept "verify if presented".** Only the mode that requires a valid client certificate is expressible. The insecure fallback mode admits an absent certificate and an invalid certificate alike; a Gateway reporting it produces `EdgeInsecureValidationDetected` and the published contract is treated as unsatisfied.
-
-## The Gateway API floor is a hard gate, not advice
-
-An edge client-certificate requirement needs Gateway API **v1.5.0** or later. Below that bundle the frontend validation fields are _pruned by the API server rather than rejected_, so the Gateway is admitted and enforces nothing while the platform would report success. The platform therefore refuses the requirement at policy load rather than writing a field that will vanish:
-
-```text
-edge client certificates require the Gateway API floor:
-transport.edge.clientCertificate.mode: mode RequireValid is refused: client
-certificates need Gateway API v1.5.0 or later, and the attested range
-">=1.4.0 <2.0.0" is not contained in >=1.5.0; no client-certificate field is
-written, because a bundle below the floor prunes it silently and the Gateway
-would be accepted while enforcing nothing (EdgeFeatureUnsupported)
-```
-
-That is the result with the chart default `adminPolicy.dependencies.gatewayAPI.versionConstraint: ">=1.4.0 <2.0.0"`. The fragment states `">=1.5.0 <2.0.0"`, so "we upgraded it" is stated where the platform can read it. State it only when the installed bundle is v1.5.0 or later.
-
-## Files
-
-| File                                                                                         | Purpose                                                                                      |
-| -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| [transport-policy-fragment.yaml](transport-policy-fragment.yaml)                             | the edge plane of one transport policy: listener, redirect, backend TLS, client certificates |
-| [gateway-listener-contract.yaml](gateway-listener-contract.yaml)                             | reference shape for the administrator's Gateway listeners (not for applying as-is)           |
-| [gateway-frontend-validation.yaml](gateway-frontend-validation.yaml)                         | reference shape for the Gateway's frontend client-certificate validation                     |
-| [edge-client-authority-collision-refused.yaml](edge-client-authority-collision-refused.yaml) | refused on purpose: the edge client authority shares a ConfigMap with the trust bundle       |
-
-The frontend client-certificate stanza lives in [gateway-frontend-validation.yaml](gateway-frontend-validation.yaml). The requirement gates which clients reach the Gateway. The platform forwards no certificate identity to an origin, because certificate login is out of the initial scope (operator ADR-0073). The stanza is kept out of the listener file here because those fields need v1.5.0 while the listener fields work on every supported bundle, and one manifest that half-applies is worse than two that state their floor.
-
-## Prerequisites
-
-- The shared operator installation from the [quickstart](../../operator/quickstart/), with the platform `kamiwaza` Ready in `kamiwaza-examples` and the domain `kamiwaza-examples.example.com`.
-- Your operator values file (`operator-values.local.yaml` in the quickstart).
-- Gateway API v1.5.0 or later, with an implementation that serves `BackendTLSPolicy` and HTTP-to-HTTPS scheme redirect.
-- An administrator-owned control that protects pod-to-pod traffic in the platform namespace. The fragment carries the minimum Core hops from [../migration/](../migration/).
-- The listener certificate Secret `kamiwaza-gateway-tls` in `kamiwaza-examples`, created by the administrator (for example with cert-manager). The operator does not write it in this release.
-
-## Steps
-
-1. **Check the Gateway shape** against your cluster:
-
-   ```bash
-   kubectl apply --dry-run=server --validate=strict \
-     -f security/external-edge/gateway-listener-contract.yaml
-   ```
-
-   Replace `example-gateway-class` with your GatewayClass. The listener Secret name must match `transport.edge.listenerCertificateSecretName`.
-
-2. **Apply the fragment** on top of your operator values, with a new revision:
-
-   ```bash
-   export CHART_REPOSITORY=oci://registry.example.com/kamiwaza   # as in the quickstart
-   helm upgrade kamiwaza-platform-operator \
-     "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-     --namespace kamiwaza-examples-system \
-     --values operator-values.local.yaml \
-     --values security/external-edge/transport-policy-fragment.yaml \
-     --set adminPolicy.revision=examples-edge-r1 \
-     --rollback-on-failure --timeout=10m
-   ```
-
-   The policy ConfigMap is immutable, so a changed document needs a new revision. Without the `gatewayAPI` attestation in the fragment, the manager refuses `clientCertificate` with `EdgeFeatureUnsupported`.
-
-3. **Add the frontend client-certificate validation** to your Gateway from [gateway-frontend-validation.yaml](gateway-frontend-validation.yaml). Create its authority ConfigMap yourself until the operator publishes it.
-
-## Verification
+Create a dedicated ConfigMap with the client CA **in the platform namespace**. Do not add client CA certificates to the server trust bundle:
 
 ```bash
-# The three conditions the platform credits, per listener, at the observed generation.
-kubectl -n kamiwaza-examples get gateway kamiwaza-gateway \
-  -o jsonpath='{range .status.listeners[*]}{.name}{"\t"}{range .conditions[*]}{.type}={.status}{" "}{end}{"\n"}{end}'
-
-# The transport outcome and every advisory attached to it.
-kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
-  -o jsonpath='{range .status.components[*]}{.name}{"\t"}{.state}{"\t"}{.reason}{"\n"}{end}'
-kubectl -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
-  -o jsonpath='{range .status.advisories[*]}{.capability}{"\t"}{.reason}{"\t"}{.message}{"\n"}{end}'
-
-# The standard objects the platform owns at the edge.
-kubectl -n kamiwaza-examples get httproute,backendtlspolicy,referencegrant
+kubectl -n kamiwaza-examples create configmap edge-client-ca \
+  --from-file=ca.crt="${CLIENT_CA_FILE:?Set the client CA file}"
 ```
 
-Expect one `BackendTLSPolicy` per published backend, and every listener with `Accepted=True ResolvedRefs=True Programmed=True`.
+Merge [transport-policy-fragment.yaml](transport-policy-fragment.yaml) into the installed operator values. Keep the approved ingress sources and all unrelated policy. Use a new `adminPolicy.revision`. Upgrade with the same chart and pins:
 
-## Failure reasons
+```bash
+helm upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
+  "${chart_version_args[@]}" \
+  --namespace kamiwaza-examples-system --reuse-values \
+  --values transport-policy-fragment.yaml \
+  --rollback-on-failure --timeout=10m
+```
 
-| Reason                           | Trigger                                                                            | Retry class                                             |
-| -------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `EdgeListenerUnverified`         | listener status absent or stale                                                    | transient                                               |
-| `EdgeFeatureUnsupported`         | a required Gateway API feature is not advertised, or the bundle is below the floor | terminal until the implementation or the policy changes |
-| `EdgeInsecureValidationDetected` | the Gateway reports insecure frontend validation                                   | terminal until the Gateway changes                      |
+## Check the public listener
 
-## Operator gaps in this release
+Use a valid client certificate and key from the approved client CA. Use the separate server CA for hostname verification:
 
-The operator accepts these policy fields and validates them, but no component acts on them yet:
+```bash
+url="https://${PLATFORM_DOMAIN:?Set the public platform domain}/.well-known/openid-configuration"
+curl --fail --silent --show-error --cacert "${PLATFORM_CA_FILE:?Set the server CA file}" \
+  --cert "${CLIENT_CERT_FILE:?Set the client certificate}" --key "${CLIENT_KEY_FILE:?Set the client key}" \
+  "$url"
+```
 
-- `edge.httpsRedirect`: `routing.SchemeRedirect()` exists and nothing calls it, so the platform HTTPRoutes carry no redirect filter.
-- `edge.listenerCertificate: PlatformIssued` and `listenerCertificateSecretName`: the operator issues no listener Secret. Create it yourself.
-- `edge.clientCertificate`: the operator publishes no edge client-authority ConfigMap and writes no frontend validation. Apply it to your own Gateway from [gateway-frontend-validation.yaml](gateway-frontend-validation.yaml).
+Repeat without a client certificate and with a certificate from an untrusted CA. Require a TLS rejection in both cases, not an HTTP error or a DNS failure. Compare with the successful request to the same hostname. TLS client acceptance does not grant application permissions or sign in a user.
 
-`edge.backendTLS` and the Gateway API attestation are enforced.
+The operator policy loader must reject [the collision fixture](edge-client-authority-collision-refused.yaml): the public edge client CA cannot use the server trust bundle's ConfigMap name. Use offline policy validation for the fixture. Do not install it.
 
-## On an installation that has not migrated
-
-Nothing here changes it. With no `adminPolicy.transport` section the platform reports no hop plane and publishes no edge objects for this contract — exactly what it did before. To adopt the edge, apply the fragment with a new revision. To reverse it, apply your previous values with a new revision.
-
-## How this example was validated
-
-The two policy files were rendered with `helm template` of the operator chart on top of the quickstart `operator-values.yaml`. The rendered policy document was loaded with the operator's own loader, `adminpolicy.LoadPolicy`, which applies the Full rules.
-
-| File                                           | Result                                                                                                                                                                                                                                             |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `transport-policy-fragment.yaml`               | accepted with `>=1.5.0 <2.0.0` attested, and refused with `EdgeFeatureUnsupported` at the chart default `>=1.4.0 <2.0.0`. The Core and data reconcilers' own checks (`identityRequest` per Core workload, `validateNativeTransport`) — no refusal. |
-| `edge-client-authority-collision-refused.yaml` | **refused on purpose**: `the edge client authority set must not share ConfigMap "kamiwaza-trust-bundle" with the server trust bundle` (`EdgeInsecureValidationDetected`).                                                                          |
-| `gateway-listener-contract.yaml`               | `kubectl apply --dry-run=server --validate=strict` against a cluster with Gateway API v1.6 standard-channel CRDs — accepted.                                                                                                                       |
-
-`gateway-frontend-validation.yaml` was accepted by the same server dry run. On Gateway API v1.4 the API server drops or refuses `spec.tls`, which is why the floor exists.
+To clean up, restore the previous policy only if no intervening policy change exists. Remove the client CA ConfigMap after the public listener no longer references it.

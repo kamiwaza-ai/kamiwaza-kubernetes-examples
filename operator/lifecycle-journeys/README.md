@@ -1,5 +1,7 @@
 # Adoption rehearsal with a source fixture
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 ## Purpose
 
 Rehearse the revision-bound adoption contract without a real `1.1.0` installation. A small fixture imitates the supported source boundary. The operator previews it, refuses changes made after the preview, and then transfers only the allowlisted resources.
@@ -18,12 +20,12 @@ The fixture in [adoption/](adoption/) carries the source provenance annotations 
 | [adoption/pre-change-check.yaml](adoption/pre-change-check.yaml) | Job that proves the source Service answers                                         |
 | [adoption/adoption-values.yaml](adoption/adoption-values.yaml)   | Platform overlay that requests Preview of the Service and the PVC                  |
 
-The operator release needs adoption authority. Use the overlay [../adoption/operator-values.yaml](../adoption/operator-values.yaml). It sets `operations.adoptionAllowed: true` and approves the forward-only target `1.3.0`.
+The operator release needs adoption authority. The [adoption overlay](../adoption/operator-values.yaml) sets `operations.adoptionAllowed: true`. The platform release carries the forward-only confirmation.
 
 ## Prerequisites
 
-- A disposable cluster with releases 1 and 2 of the [quickstart](../quickstart/) installed. Do not install release 3, the platform release, yet. The namespace `kamiwaza-examples` must not hold a `KamiwazaPlatform`.
-- The quickstart variables `CHART_REPOSITORY`, `CHART_VERSION`, and `OPERATOR_IMAGE_DIGEST`, and your local quickstart values files.
+- A disposable cluster with only the operator release from the [quickstart](../quickstart/). The namespace `kamiwaza-examples` must not hold a `KamiwazaPlatform`.
+- The chart inputs and local values files from the quickstart.
 - The StorageClass `example-rwo`, or edit the fixture PVC to use your class.
 
 ```bash
@@ -52,7 +54,7 @@ The last command lists the field managers of each allowlisted resource. Every ma
 
 ```bash
 helm upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  --version "${CHART_VERSION}" --namespace kamiwaza-examples-system \
+  "${chart_version_args[@]}" --namespace kamiwaza-examples-system \
   --values "${QUICKSTART}/operator-values.local.yaml" \
   --values ../adoption/operator-values.yaml \
   --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
@@ -64,7 +66,7 @@ kubectl -n kamiwaza-examples-system rollout status deployment/kamiwaza-platform-
 
 ```bash
 helm install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" --namespace "${NS}" \
+  "${chart_version_args[@]}" --namespace "${NS}" \
   --values "${QUICKSTART}/platform-values.local.yaml" \
   --values adoption/adoption-values.yaml
 ```
@@ -98,10 +100,11 @@ Change an allowlisted resource after the preview. Then request transfer with the
 ```bash
 kubectl -n "${NS}" annotate service core-api example.invalid/drift=after-preview
 helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" --namespace "${NS}" \
+  "${chart_version_args[@]}" --namespace "${NS}" \
   --values "${QUICKSTART}/platform-values.local.yaml" \
   --values adoption/adoption-values.yaml \
   --set spec.adoption.mode=Explicit \
+  --set-string spec.upgradeConfirmation=1.3.0 \
   --set-string spec.adoption.inventoryRevision="${REVISION}"
 kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
   -o jsonpath='{range .status.conditions[?(@.type=="Blocked")]}{.status}{"\t"}{.reason}{"\n"}{end}'
@@ -115,7 +118,7 @@ Return to Preview, remove the drift with the source manager, and read the new re
 ```bash
 kubectl -n "${NS}" annotate service core-api example.invalid/drift-
 helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" --namespace "${NS}" \
+  "${chart_version_args[@]}" --namespace "${NS}" \
   --values "${QUICKSTART}/platform-values.local.yaml" \
   --values adoption/adoption-values.yaml
 kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
@@ -123,16 +126,17 @@ kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
 REVISION="$(kubectl -n "${NS}" get kamiwazaplatform kamiwaza -o jsonpath='{.status.adoption.inventoryRevision}')"
 ```
 
-Require reason `AdoptionPreviewReady` before you continue. The new revision differs from the first one, because the Service resource version changed. If Preview reports a conflict, run the managed-fields command from step 1 again. Add each new manager to `allowFieldManagers`, and repeat this step.
+Require `AdoptionPreviewReady` before you continue. The revision represents normalized inventory contents. It can match the first revision when the contents match. If Preview reports a field-manager conflict, verify the source manager before you approve it.
 
 ## 6. Transfer explicitly
 
 ```bash
 helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" --namespace "${NS}" \
+  "${chart_version_args[@]}" --namespace "${NS}" \
   --values "${QUICKSTART}/platform-values.local.yaml" \
   --values adoption/adoption-values.yaml \
   --set spec.adoption.mode=Explicit \
+  --set-string spec.upgradeConfirmation=1.3.0 \
   --set-string spec.adoption.inventoryRevision="${REVISION}"
 kubectl -n "${NS}" get kamiwazaplatform kamiwaza \
   -o jsonpath='{.status.adoption.transferStarted}{"\t"}{.status.adoption.transferAuthorized}{"\n"}'
@@ -146,7 +150,9 @@ kubectl -n kamiwaza-examples-system rollout status deployment/kamiwaza-platform-
 helm -n "${NS}" test kamiwaza --timeout 45m
 ```
 
-The platform then converges at `1.3.0` through the forward-only migration.
+The expected proof is transfer of the allowed objects with their original UIDs.
+If the synthetic source cannot run the migration or pass `helm test`, record
+that separately. It does not qualify a real platform upgrade.
 
 ## 7. Verify
 
@@ -177,10 +183,10 @@ kubectl -n "${NS}" delete deployment legacy-core-head
 kubectl -n "${NS}" delete configmap not-in-adoption-allowlist
 kubectl -n "${NS}" delete job legacy-service-check --ignore-not-found
 helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" --namespace "${NS}" \
+  "${chart_version_args[@]}" --namespace "${NS}" \
   --values "${QUICKSTART}/platform-values.local.yaml"
 helm upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  --version "${CHART_VERSION}" --namespace kamiwaza-examples-system \
+  "${chart_version_args[@]}" --namespace kamiwaza-examples-system \
   --values "${QUICKSTART}/operator-values.local.yaml" \
   --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
   --set-json 'image.pullSecrets=["kamiwaza-image-pull"]'

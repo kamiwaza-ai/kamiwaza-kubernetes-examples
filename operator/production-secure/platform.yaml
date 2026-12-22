@@ -13,9 +13,6 @@ spec:
     statefulClassName: example-rwo
     shared:
       enabled: false
-  dependencies:
-    gatewayAPI:
-      required: true
   availability:
     failureDomainKey: topology.kubernetes.io/zone
   components:

@@ -1,5 +1,7 @@
 # Condition-driven failure diagnosis
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 ## Purpose
 
 Introduce one declarative fault at a time on an installed platform. Diagnose it from API validation, `KamiwazaPlatform` conditions and components, `ModelDeployment` conditions and phase, owned children, and then Kubernetes Events and workload logs. Repair the desired state, then confirm that the fault clears.

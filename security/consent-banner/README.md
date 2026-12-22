@@ -1,5 +1,7 @@
 # Consent banner and pre-login consent gate
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 **Scenario:** turn on the pre-login consent gate and the top and bottom handling banners on an operator-managed platform. Core stores this configuration in its database, and an administrator sets it through the Core security API.
 
 **Tags:** #security #compliance #core-api

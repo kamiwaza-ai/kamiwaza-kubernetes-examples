@@ -1,5 +1,7 @@
 # Debug container (offline + Claude Code)
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 **Scenario:** load a customer-supplied Kamiwaza debug image into an offline
 k0s cluster. Run an SRE jump pod with `kubectl`, `k9s`, `helm`, `stern`, and
 optional Claude Code access through an organization-managed Bedrock endpoint.

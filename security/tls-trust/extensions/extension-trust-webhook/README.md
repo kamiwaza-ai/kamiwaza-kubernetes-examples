@@ -1,5 +1,7 @@
 # Extension trust webhook (dynamic, extension-agnostic CA trust)
 
+> **Historical or lab-only.** Do not apply this as an operator runbook. See [verification status](../../../../VERIFICATION.md).
+
 **Scenario:** make **every** Kamiwaza extension workload trust your corporate CA
 **dynamically**, with **no per-extension patching** and **no controller-code overlay** —
 declared service pods of any extension (apps, tools, MCP servers) **and** the spawned

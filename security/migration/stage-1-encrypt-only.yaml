@@ -1,7 +1,7 @@
 # Stage 1 of the migration: the smallest transport policy the operator can
 # raise on a running installation.
 #
-# This is a Helm values file for the operator release (release 2). Apply it on
+# This is a Helm values file for the operator release (release 1). Apply it on
 # top of your existing operator values; see the README for the command.
 #
 # Every plane it does not mention takes its published default: platform-issued

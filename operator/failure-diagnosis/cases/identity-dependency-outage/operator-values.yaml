@@ -4,6 +4,10 @@
 # profile uses. The issuer host is deliberately unreachable. Apply it with
 # `helm upgrade --reuse-values -f` and a new adminPolicy.revision, because the
 # manager loads policy by revision.
+# The transport section below needs the transport manager's RBAC.
+rbac:
+  transportManager:
+    enabled: true
 adminPolicy:
   authProfiles:
     - name: oidc

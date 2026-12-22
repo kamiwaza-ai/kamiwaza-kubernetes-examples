@@ -1,5 +1,7 @@
 # Persistent multi-service extension
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 ## Purpose
 
 Run a two-component extension. The `api` component depends on the `worker` component. The worker writes idempotent results to a retained state volume. A bounded Job submits one workflow, evicts one worker Pod, and verifies the same durable result after replacement.
@@ -52,6 +54,8 @@ Run a two-component extension. The `api` component depends on the `worker` compo
    | `adminPolicy.images.allowedRepositoryPrefixes` | `docker.io/library/`      |
 
    Keep `kamiwaza-examples` and every other existing entry.
+
+   The fragment also sets `adminPolicy.images.runAsUserByImage` for the python digest to UID `65532`. The python image runs as root. The operator renders `runAsNonRoot: true`, so without this entry the Pods fail with `CreateContainerConfigError: container has runAsNonRoot and image will run as root`. Helm merges maps, so this entry keeps the other entries of the map.
 
    ```bash
    helm upgrade kamiwaza-platform-operator <operator-chart> -n kamiwaza-examples-system \

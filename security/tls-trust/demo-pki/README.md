@@ -1,5 +1,7 @@
 # Demo PKI — FAKE, throwaway certificates for the tls-trust example
 
+> **Historical or lab-only.** Do not apply this as an operator runbook. See [verification status](../../../VERIFICATION.md).
+
 > ## ⚠️ DO NOT TRUST OR REUSE THIS MATERIAL
 >
 > Every key and certificate in this directory is **fake, public, and throwaway**.

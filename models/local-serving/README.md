@@ -1,5 +1,7 @@
 # Local model-serving matrix
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 ## Purpose
 
 Serve one pinned SmolLM2 artifact through one `ModelDeployment` on CPU, NVIDIA, or AMD hardware. The tenant declares the model identity, the engine-authored Pod template, and the accelerator demand. Administrator policy owns outbound access. Kube-scheduler and the administrator-installed device plugins own placement and allocation.

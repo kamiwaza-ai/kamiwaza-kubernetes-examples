@@ -1,5 +1,7 @@
 # Organization deployment profiles
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 ## Purpose
 
 Compare three postures for one organization: development, production, and restricted. Each posture is a reviewed Helm values overlay on the [quickstart](../quickstart/) releases. The directory names are organization postures, not API values. `KamiwazaPlatform.spec.profile` admits only `Full`, so every overlay sets `Full`.
@@ -53,7 +55,7 @@ PROFILE=restricted
 OPERATOR_OVERLAY=()
 test "${PROFILE}" = restricted && OPERATOR_OVERLAY=(--values restricted/operator-values.yaml)
 helm upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  --version "${CHART_VERSION}" --namespace kamiwaza-examples-system \
+  "${chart_version_args[@]}" --namespace kamiwaza-examples-system \
   --values "${QUICKSTART}/operator-values.local.yaml" \
   "${OPERATOR_OVERLAY[@]}" \
   --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
@@ -65,12 +67,12 @@ kubectl -n kamiwaza-examples-system rollout status deployment/kamiwaza-platform-
 
 ```bash
 helm template kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" --namespace "${NS}" \
+  "${chart_version_args[@]}" --namespace "${NS}" \
   --values "${QUICKSTART}/platform-values.local.yaml" \
   --values "${PROFILE}/platform-values.yaml" \
   | kubectl diff --server-side -f - || true
 helm upgrade --install kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" --namespace "${NS}" \
+  "${chart_version_args[@]}" --namespace "${NS}" \
   --values "${QUICKSTART}/platform-values.local.yaml" \
   --values "${PROFILE}/platform-values.yaml"
 helm -n "${NS}" test kamiwaza --timeout 35m
@@ -102,7 +104,7 @@ Each request must fail. The operator must report it in a current-generation cond
 
 ```bash
 helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" --namespace "${NS}" \
+  "${chart_version_args[@]}" --namespace "${NS}" \
   --values "${QUICKSTART}/platform-values.local.yaml" \
   --values "${PROFILE}/platform-values.yaml" \
   --set spec.domain=unapproved.example.invalid
@@ -134,10 +136,10 @@ Return to the quickstart posture:
 
 ```bash
 helm upgrade kamiwaza "${CHART_REPOSITORY}/kamiwaza-platform" \
-  --version "${CHART_VERSION}" --namespace "${NS}" \
+  "${chart_version_args[@]}" --namespace "${NS}" \
   --values "${QUICKSTART}/platform-values.local.yaml"
 helm upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
-  --version "${CHART_VERSION}" --namespace kamiwaza-examples-system \
+  "${chart_version_args[@]}" --namespace kamiwaza-examples-system \
   --values "${QUICKSTART}/operator-values.local.yaml" \
   --set-string image.digest="${OPERATOR_IMAGE_DIGEST}" \
   --set-json 'image.pullSecrets=["kamiwaza-image-pull"]'

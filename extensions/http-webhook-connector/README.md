@@ -1,108 +1,58 @@
 # HTTP webhook connector
 
-## Purpose
+Deploy a native `Extension` with a signed receiver path. The operator verifies the bundle digest and publishes `/hooks` through the platform Envoy edge. Envoy requires platform authorization before the connector validates the webhook signature. A caller that can send only a signature cannot call this protected route.
 
-Receive a signed webhook through the Gateway, queue it durably, deliver it to a bounded receiver, and prove that duplicate requests create one accepted result.
-
-## Contract
-
-- `Extension` is `extensions.kamiwaza.io/v1alpha1` with `type: connector`. It names the package digest, the public domain, the state, one existing Secret, and pass-through configuration.
-- The component graph is in ConfigMap `extension-bundle-33df55e26c2f`, key `bundle.yaml`, format `extensions.kamiwaza.ai/bundle-v1alpha1`. Its bytes hash to `sha256:33df55e26c2fe7d64a181eae282f68ab949a7a4bee0439c91ac91e48f62ce308`. If you change one byte, compute the new digest and change the ConfigMap name and `spec.package.digest`.
-- The `connector` component declares `route: {path: /hooks, port: 8080}`. The operator publishes an HTTPRoute for `spec.domain` on the administrator-approved Gateway. It also adds a NetworkPolicy rule that admits the Gateway namespace to port 8080.
-- `spec.domain` must be in `adminPolicy.domains`. A route with no domain, or no approved Gateway, is refused.
-- The connector state volume becomes a PVC with no owner reference.
-- The operator uses the Secret only when it carries the binding annotations `extensions.kamiwaza.ai/bound-extension` and `extensions.kamiwaza.ai/bound-package-digest`.
-- Pod labels are `kamiwaza.ai/extension` and `kamiwaza.ai/component`.
+**Not verified end to end:** The bundle and policy were checked offline. The authorized request, signature refusal, and recovery need a disposable installation. See [status](../../VERIFICATION.md).
 
 ## Prerequisites
 
-- The [shared operator quickstart](../../operator/quickstart/) is installed.
-- An administrator Gateway listener for `webhook.kamiwaza.example.test` on port 443. Its `allowedRoutes` must admit namespace `kw-webhook`. Its certificate must cover that name. This example does not change the Gateway.
-- The CA certificate that signs the listener certificate.
-- The in-cluster Service name of the Gateway data plane. Put it in `GATEWAY_ADDRESS` in `webhook-check.yaml`.
-- A default StorageClass for the receiver PVC. The connector PVC uses the first entry of `adminPolicy.storage.allowedClassNames`.
-- Nodes can pull `docker.io/library/python` by digest.
+- A Ready [quickstart platform](../../operator/quickstart/), a working Envoy edge, and RWO storage.
+- A short-lived platform credential authorized for this lab route. Supply it from an approved local file. Do not grant an anonymous route or bypass platform authorization.
+- The CA that verifies the internal `kamiwaza-envoy` Service certificate. This credential and CA belong to this test only.
+- The reviewed Python image in this fixture is pullable by digest.
 
-Replace `webhook.kamiwaza.example.test` in `extension.yaml`, `operator-values.yaml`, and `webhook-check.yaml` if you use a different name.
-
-## Steps
-
-1. Record the current operator release revision. You use it to revert.
-
-   ```bash
-   helm -n kamiwaza-examples-system history kamiwaza-platform-operator --max 1
-   ```
-
-2. Create the namespace, the bound Secret, and the Gateway CA ConfigMap.
-
-   ```bash
-   kubectl apply --server-side -f namespace.yaml
-   kubectl -n kw-webhook create secret generic webhook-signing \
-     --from-literal=WEBHOOK_SECRET="$(openssl rand -hex 32)"
-   kubectl -n kw-webhook annotate secret webhook-signing \
-     extensions.kamiwaza.ai/bound-extension=webhook-connector \
-     extensions.kamiwaza.ai/bound-package-digest=sha256:33df55e26c2fe7d64a181eae282f68ab949a7a4bee0439c91ac91e48f62ce308
-   kubectl -n kw-webhook create configmap gateway-ca --from-file=ca.crt=/path/to/gateway-ca.crt
-   ```
-
-3. Merge the fragment into the operator release. This step changes the shared install.
-
-   Helm replaces lists. In the fragment, make each list the union of the entries the release already has and the scenario entries:
-
-   | Value                                          | Scenario entry                  |
-   | ---------------------------------------------- | ------------------------------- |
-   | `manager.watchNamespaces`                      | `kw-webhook`                    |
-   | `adminPolicy.extensions.allowedNamespaces`     | `kw-webhook`                    |
-   | `adminPolicy.transport.trust.targetNamespaces` | `kw-webhook`                    |
-   | `adminPolicy.images.allowedRepositoryPrefixes` | `docker.io/library/`            |
-   | `adminPolicy.domains.allowedDomains`           | `webhook.kamiwaza.example.test` |
-
-   Keep `kamiwaza-examples`, the platform domain, and every other existing entry.
-
-   ```bash
-   helm upgrade kamiwaza-platform-operator <operator-chart> -n kamiwaza-examples-system \
-     --reuse-values -f operator-values.yaml
-   ```
-
-4. Apply the scenario and wait for Ready.
-
-   ```bash
-   kubectl diff --server-side --field-manager=extension-owner -k .
-   kubectl apply --server-side --field-manager=extension-owner -k .
-   kubectl -n kw-webhook wait --for=condition=Ready extension/webhook-connector --timeout=15m
-   ```
-
-5. Run the check Job.
-
-   ```bash
-   kubectl apply --server-side --field-manager=extension-owner -f webhook-check.yaml
-   kubectl -n kw-webhook wait --for=condition=Complete job/webhook-check --timeout=5m
-   ```
-
-## Verification
+## 1. Create the test inputs
 
 ```bash
-kubectl -n kw-webhook logs job/webhook-check
-kubectl -n kw-webhook get httproute,networkpolicy,pvc
+kubectl apply -f namespace.yaml
+kubectl -n kw-webhook create secret generic webhook-signing \
+  --from-literal=WEBHOOK_SECRET="$(openssl rand -hex 32)"
+kubectl -n kw-webhook annotate secret webhook-signing \
+  extensions.kamiwaza.ai/bound-extension=webhook-connector \
+  extensions.kamiwaza.ai/bound-package-digest=sha256:7c0dc9e0ee7fa8cedb06df3325f52830a4a963c76d8cbec3de7b40ae96f60b44
+kubectl -n kw-webhook create secret generic webhook-check-credential \
+  --from-file=token="${WEBHOOK_TOKEN_FILE:?Set the authorized lab token file}"
+kubectl -n kw-webhook create configmap edge-ca \
+  --from-file=ca.crt="${EDGE_CA_FILE:?Set the approved internal edge CA file}"
 ```
 
-Expected: the log is `{"idempotencyKey": "example-event-001", "accepted": 1}` after two signed submissions. One HTTPRoute exists for the connector.
+## 2. Install the policy and extension
 
-To prove outage recovery:
+Copy [operator-values.yaml](operator-values.yaml). Retain the existing watch namespaces, allowed extension namespaces, trust destinations, image prefixes, and domain settings. Add the entries in the fragment and use a new admin policy revision. Use the same reviewed chart and image pins. If the platform hostname differs from the quickstart default, update `PLATFORM_DOMAIN` in the probe Job. If the namespace differs, update `EDGE_ADDRESS` too.
 
-1. Apply `receiver-unavailable.yaml`. The receiver scales to 0.
-2. Delete the completed Job, change the key `example-event-001` in `webhook-check.yaml` to a new value, and apply the Job again. The Job waits for delivery.
-3. In a second shell, query the queue: `kubectl -n kw-webhook exec deploy/webhook-connector-connector-62b557d2c4 -- python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8080/hooks/healthz').read().decode())"`. Expect `{"queued": 1}`.
-4. Apply `receiver.yaml`. Delivery completes, and the Job reports `"accepted": 1`.
+```bash
+helm upgrade kamiwaza-platform-operator "${CHART_REPOSITORY}/kamiwaza-platform-operator" \
+  "${chart_version_args[@]}" -n kamiwaza-examples-system \
+  --reuse-values -f operator-values.local.yaml --rollback-on-failure --timeout=10m
+kubectl apply --server-side --field-manager=extension-owner -k .
+kubectl -n kw-webhook wait --for=condition=Ready extension/webhook-connector --timeout=15m
+kubectl -n kw-webhook get extension webhook-connector -o jsonpath='{.status.routes}{"\n"}'
+```
 
-The connector stores accepted work before delivery. It retries with bounded jitter. It never logs the body or the signature.
+Check the `/hooks` route and backend in the Extension status. This is not an `HTTPRoute`. The hostname in the Extension declaration is checked by policy; Envoy matches the native extension route by path on the platform edge.
+
+## 3. Verify delivery and recovery
+
+```bash
+kubectl create -f webhook-check.yaml
+kubectl -n kw-webhook wait --for=condition=Complete job/webhook-check --timeout=5m
+kubectl -n kw-webhook logs job/webhook-check
+```
+
+The Job must refuse an unsigned platform request, refuse a bad signature on an authorized request, and record one delivery after two valid submissions with the same idempotency key. No token or signature belongs in the logs.
+
+In the disposable installation, stop the receiver with `receiver-unavailable.yaml`. Re-run the Job with a new idempotency key. Select the connector Pod by `kamiwaza.ai/extension=webhook-connector,kamiwaza.ai/component=connector` and check `/hooks/healthz` inside that Pod. Require one queued entry. Reapply `receiver.yaml` and require exactly one delivery. Do not guess a generated Deployment name.
 
 ## Cleanup
 
-```bash
-kubectl delete -f webhook-check.yaml
-kubectl delete -k .
-helm rollback kamiwaza-platform-operator <revision-from-step-1> -n kamiwaza-examples-system
-```
-
-`kubectl delete -k .` deletes the namespace, which removes both PVCs, the Secret, and the CA ConfigMap. To keep the data, delete only the Extension, the ConfigMap, and the check Job. The Gateway listener stays.
+Delete the Job and its test credential. Delete the Extension and test receiver. Keep the namespace and PVCs if you need evidence or preserved data. Remove only this example's policy entries after no workload uses them. Deleting the namespace also deletes its PVCs and Secrets.

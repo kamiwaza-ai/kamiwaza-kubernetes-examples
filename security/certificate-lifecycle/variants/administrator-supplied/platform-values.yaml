@@ -1,4 +1,4 @@
-# Platform values for the AdministratorSupplied variant (release 3 of the quickstart).
+# Platform values for the AdministratorSupplied variant (release 2 of the quickstart).
 # spec.version and spec.images.pinned keep the reviewed values the chart ships.
 name: kamiwaza
 
@@ -20,8 +20,6 @@ spec:
       enabled: false
   dependencies:
     certManager:
-      required: true
-    gatewayAPI:
       required: true
   components:
     identityAndAccess:

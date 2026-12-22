@@ -1,5 +1,7 @@
 # Declarative model serving
 
+> See [verification status](../../VERIFICATION.md) for observed results and unverified steps.
+
 Observe how a served model is deployed in this release, and prove that the serving controller restores its own desired state after a child object is deleted.
 
 **Tags:** #operator #models #serving #drift-repair
@@ -52,12 +54,12 @@ kubectl -n kamiwaza-examples get kamiwazaplatform kamiwaza \
 
 An empty list is a complete answer. It means nothing requested a served model. It does not mean serving is broken.
 
-Wait for every requested deployment to report Ready:
+Wait for a running deployment you own to report Ready. Do not wait for a
+stopped or paused deployment:
 
 ```bash
-for name in $(kubectl -n kamiwaza-examples get modeldeployments.serving.kamiwaza.io -o name); do
-  kubectl -n kamiwaza-examples wait --for=condition=Ready "${name}" --timeout=30m
-done
+kubectl -n kamiwaza-examples wait --for=condition=Ready \
+  "modeldeployment/${MODEL_DEPLOYMENT:?Set the lab model name}" --timeout=30m
 ```
 
 ## Read the policy the platform applied
@@ -78,14 +80,24 @@ kubectl -n kamiwaza-examples get serviceaccount "${MODEL_DEPLOYMENT}" \
 
 ## Verify desired-state recovery
 
-This step deletes one replaceable child Deployment in the shared install. It does not delete the `ModelDeployment`:
+Run this check only on a disposable, locally served model that you own.
+Record its `ModelDeployment` UID and deployment ID. Compare the child
+Deployment's UID before and after removal:
 
 ```bash
-kubectl -n kamiwaza-examples delete deployment "${MODEL_DEPLOYMENT}"
-kubectl -n kamiwaza-examples wait --for=condition=Ready "modeldeployment/${MODEL_DEPLOYMENT}" --timeout=30m
+NS=kamiwaza-examples
+OLD_UID=$(kubectl -n "$NS" get deployment "${MODEL_DEPLOYMENT:?Set the lab model name}" -o jsonpath='{.metadata.uid}')
+kubectl -n "$NS" delete deployment "$MODEL_DEPLOYMENT" --wait=true --timeout=5m
+kubectl -n "$NS" wait --for=create "deployment/$MODEL_DEPLOYMENT" --timeout=5m
+kubectl -n "$NS" rollout status "deployment/$MODEL_DEPLOYMENT" --timeout=10m
+NEW_UID=$(kubectl -n "$NS" get deployment "$MODEL_DEPLOYMENT" -o jsonpath='{.metadata.uid}')
+test -n "$NEW_UID" && test "$NEW_UID" != "$OLD_UID"
+kubectl -n "$NS" wait --for=condition=Ready "modeldeployment/$MODEL_DEPLOYMENT" --timeout=10m
 ```
 
-The serving controller recreates the Deployment under the same `ModelDeployment` UID and deployment ID. Run the custom-column command again and compare. No model re-registration and no imperative redeploy is necessary. The identity does not change, so this is recovery, not a new deployment.
+Require the original `ModelDeployment` UID and deployment ID. Repeat the
+[first chat request](../first-chat/#3-send-one-request). A `Ready` condition by
+itself can predate the deletion.
 
 ## Stop a deployment without destroying it
 
@@ -105,4 +117,7 @@ Deleting the `ModelDeployment` removes the deployment. That is a separate decisi
 
 ## Limits
 
-- A `ModelDeployment` that you apply directly does not enter the Kamiwaza model inventory. Only deployments that the application creates appear in the application API and the web interface.
+Core versions differ. Current Core source can project eligible declarations into
+inventory. An authorized inference route also depends on the routing provider.
+On the exact running build, verify inventory, an allowed request, a denied
+request, and withdrawal. A `ModelDeployment` or Service response is not proof.

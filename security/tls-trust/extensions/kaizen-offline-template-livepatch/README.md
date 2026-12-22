@@ -1,5 +1,7 @@
 # Kaizen offline template livepatch (0.13.0 -> selected 0.13.1 fixes)
 
+> **Historical or lab-only.** Do not apply this as an operator runbook. See [verification status](../../../../VERIFICATION.md).
+
 Use this after the parent Kaizen extension follow-on in
 [`../README.md`](../README.md) when the install is still on `release/0.13.0`,
 cannot upgrade to `0.13.1`, and is using the offline / local catalog path.

@@ -17,6 +17,7 @@ spec:
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
+        fsGroup: 65532
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -27,39 +28,42 @@ spec:
             - -c
           args:
             - |
-              import hashlib, hmac, http.client, json, os, socket, ssl, time, urllib.request
+              import hashlib, hmac, http.client, json, os, ssl, time, urllib.request
+              from pathlib import Path
 
-              domain = os.environ["WEBHOOK_DOMAIN"]
-              gateway = os.environ["GATEWAY_ADDRESS"]
+              domain = os.environ["PLATFORM_DOMAIN"]
+              edge = os.environ["EDGE_ADDRESS"]
+              token = Path("/credentials/token").read_text(encoding="utf-8").strip()
               body = b'{"event":"example.created","value":1}'
               key = "example-event-001"
               signature = hmac.new(
-                  os.environ["WEBHOOK_SECRET"].encode(), body, hashlib.sha256
+                  Path("/credentials/webhook-key").read_bytes(), body, hashlib.sha256
               ).hexdigest()
               context = ssl.create_default_context(cafile="/trust/ca.crt")
 
 
-              class GatewayConnection(http.client.HTTPSConnection):
-                  # Connect to the in-cluster Gateway address, but verify and
-                  # route by the public webhook name.
-                  def connect(self):
-                      raw = socket.create_connection((gateway, 443), timeout=10)
-                      self.sock = context.wrap_socket(raw, server_hostname=domain)
+              def submit(signature, authorized):
+                  headers = {
+                      "Host": domain,
+                      "Accept": "application/json",
+                      "Content-Type": "application/json",
+                      "Idempotency-Key": key,
+                      "X-Signature": signature,
+                  }
+                  if authorized:
+                      headers["Authorization"] = "Bearer " + token
+                  connection = http.client.HTTPSConnection(edge, 443, context=context, timeout=10)
+                  try:
+                      connection.request("POST", "/hooks", body, headers)
+                      return connection.getresponse().status
+                  finally:
+                      connection.close()
 
 
+              assert submit(signature, authorized=False) in (401, 403)
+              assert submit("invalid", authorized=True) == 401
               for _ in range(2):
-                  connection = GatewayConnection(domain, 443, context=context, timeout=10)
-                  connection.request(
-                      "POST",
-                      "/hooks",
-                      body,
-                      {
-                          "Content-Type": "application/json",
-                          "Idempotency-Key": key,
-                          "X-Signature": signature,
-                      },
-                  )
-                  assert connection.getresponse().status == 202
+                  assert submit(signature, authorized=True) == 202
               for attempt in range(20):
                   with urllib.request.urlopen(
                       "http://webhook-receiver:8080/results/" + key, timeout=5
@@ -72,19 +76,16 @@ spec:
                       raise SystemExit(result)
                   time.sleep(min(1 + attempt // 4, 5))
           env:
-            - name: WEBHOOK_DOMAIN
-              value: webhook.kamiwaza.example.test
-            # The in-cluster Service of the Gateway data plane. Replace it.
-            - name: GATEWAY_ADDRESS
-              value: kamiwaza-gateway.kamiwaza.svc.cluster.local
-            - name: WEBHOOK_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: webhook-signing
-                  key: WEBHOOK_SECRET
+            - name: PLATFORM_DOMAIN
+              value: kamiwaza-examples.example.com
+            - name: EDGE_ADDRESS
+              value: kamiwaza-envoy.kamiwaza-examples.svc.cluster.local
           volumeMounts:
-            - name: gateway-ca
+            - name: edge-ca
               mountPath: /trust
+              readOnly: true
+            - name: credentials
+              mountPath: /credentials
               readOnly: true
           resources:
             requests:
@@ -100,9 +101,23 @@ spec:
                 - ALL
             readOnlyRootFilesystem: true
       volumes:
-        - name: gateway-ca
+        - name: edge-ca
           configMap:
-            name: gateway-ca
+            name: edge-ca
             items:
               - key: ca.crt
                 path: ca.crt
+        - name: credentials
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: webhook-check-credential
+                  items:
+                    - key: token
+                      path: token
+              - secret:
+                  name: webhook-signing
+                  items:
+                    - key: WEBHOOK_SECRET
+                      path: webhook-key

@@ -1,4 +1,4 @@
-# Verifies one TLS handshake to the platform domain through the Gateway,
+# Verifies one TLS handshake to the platform domain through the Envoy edge,
 # using only the published trust bundle. It prints the bundle digest, never
 # a certificate body. The Gateway listener certificate must chain to an
 # authority in the bundle: a public root, a platform authority, or an

@@ -7,17 +7,3 @@ spec:
   components:
     metadataCatalog:
       enabled: false
----
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: catalog-ingest
-  namespace: kw-metadata-catalog
-$patch: delete
----
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: catalog-query
-  namespace: kw-metadata-catalog
-$patch: delete
