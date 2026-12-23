@@ -414,3 +414,7 @@ ts	id	event	commit	hash	note	result
 2026-12-23T13:25:27Z	job-contracts	sync	9b945e7	aa8865f9246f778b	Read the folder-move diff: covered Job manifests moved unchanged with their scenario folders; test paths updated; check is green.	holds
 2026-12-23T13:25:27Z	workstation	sync	9b945e7	8cfd2aaa33f6fcbb	Read the folder-move diff: covered scripts and guides moved with their folders, path strings and the extraction-root test updated; check is green.	holds
 2026-12-23T13:25:28Z	image-inventory	sync	9b945e7	fe108ab6936a3222	Read the folder-move diff: renderer and its tests moved unchanged to production/image-inventory; check and replanted defects pass.	holds
+2026-12-23T14:29:06Z	inventory	run	8afbb9f	5a9da285f708e899	exit 0, 0.4 s	holds
+2026-12-23T14:29:14Z	inventory	sync	8afbb9f	5a9da285f708e899	Read the inventory test and the new models/offline-model-import entry; the 47-scenario index, VERIFICATION entry and README summary links still match the property.	holds
+2026-12-23T14:34:46Z	inventory	run	af4be57	5877d22b5d73bd8c	exit 0, 0.2 s	holds
+2026-12-23T14:34:51Z	inventory	sync	af4be57	5877d22b5d73bd8c	Read the develop merge: models/offline-model-import joins SCENARIOS as the 47th entry, its index row, VERIFICATION entry and summary link resolve, and its link now points at models/declarative-serving.	holds

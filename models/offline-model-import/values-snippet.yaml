@@ -1,0 +1,56 @@
+# Offline model import: load Hugging Face models into an air-gapped install.
+#
+# Kamiwaza 1.4.1 and later, installed with the Kamiwaza Helm chart. Put this in a
+# values file such as values-models.yaml, under your existing `core:` key (do not
+# add a second one). Each entry imports one model from a weights image that the
+# field kit's `kz-model-pack.sh pack` built on a connected machine. The pack
+# prints this entry for you, stagingSize included; copy it rather than typing it.
+#
+# The import runs as one Job per entry, core-model-import-<name>-<hash>. The
+# hash covers the rendered Job spec, the Core image included, so an upgrade that
+# changes the Core image runs the import again. That is safe: an unchanged model
+# is a no-op ("changed": false in the receipt). It still pulls the weights
+# image, so keep the image in the site registry or remove the entry once the
+# import succeeded. Retry a failed import without a values change: delete its
+# Job and rerun the same helm upgrade.
+#
+# Trust anchor: manifestSha256, printed by kz-model-pack. Every file is checked
+# against it before anything is stored. A transfer that re-pushes the image
+# (new digest) is fine: leave `digest` empty then, because a stale digest wins
+# over the tag. Set `digest` when your transfer keeps digests. The stage-weights
+# init container runs from this image before the check, so the check covers the
+# model files, not that step's code.
+#
+# With global.imageRegistryPrefix set, the chart pulls the image from
+# <prefix>/images/<last segment of repository>:<tag>, so transfer it there.
+# `registry` and the rest of `repository` are then not used. With the older
+# global.airgap.registry.url instead, it pulls <airgap url>/<repository>:<tag>.
+
+core:
+  offlineModelImports:
+    # A GGUF model for llama.cpp (CPU), as `kz-model-pack.sh pack` printed it.
+    - name: "qwen3-0-6b-gguf" # DNS-1123, at most 36 characters, unique; names the Job
+      image:
+        registry: registry.example.com
+        repository: images/model-qwen3-0.6b-gguf
+        tag: "2026-12-23"
+        digest: "" # or the printed sha256:... when your transfer keeps digests
+      manifestSha256: "<64 lowercase hex printed by kz-model-pack.sh>" # required
+      stagingSize: 671Mi # required; the Job's scratch space, at least the model size
+      # activeDeadlineSeconds: 3600     # optional; default 3600, minimum 300.
+      #                                 # About one hour per 25 GB. Keep helm --timeout above it.
+
+    # A safetensors model for vLLM (GPU). Pack every file the engine needs:
+    # weights, config.json and the tokenizer files.
+    # - name: "qwen3-8b"
+    #   image:
+    #     registry: registry.example.com
+    #     repository: images/model-qwen3-8b
+    #     tag: "<tag>"
+    #     digest: ""
+    #   manifestSha256: "<64 hex>"
+    #   stagingSize: 20Gi
+    #   activeDeadlineSeconds: 3600
+    #   resources:                      # optional; the import container (default 250m/512Mi requests, 2/2Gi limits)
+    #     requests: {cpu: 500m, memory: 1Gi}
+    #     limits: {cpu: "2", memory: 2Gi}

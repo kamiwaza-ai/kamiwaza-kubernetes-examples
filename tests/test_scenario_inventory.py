@@ -27,6 +27,7 @@ SCENARIOS = {
     "models/declarative-serving",
     "models/hosted-provider",
     "models/local-serving",
+    "models/offline-model-import",
     "monitoring/grafana-prometheus",
     "monitoring/platform-observability",
     "multi-tenancy/namespace-scopes",

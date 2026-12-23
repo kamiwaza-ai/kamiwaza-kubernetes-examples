@@ -4,7 +4,7 @@ Scenario workflows for running **[Kamiwaza](https://kamiwaza.ai)** on Kubernetes
 
 **These examples do not define release support.** Use the versions, image digests, compatibility artifact, and security requirements shipped with your Kamiwaza release. Lab defaults must be replaced before production use.
 
-Start with [verification results for 46 scenarios](VERIFICATION.md). “Native” means a development installation reporting `1.3.0`, not release qualification. For example, a [hosted provider](VERIFICATION.md#hosted-providers) can report a missing credential without making an inference request.
+Start with [verification results for 47 scenarios](VERIFICATION.md). “Native” means a development installation reporting `1.3.0`, not release qualification. For example, a [hosted provider](VERIFICATION.md#hosted-providers) can report a missing credential without making an inference request.
 
 ---
 
@@ -94,6 +94,7 @@ Category indexes:
 | Condition-driven failure diagnosis                    | [troubleshooting/failure-diagnosis](troubleshooting/failure-diagnosis)     | #operator #troubleshooting #conditions        |
 | Local model-serving matrix                            | [models/local-serving](models/local-serving)                               | #models #serving #gpu                         |
 | Hosted model providers                                | [models/hosted-provider](models/hosted-provider)                           | #models #providers                            |
+| Offline model import (air-gapped, Helm install)       | [models/offline-model-import](models/offline-model-import)                 | #models #offline #air-gapped #helm-values     |
 | HTTP webhook connector                                | [extensions/http-webhook-connector](extensions/http-webhook-connector)     | #extensions #webhook                          |
 | Isolated tool sandbox                                 | [extensions/isolated-tool-sandbox](extensions/isolated-tool-sandbox)       | #extensions #sandbox #isolation               |
 | Persistent multi-service extension                    | [extensions/persistent-multiservice](extensions/persistent-multiservice)   | #extensions #storage                          |
