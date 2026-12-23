@@ -420,3 +420,5 @@ ts	id	event	commit	hash	note	result
 2026-12-23T14:34:51Z	inventory	sync	af4be57	5877d22b5d73bd8c	Read the develop merge: models/offline-model-import joins SCENARIOS as the 47th entry, its index row, VERIFICATION entry and summary link resolve, and its link now points at models/declarative-serving.	holds
 2026-12-23T14:57:33Z	dashboard-queries	run	d1d0949	d4252e18dc2dff81	exit 0, 0.4 s	holds
 2026-12-23T14:57:33Z	dashboard-queries	sync	d1d0949	d4252e18dc2dff81	Read the dashboard diff since 42a8030 (94ca296, 053d091): covered dashboards gained neutral no-value mappings and conditional rendering only; no PromQL expression or variable changed, and the promtool check still holds.	holds
+2026-12-23T14:58:53Z	inventory	run	daec0de	d6ce8e38ac861de9	exit 0, 0.2 s	holds
+2026-12-23T14:58:54Z	inventory	sync	daec0de	d6ce8e38ac861de9	Read the VERIFICATION.md change: only the Kustomization count moved from 29 to 28; every scenario entry, index row and summary link is unchanged and the inventory test passes.	holds
