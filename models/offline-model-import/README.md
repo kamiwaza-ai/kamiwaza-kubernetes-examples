@@ -57,7 +57,13 @@ The example packs `Qwen/Qwen3-0.6B-GGUF` and tags it `2026-12-23`. Use your own 
 
 5. **Configure.** Put the printed entry into a values file, for example `values-models.yaml`, under your existing `core:` key. [`values-snippet.yaml`](values-snippet.yaml) shows its shape. Keep `name`, `manifestSha256` and `stagingSize` as printed, keep `tag` equal to the tag you transferred, and leave `digest: ""` unless your transfer kept the digest. A stale digest wins over the tag.
 
-6. **Import.** Add the file to your usual `helm upgrade --install`, with all values files in the same order. Keep Helm's `--timeout` above the import's deadline: `70m` covers the default `activeDeadlineSeconds` of 3600. For a larger model, raise `activeDeadlineSeconds` by about one hour per 25 GB and set `--timeout` to the deadline plus 10 minutes. The chart refuses a deadline at or above `core.scheduler.installerHelmTimeout` when that value is set.
+6. **Import.** Upgrade with the file added. Use the path you installed with:
+
+   - The field kit's `helm upgrade --install` block: add `-f values-models.yaml` to `VALUES=`, just before `-f values-kamiwaza.yaml`, and run the whole block again. Keep Helm's `--timeout` above the import's deadline: `70m` covers the default `activeDeadlineSeconds` of 3600. For a larger model, raise `activeDeadlineSeconds` by about one hour per 25 GB and set `--timeout` to the deadline plus 10 minutes.
+   - `kz-install.sh`: add `--values values-models.yaml`. It waits for the longest deadline plus 10 minutes, and never under 70 minutes.
+   - Argo CD: nothing waits for the import. After the Application syncs with the new values, use the wait below.
+
+   The chart refuses a deadline at or above `core.scheduler.installerHelmTimeout` when that value is set.
 
 ## Verification
 
