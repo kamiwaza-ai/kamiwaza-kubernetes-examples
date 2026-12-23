@@ -18,7 +18,7 @@ Keep each credential outside Git. Replace provider placeholders before you apply
 
 ## Prove credential gating
 
-From this directory, choose the lane and set its Secret name. These commands use OpenRouter with a [quickstart platform](../../operator/quickstart/) in `kamiwaza-examples`. If the platform uses a different namespace, edit the base `ModelDeployment` and use that namespace consistently. Do not create another Namespace or upgrade the operator.
+From this directory, choose the lane and set its Secret name. These commands use OpenRouter with a [quickstart platform](../../quickstart/platform/) in `kamiwaza-examples`. If the platform uses a different namespace, edit the base `ModelDeployment` and use that namespace consistently. Do not create another Namespace or upgrade the operator.
 
 Use an exclusive change window and the original `installation.json` from quickstart. A missing namespace or platform UID requires administrator reconciliation, not discovery from a new installation.
 

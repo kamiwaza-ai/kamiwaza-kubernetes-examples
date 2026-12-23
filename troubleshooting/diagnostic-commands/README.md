@@ -8,7 +8,7 @@
 
 ## Prerequisites
 
-- A platform installed through Helm, as in the [operator quickstart](../../operator/quickstart/).
+- A platform installed through Helm, as in the [operator quickstart](../../quickstart/platform/).
 - Bash, `jq` and GNU `timeout` for the diagnostic script. Reads have a 15-second request limit. Database probes have a 20-second wall-clock limit with a 5-second kill grace period.
 - `kubectl` read access to the platform and operator namespaces, including Services and EndpointSlices. The etcd and PostgreSQL checks also need `pods/exec` in the platform namespace.
 
@@ -178,7 +178,7 @@ kubectl -n "${NS}" get modeldeployments.serving.kamiwaza.io \
 kubectl -n "${NS}" get pods -l serving.kamiwaza.ai/deployment-name=<name>
 ```
 
-[`operator/failure-diagnosis`](../../operator/failure-diagnosis/) lists each `ModelDeployment` reason and its repair.
+[`troubleshooting/failure-diagnosis`](../failure-diagnosis/) lists each `ModelDeployment` reason and its repair.
 
 ### Extensions
 

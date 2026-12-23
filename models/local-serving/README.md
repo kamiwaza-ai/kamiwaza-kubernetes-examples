@@ -19,7 +19,7 @@ Serve one pinned SmolLM2 artifact through one `ModelDeployment` on CPU, NVIDIA, 
 
 ## Prerequisites
 
-- A Ready `KamiwazaPlatform` in namespace `kamiwaza-examples`, installed by the [shared operator quickstart](../../operator/quickstart/).
+- A Ready `KamiwazaPlatform` in namespace `kamiwaza-examples`, installed by the [shared operator quickstart](../../quickstart/platform/).
 - An administrator-owned HTTPS egress proxy that enforces destination policy. The fragment names it `https://model-egress-proxy.egress-proxy.svc.cluster.local:3128`. Change the URL to your proxy. The proxy must admit `huggingface.co` and the CDN host that the download redirects to. Add that host to `hosts` in the fragment if it is not in the list.
 - ConfigMap `model-egress-proxy-ca` (key `ca.crt`) in the operator namespace. It holds the CA that signs the proxy certificate.
 - ConfigMap `model-egress-proxy-evidence` (key `conformance.json`) in the operator namespace. It holds the proof that the proxy enforces destination policy.
@@ -42,7 +42,7 @@ Served-model Pods in `kamiwaza-examples` have no direct external egress. Without
 
 ## Steps
 
-1. Use the [first chat policy procedure](../../operator/first-chat/#1-approve-model-artifact-access-cluster-administrator) in the selected environment. Preserve the installed issuer and lists. Record the previous revision and the deployed revision for this run. Return to `models/local-serving`.
+1. Use the [first chat policy procedure](../../quickstart/first-chat/#1-approve-model-artifact-access-cluster-administrator) in the selected environment. Preserve the installed issuer and lists. Record the previous revision and the deployed revision for this run. Return to `models/local-serving`.
 2. Select `cpu`, `nvidia` or `amd`. Use a fresh shell. Set `EXPECTED_CONTEXT` and `INSTALLATION_RECORD` to the approved context and original quickstart `installation.json`. Stop on missing identities. All three lanes and First chat share the same name and deployment ID. If creation fails, stop. Never adopt, change or delete an existing model.
 
 ```bash
@@ -247,11 +247,11 @@ jq -n --arg uid "${MODEL_UID:?Use only the recorded creation UID}" \
   kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s delete --raw '/apis/serving.kamiwaza.io/v1alpha1/namespaces/kamiwaza-examples/modeldeployments/smollm2' -f - >/dev/null
 ```
 
-Follow [first chat cleanup](../../operator/first-chat/#cleanup) for the operator policy only. If the run's revision is no longer current, have the administrator remove only unused example entries from the current values. Never roll back another change.
+Follow [first chat cleanup](../../quickstart/first-chat/#cleanup) for the operator policy only. If the run's revision is no longer current, have the administrator remove only unused example entries from the current values. Never roll back another change.
 
 The operator deletes its children with the `ModelDeployment`. The artifact is in an `emptyDir`, so no data remains.
 
 ## Limits
 
-- Core projection depends on the running build. Verify [inventory, authorized routing, denial and withdrawal](../../operator/model-serving/#limits) separately.
+- Core projection depends on the running build. Verify [inventory, authorized routing, denial and withdrawal](../declarative-serving/#limits) separately.
 - A served model outside the platform namespace does not become Ready when the platform protects the Core-to-model hop.

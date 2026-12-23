@@ -6,7 +6,7 @@ Check that Kamiwaza uses relationship-based authorization with SpiceDB. The plat
 
 ## Check the installed posture
 
-Use the platform namespace from the [quickstart](../../operator/quickstart/). The default posture enables ReBAC with no community fallback. To declare it explicitly, add [platform-rebac.yaml](platform-rebac.yaml) to the platform Helm values. Use the [platform change workflow](../../operations/apply-overrides-reinstall/); do not patch the Helm-owned resource directly.
+Use the platform namespace from the [quickstart](../../quickstart/platform/). The default posture enables ReBAC with no community fallback. To declare it explicitly, add [platform-rebac.yaml](platform-rebac.yaml) to the platform Helm values. Use the [platform change workflow](../../lifecycle/configuration-changes/); do not patch the Helm-owned resource directly.
 
 ```bash
 NS=kamiwaza-examples

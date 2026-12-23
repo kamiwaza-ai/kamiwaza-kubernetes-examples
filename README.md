@@ -19,7 +19,7 @@ Start with [verification results for 46 scenarios](VERIFICATION.md). “Native�
 
 ### Prepare release images
 
-`registry.example.invalid/` is deliberately not a pull source. For scenarios using this prefix, use a private working copy. Set `RELEASE_MIRROR` to the approved registry and repository prefix **without** a trailing slash. The mirror must preserve the relative paths and immutable digests. Compare each enabled capability, repository and SHA-256 against the signed inventory for your release. Verify access and signature policy before installing anything. Stop if a required digest is unavailable or differs. The only deliberate exception is the all-zero digest in `operator/failure-diagnosis/cases/image-pull-failure/failure.yaml`: verify the approved repository, confirm that digest is absent, and verify the signed repair image is pullable. For another release, regenerate the pins through the [reviewed image inventory](operator/reviewed-image-inventory/) and review policy allowlists separately. Do not substitute a tag.
+`registry.example.invalid/` is deliberately not a pull source. For scenarios using this prefix, use a private working copy. Set `RELEASE_MIRROR` to the approved registry and repository prefix **without** a trailing slash. The mirror must preserve the relative paths and immutable digests. Compare each enabled capability, repository and SHA-256 against the signed inventory for your release. Verify access and signature policy before installing anything. Stop if a required digest is unavailable or differs. The only deliberate exception is the all-zero digest in `troubleshooting/failure-diagnosis/cases/image-pull-failure/failure.yaml`: verify the approved repository, confirm that digest is absent, and verify the signed repair image is pullable. For another release, regenerate the pins through the [reviewed image inventory](production/image-inventory/) and review policy allowlists separately. Do not substitute a tag.
 
 Obtain the expected SHA-256 values for `examples.tar` and `receipt-inputs-4b3fa98.tar` from the owner’s authenticated release handoff, separately from the archive download. Run `sha256sum -c SHA256SUMS` beside both files and match both hashes against that handoff. A checksum shipped beside the files alone does not establish approval. Stop if either reference is missing or differs. Set `EXAMPLES_ARCHIVE` to the absolute path of the verified history-free `examples.tar`. In Bash with GNU sed:
 
@@ -38,7 +38,7 @@ The inventory check validates links and evidence text. It does not execute archi
 
 The standalone platform manifests for authentication, the catalog and production security illustrate development inputs. Their version alone does not identify a signed build. For a signed installation, regenerate the complete `spec.images.pinned` list from that build's verified inventory, including `sessionStore/application` for a bundled store. Review the vendor mirror path separately. Changing a prefix does not convert development digests into release digests.
 
-For [independent extensions](operator/extensions/#change-the-bundle), recompute and verify both package pins after substitution. Run the selected scenario from this private directory. In a fresh Bash shell, set `private_examples` to the printed absolute path. For example, run `read -r -p "Private extraction root: " private_examples` and paste that path. Never commit or publish the rendered files. The digest-pinned images and allowlists are examples, not a statement of public registry availability.
+For [independent extensions](extensions/native-extension/#change-the-bundle), recompute and verify both package pins after substitution. Run the selected scenario from this private directory. In a fresh Bash shell, set `private_examples` to the printed absolute path. For example, run `read -r -p "Private extraction root: " private_examples` and paste that path. Never commit or publish the rendered files. The digest-pinned images and allowlists are examples, not a statement of public registry availability.
 
 Assumed for most scenarios unless stated otherwise:
 
@@ -49,7 +49,7 @@ Assumed for most scenarios unless stated otherwise:
 | Helm 4.2 or later  | Required for the operator and platform chart workflows.                                                    |
 | Kustomize          | Available through `kubectl apply -k` for scenario resources.                                               |
 
-Choose the environment **before installing or upgrading a release**. Check the scenario prerequisites. Use the [operator quickstart](operator/quickstart/) only in the selected environment. Never apply an overlay for a dedicated manager to a shared release. The [identity outage case](operator/failure-diagnosis/#identity-dependency-outage) requires a dedicated manager and a disposable platform.
+Choose the environment **before installing or upgrading a release**. Check the scenario prerequisites. Use the [operator quickstart](quickstart/platform/) only in the selected environment. Never apply an overlay for a dedicated manager to a shared release. The [identity outage case](troubleshooting/failure-diagnosis/#identity-dependency-outage) requires a dedicated manager and a disposable platform.
 
 **Use an approved source snapshot.** Distribute only the reviewed file tree without Git history, refs, tags or local evidence directories. Do not publish the working branch or its ancestors. Earlier revisions included private image locations. Verify the signed release inventory separately from the source archive.
 
@@ -61,62 +61,64 @@ For separate review, initialize a new private repository from the approved snaps
 
 Category indexes:
 
-- **Platform operator:** [operator/README.md](operator/README.md)
+- **Quickstart:** [quickstart/README.md](quickstart/README.md)
+- **Production:** [production/README.md](production/README.md)
+- **Lifecycle:** [lifecycle/README.md](lifecycle/README.md)
+- **Catalog:** [catalog/README.md](catalog/README.md)
 - **Multi-tenancy:** [multi-tenancy/README.md](multi-tenancy/README.md)
 - **Monitoring:** [monitoring/README.md](monitoring/README.md)
 - **Networking:** [networking/README.md](networking/README.md)
-- **Operations:** [operations/README.md](operations/README.md)
 - **Security:** [security/README.md](security/README.md)
 - **Troubleshooting:** [troubleshooting/README.md](troubleshooting/README.md)
 
-| Scenario                                              | Path                                                                             | Tags                                          |
-| ----------------------------------------------------- | -------------------------------------------------------------------------------- | --------------------------------------------- |
-| Fresh operator installation                           | [operator/quickstart](operator/quickstart)                                       | #operator #quickstart #fresh-install          |
-| Reviewed image inventory for platform intent          | [operator/reviewed-image-inventory](operator/reviewed-image-inventory)           | #operator #images #supply-chain #fips         |
-| Operator namespace scopes                             | [operator/namespace-scopes](operator/namespace-scopes)                           | #operator #rbac #multi-tenant                 |
-| Operator Helm chart upgrade                           | [operator/chart-upgrades](operator/chart-upgrades)                               | #operator #helm #crd                          |
-| Declarative model serving                             | [operator/model-serving](operator/model-serving)                                 | #operator #models #serving #drift-repair      |
-| Independent extension lifecycle                       | [operator/extensions](operator/extensions)                                       | #operator #extensions                         |
-| Operator drift repair                                 | [operator/drift-repair](operator/drift-repair)                                   | #operator #day2 #reconciliation               |
-| Existing installation adoption                        | [operator/adoption](operator/adoption)                                           | #operator #migration #adoption                |
-| Controlled operator upgrade                           | [operator/upgrades](operator/upgrades)                                           | #operator #upgrade #migration                 |
-| Platform deletion and retention                       | [operator/deletion](operator/deletion)                                           | #operator #deletion #retention                |
-| Administrator-owned development registry              | [operator/registry](operator/registry)                                           | #operator #registry #development              |
-| Transport under a strict and a relaxed scope          | [operator/transport-scopes](operator/transport-scopes)                           | #operator #transport #namespaces #rbac        |
-| First chat quickstart                                 | [operator/first-chat](operator/first-chat)                                       | #operator #quickstart #models                 |
-| Production-secure platform                            | [operator/production-secure](operator/production-secure)                         | #operator #security #production               |
-| Organization deployment profiles                      | [operator/deployment-profiles](operator/deployment-profiles)                     | #operator #profiles #helm-values              |
-| Metadata Catalog opt-in                               | [operator/metadata-catalog](operator/metadata-catalog)                           | #operator #catalog                            |
-| Retention, deletion, and recovery                     | [operator/retention-recovery](operator/retention-recovery)                       | #operator #retention #recovery                |
-| Adoption rehearsal with a source fixture              | [operator/lifecycle-journeys](operator/lifecycle-journeys)                       | #operator #adoption #migration                |
-| Condition-driven failure diagnosis                    | [operator/failure-diagnosis](operator/failure-diagnosis)                         | #operator #troubleshooting #conditions        |
-| Local model-serving matrix                            | [models/local-serving](models/local-serving)                                     | #models #serving #gpu                         |
-| Hosted model providers                                | [models/hosted-provider](models/hosted-provider)                                 | #models #providers                            |
-| HTTP webhook connector                                | [extensions/http-webhook-connector](extensions/http-webhook-connector)           | #extensions #webhook                          |
-| Isolated tool sandbox                                 | [extensions/isolated-tool-sandbox](extensions/isolated-tool-sandbox)             | #extensions #sandbox #isolation               |
-| Persistent multi-service extension                    | [extensions/persistent-multiservice](extensions/persistent-multiservice)         | #extensions #storage                          |
-| Application API autoscaling                           | [scheduling/application-api-autoscaling](scheduling/application-api-autoscaling) | #scheduling #autoscaling #hpa                 |
-| Multi-zone scheduling and disruption                  | [scheduling/multi-zone](scheduling/multi-zone)                                   | #scheduling #availability #disruption         |
-| Controlled outbound access                            | [networking/controlled-outbound-access](networking/controlled-outbound-access)   | #networking #egress #networkpolicy            |
-| Platform observability                                | [monitoring/platform-observability](monitoring/platform-observability)           | #monitoring #opentelemetry                    |
-| Enterprise authentication variants                    | [security/authentication](security/authentication)                               | #security #auth #oidc #saml                   |
-| Certificate ownership and rotation                    | [security/certificate-lifecycle](security/certificate-lifecycle)                 | #security #tls #cert-manager #rotation        |
-| Apply configuration changes, reinstall, and uninstall | [operations/apply-overrides-reinstall](operations/apply-overrides-reinstall)     | #operations #helm #reinstall                  |
-| Healthcheck probe kills a healthy container           | [troubleshooting/healthcheck-probe](troubleshooting/healthcheck-probe)           | #troubleshooting #probes                      |
-| Tomo shared-workroom tenant isolation                 | [multi-tenancy/tomo-shared-workrooms](multi-tenancy/tomo-shared-workrooms)       | #multi-tenancy #tomo #rebac #models           |
-| Grafana + Prometheus monitoring                       | [monitoring/grafana-prometheus](monitoring/grafana-prometheus)                   | #monitoring #prometheus #grafana #loki        |
-| Service access patterns                               | [networking/external-access](networking/external-access)                         | #networking #port-forward #ingress            |
-| Backup and restore                                    | [operations/backup-restore](operations/backup-restore)                           | #operations #backup #postgres #etcd           |
-| Consent modal + classification banners                | [security/consent-banner](security/consent-banner)                               | #security #compliance #helm-values            |
-| Custom TLS trust for the platform                     | [security/tls-trust](security/tls-trust)                                         | #security #tls #pki                           |
-| Relationship authorization posture                    | [security/rebac](security/rebac)                                                 | #security #rebac #authz                       |
-| LDAP + Keycloak federation (read-only, pinned)        | [security/ldap](security/ldap)                                                   | #security #ldap #keycloak #read-only #pinned  |
-| External edge TLS and client certificates             | [security/external-edge](security/external-edge)                                 | #security #transport #external-edge           |
-| Egress destination classes and enforcing proxy        | [security/egress](security/egress)                                               | #security #transport #egress #enforcing-proxy |
-| Transport failure modes and their reasons             | [security/failure-modes](security/failure-modes)                                 | #security #transport #failure #fail-closed    |
-| Staged transport migration                            | [security/migration](security/migration)                                         | #security #transport #migration #profiles     |
-| Authority rotation and connection drain               | [security/rotation-drain](security/rotation-drain)                               | #security #transport #rotation #drain         |
-| Diagnostic commands                                   | [troubleshooting/diagnostic-commands](troubleshooting/diagnostic-commands)       | #troubleshooting #diagnostics #health-check   |
+| Scenario                                              | Path                                                                       | Tags                                          |
+| ----------------------------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------- |
+| Fresh operator installation                           | [quickstart/platform](quickstart/platform)                                 | #operator #quickstart #fresh-install          |
+| Reviewed image inventory for platform intent          | [production/image-inventory](production/image-inventory)                   | #operator #images #supply-chain #fips         |
+| Operator namespace scopes                             | [multi-tenancy/namespace-scopes](multi-tenancy/namespace-scopes)           | #operator #rbac #multi-tenant                 |
+| Operator Helm chart upgrade                           | [lifecycle/operator-upgrade](lifecycle/operator-upgrade)                   | #operator #helm #crd                          |
+| Declarative model serving                             | [models/declarative-serving](models/declarative-serving)                   | #operator #models #serving #drift-repair      |
+| Independent extension lifecycle                       | [extensions/native-extension](extensions/native-extension)                 | #operator #extensions                         |
+| Operator drift repair                                 | [lifecycle/drift-repair](lifecycle/drift-repair)                           | #operator #day2 #reconciliation               |
+| Existing installation adoption                        | [lifecycle/adoption](lifecycle/adoption)                                   | #operator #migration #adoption                |
+| Controlled operator upgrade                           | [lifecycle/platform-upgrade](lifecycle/platform-upgrade)                   | #operator #upgrade #migration                 |
+| Platform deletion and retention                       | [lifecycle/deletion](lifecycle/deletion)                                   | #operator #deletion #retention                |
+| Administrator-owned development registry              | [production/private-registry](production/private-registry)                 | #operator #registry #development              |
+| Transport under a strict and a relaxed scope          | [security/transport-scopes](security/transport-scopes)                     | #operator #transport #namespaces #rbac        |
+| First chat quickstart                                 | [quickstart/first-chat](quickstart/first-chat)                             | #operator #quickstart #models                 |
+| Production-secure platform                            | [production/secure-deploy](production/secure-deploy)                       | #operator #security #production               |
+| Organization deployment profiles                      | [production/deployment-profiles](production/deployment-profiles)           | #operator #profiles #helm-values              |
+| Metadata Catalog opt-in                               | [catalog/metadata-catalog](catalog/metadata-catalog)                       | #operator #catalog                            |
+| Retention, deletion, and recovery                     | [lifecycle/retention-recovery](lifecycle/retention-recovery)               | #operator #retention #recovery                |
+| Adoption rehearsal with a source fixture              | [lifecycle/adoption-rehearsal](lifecycle/adoption-rehearsal)               | #operator #adoption #migration                |
+| Condition-driven failure diagnosis                    | [troubleshooting/failure-diagnosis](troubleshooting/failure-diagnosis)     | #operator #troubleshooting #conditions        |
+| Local model-serving matrix                            | [models/local-serving](models/local-serving)                               | #models #serving #gpu                         |
+| Hosted model providers                                | [models/hosted-provider](models/hosted-provider)                           | #models #providers                            |
+| HTTP webhook connector                                | [extensions/http-webhook-connector](extensions/http-webhook-connector)     | #extensions #webhook                          |
+| Isolated tool sandbox                                 | [extensions/isolated-tool-sandbox](extensions/isolated-tool-sandbox)       | #extensions #sandbox #isolation               |
+| Persistent multi-service extension                    | [extensions/persistent-multiservice](extensions/persistent-multiservice)   | #extensions #storage                          |
+| Application API autoscaling                           | [scheduling/api-autoscaling](scheduling/api-autoscaling)                   | #scheduling #autoscaling #hpa                 |
+| Multi-zone scheduling and disruption                  | [scheduling/multi-zone](scheduling/multi-zone)                             | #scheduling #availability #disruption         |
+| Controlled outbound access                            | [networking/outbound-access](networking/outbound-access)                   | #networking #egress #networkpolicy            |
+| Platform observability                                | [monitoring/platform-observability](monitoring/platform-observability)     | #monitoring #opentelemetry                    |
+| Enterprise authentication variants                    | [security/authentication](security/authentication)                         | #security #auth #oidc #saml                   |
+| Certificate ownership and rotation                    | [security/certificate-lifecycle](security/certificate-lifecycle)           | #security #tls #cert-manager #rotation        |
+| Apply configuration changes, reinstall, and uninstall | [lifecycle/configuration-changes](lifecycle/configuration-changes)         | #operations #helm #reinstall                  |
+| Healthcheck probe kills a healthy container           | [troubleshooting/healthcheck-probe](troubleshooting/healthcheck-probe)     | #troubleshooting #probes                      |
+| Tomo shared-workroom tenant isolation                 | [multi-tenancy/shared-workrooms](multi-tenancy/shared-workrooms)           | #multi-tenancy #tomo #rebac #models           |
+| Grafana + Prometheus monitoring                       | [monitoring/grafana-prometheus](monitoring/grafana-prometheus)             | #monitoring #prometheus #grafana #loki        |
+| Service access patterns                               | [networking/external-access](networking/external-access)                   | #networking #port-forward #ingress            |
+| Backup and restore                                    | [lifecycle/backup-restore](lifecycle/backup-restore)                       | #operations #backup #postgres #etcd           |
+| Consent modal + classification banners                | [security/consent-banner](security/consent-banner)                         | #security #compliance #helm-values            |
+| Custom TLS trust for the platform                     | [security/tls-trust](security/tls-trust)                                   | #security #tls #pki                           |
+| Relationship authorization posture                    | [security/rebac](security/rebac)                                           | #security #rebac #authz                       |
+| LDAP + Keycloak federation (read-only, pinned)        | [security/ldap](security/ldap)                                             | #security #ldap #keycloak #read-only #pinned  |
+| External edge TLS and client certificates             | [security/external-edge](security/external-edge)                           | #security #transport #external-edge           |
+| Egress destination classes and enforcing proxy        | [security/transport-egress](security/transport-egress)                     | #security #transport #egress #enforcing-proxy |
+| Transport failure modes and their reasons             | [security/transport-failure-modes](security/transport-failure-modes)       | #security #transport #failure #fail-closed    |
+| Staged transport migration                            | [security/transport-adoption](security/transport-adoption)                 | #security #transport #migration #profiles     |
+| Authority rotation and connection drain               | [security/transport-rotation](security/transport-rotation)                 | #security #transport #rotation #drain         |
+| Diagnostic commands                                   | [troubleshooting/diagnostic-commands](troubleshooting/diagnostic-commands) | #troubleshooting #diagnostics #health-check   |
 
 ---
 
@@ -125,7 +127,7 @@ Category indexes:
 - **One scenario = one directory** with a `README.md` (goal, prerequisites, steps, verification).
 - **Kustomize** for ConfigMaps built from files (keeps large blobs out of hand-edited YAML).
 - **Lab defaults** are clearly labeled and must be replaced before use outside a disposable cluster.
-- **Helm releases** use a pinned version or a commit-pinned source checkout. The operator chart retains its CRDs and updates them with the manager. Follow the [chart upgrade procedure](operator/chart-upgrades/).
+- **Helm releases** use a pinned version or a commit-pinned source checkout. The operator chart retains its CRDs and updates them with the manager. Follow the [chart upgrade procedure](lifecycle/operator-upgrade/).
 - **Kubernetes resources** use `kubectl diff` before server-side apply with an explicit field manager. Do not force field conflicts outside a reviewed adoption transfer.
 - **Secrets stay out of Git, custom resources, command output, and status.** Examples create only Secret references or interactive lab inputs.
 - **Use real shipped components.** When a release includes an application such as Tomo, deploy that catalog artifact and inspect its generated resources instead of inventing a demonstration extension.

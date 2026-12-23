@@ -6,7 +6,7 @@ Use the operator-owned `kamiwaza-envoy` Service for platform HTTPS. Its `https` 
 
 ## Verify the edge locally
 
-Use a Ready [quickstart platform](../../operator/quickstart/) and a kube context you have reviewed. Use an authorized administrator account with port-forward permission. Bind the forward to loopback only:
+Use a Ready [quickstart platform](../../quickstart/platform/) and a kube context you have reviewed. Use an authorized administrator account with port-forward permission. Bind the forward to loopback only:
 
 ```bash
 NS=kamiwaza-examples

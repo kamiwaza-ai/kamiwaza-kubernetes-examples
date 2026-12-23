@@ -47,7 +47,7 @@ constraint that the cluster cannot satisfy keeps Pods `Pending`.
 
 ## Prerequisites
 
-- The [fresh platform quickstart](../../operator/quickstart/) is installed and
+- The [fresh platform quickstart](../../quickstart/platform/) is installed and
   `Ready` in `kamiwaza-examples`.
 - Three schedulable zones, labeled `topology.kubernetes.io/zone`, with at least
   one node each.
@@ -70,7 +70,7 @@ kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s get storageclass
 
 ## 1. Claim the failure domain
 
-Use a dedicated platform under an exclusive change window. Follow the [installed release preview](../../operations/apply-overrides-reinstall/) with `TARGET=platform`, the recorded revision, the exact installed chart and `OVERLAY=platform-values.yaml`. Keep the private `current.yaml` as the baseline. Helm replaces whole lists. Reconcile the overlay with every existing scheduling entry first. Review the full diff, failure-domain key, spread constraints and replica floors. Reject any unrelated change. Apply only the reviewed arguments from that guide. Set `EXERCISE_REVISION` from the successful upgrade result. Do not refresh it from live state.
+Use a dedicated platform under an exclusive change window. Follow the [installed release preview](../../lifecycle/configuration-changes/) with `TARGET=platform`, the recorded revision, the exact installed chart and `OVERLAY=platform-values.yaml`. Keep the private `current.yaml` as the baseline. Helm replaces whole lists. Reconcile the overlay with every existing scheduling entry first. Review the full diff, failure-domain key, spread constraints and replica floors. Reject any unrelated change. Apply only the reviewed arguments from that guide. Set `EXERCISE_REVISION` from the successful upgrade result. Do not refresh it from live state.
 
 ```bash
 kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples wait --for=condition=Ready \

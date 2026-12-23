@@ -84,7 +84,7 @@ adminPolicy:
       workloadIngressFloor: true
       hops:
         # The minimum hops that give every Core workload an accepted peer
-        # identity. ../../../migration/ explains each one.
+        # identity. ../../../transport-adoption/ explains each one.
         - name: CoreToApplicationDatabase
           transport: PlatformTLS
           authentication:
