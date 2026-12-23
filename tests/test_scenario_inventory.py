@@ -15,6 +15,7 @@ SCENARIOS = {
     "extensions/persistent-multiservice",
     "models/hosted-provider",
     "models/local-serving",
+    "models/offline-model-import",
     "monitoring/grafana-prometheus",
     "monitoring/platform-observability",
     "multi-tenancy/tomo-shared-workrooms",

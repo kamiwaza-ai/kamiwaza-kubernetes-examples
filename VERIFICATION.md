@@ -1,6 +1,6 @@
 # Scenario verification status
 
-**46 scenarios and 4 supporting guides.** These checks do not qualify a release. The native tests used a three-node development installation reporting platform version `1.3.0`, not a signed `1.5.0` installation. They do not establish FIPS compliance or cold pulls of all images.
+**47 scenarios and 4 supporting guides.** These checks do not qualify a release. The native tests used a three-node development installation reporting platform version `1.3.0`, not a signed `1.5.0` installation. They do not establish FIPS compliance or cold pulls of all images.
 
 **Runtime** means an observed result. **Dry run** means the API evaluated the request without persisting it. **Native** identifies the development installation above. **Lab** identifies an earlier environment. **Kind** identifies an isolated Kubernetes 1.36.1 installation with synthetic data, development images and a locally built manager. **Offline** means a render, a focused test or a contract review.
 
@@ -311,6 +311,16 @@ A second run used the reviewed policy: `CoreToCatalog` as `ProxyTerminated` with
 **Runtime (Kind):** Azure AI, Bedrock, Google Vertex, OpenAI-compatible and OpenRouter each changed from `ProviderCredentialPending` to `HostedByProvider` after a synthetic Secret was created. None published an in-cluster endpoint or created a serving workload.
 
 **Scope:** The reviewed Core projector excludes `spec.external`. A separate hosted fixture remained absent from authenticated inventory for 61 seconds after becoming Ready. The credential checks do not establish provider authentication, inference or route withdrawal.
+
+### [Offline model import](models/offline-model-import/)
+
+This scenario applies to a Helm-installed Kamiwaza 1.4.1 or later, not to an operator-managed platform. The checks used the field kit from kajiya `release/1.4` (`f40aa50b`) and the Core chart from deploy `release/1.4` (`c71e2931`).
+
+**Runtime (connected host):** `kz-model-pack.sh pack` packed `Qwen/Qwen3-0.6B-GGUF` at commit `23749fef` (the Q8_0 GGUF and `LICENSE`) on the release `model-fetch` image for `linux/amd64` and `linux/arm64`, without pushing. It printed the manifest sha256 and a values entry. `verify` accepted the OCI layout on both platforms, and refused a wrong manifest sha256. The image was copied to a loopback registry, then copied again as Docker schema 2, which gave it a new digest. `verify` accepted both copies with the original manifest sha256. It refused a copy with one changed byte in `LICENSE` and named that file.
+
+**Offline:** The printed entry rendered through the Core chart. It produced one Job, `core-model-import-qwen3-0-6b-gguf-<hash>`, labelled `kamiwaza.ai/offline-model-import=qwen3-0-6b-gguf`, with a 3600-second deadline, a `stage-weights` init container and an `import` container. It also produced the import ServiceAccount, Role and RoleBinding. With `global.imageRegistryPrefix` set, the rendered `stage-weights` image was `<prefix>/images/model-qwen3-0.6b-gguf:2026-12-23`. Core `release/1.4` writes the receipt fields `model_id` and `changed` that the guide reads.
+
+**Still requires:** An import Job on a live Helm install: the pull, copy, file check, registry push, receipt, and a model deployment from the **Models** page.
 
 ### [Webhook connector](extensions/http-webhook-connector/)
 
