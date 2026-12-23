@@ -1,43 +1,59 @@
 # Kamiwaza Kubernetes examples
 
-Scenario workflows for running **[Kamiwaza](https://kamiwaza.ai)** on Kubernetes next to the **Kamiwaza Deploy** Helm charts. This repository uses a scenario-first structure: curated directories per use case, explicit prerequisites, ordered steps, and verification.
+Scenario workflows for running **[Kamiwaza](https://kamiwaza.ai)** on Kubernetes through the Kamiwaza Platform Operator. Each use case defines prerequisites, ordered steps, manifests, and verification.
 
-**These manifests are references for learning and lab environments.** Harden secrets, DNs, hostnames, and TLS before production.
+**These examples do not define release support.** Use the versions, image digests, compatibility artifact, and security requirements shipped with your Kamiwaza release. Lab defaults must be replaced before production use.
+
+Start with [verification results for 47 scenarios](VERIFICATION.md). “Native” means a development installation reporting `1.3.0`, not release qualification. For example, a [hosted provider](VERIFICATION.md#hosted-providers) can report a missing credential without making an inference request.
 
 ---
 
 ## Official documentation
 
-- Platform deployment and architecture: the **[Kamiwaza docs](https://docs.kamiwaza.ai)**, and the **Kamiwaza Deploy** distribution you installed from (`cluster/helmfile.yaml.gotmpl`, `docs/`) — provided to Kamiwaza customers, not a public repo.
-- This repo does **not** replace those docs; it adds copy-paste scenarios you can run after (or beside) a normal install.
+- Platform deployment and architecture: the **[Kamiwaza docs](https://docs.kamiwaza.ai)** and the documentation shipped with your Kamiwaza release.
+- This repository adds executable scenario workflows; it does not replace release documentation or expand the operator's published compatibility matrix.
 
 ---
 
-## Prerequisites (typical workflow)
+## Prerequisites
+
+### Prepare release images
+
+`registry.example.invalid/` is deliberately not a pull source. For scenarios using this prefix, use a private working copy. Set `RELEASE_MIRROR` to the approved registry and repository prefix **without** a trailing slash. The mirror must preserve the relative paths and immutable digests. Compare each enabled capability, repository and SHA-256 against the signed inventory for your release. Verify access and signature policy before installing anything. Stop if a required digest is unavailable or differs. The only deliberate exception is the all-zero digest in `troubleshooting/failure-diagnosis/cases/image-pull-failure/failure.yaml`: verify the approved repository, confirm that digest is absent, and verify the signed repair image is pullable. For another release, regenerate the pins through the [reviewed image inventory](production/image-inventory/) and review policy allowlists separately. Do not substitute a tag.
+
+Obtain the expected SHA-256 values for `examples.tar` and `receipt-inputs-4b3fa98.tar` from the owner’s authenticated release handoff, separately from the archive download. Run `sha256sum -c SHA256SUMS` beside both files and match both hashes against that handoff. A checksum shipped beside the files alone does not establish approval. Stop if either reference is missing or differs. Set `EXAMPLES_ARCHIVE` to the absolute path of the verified history-free `examples.tar`. In Bash with GNU sed:
+
+```bash
+set -euo pipefail
+umask 077
+[[ ${RELEASE_MIRROR:?} =~ ^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)*$ ]]
+private_examples=$(mktemp -d)
+tar -xf "${EXAMPLES_ARCHIVE:?}" -C "$private_examples"
+printf 'Private extraction root: %s\n' "$private_examples"
+cd "$private_examples"
+find . -type f -name '*.yaml' -exec sed -i "s|registry\.example\.invalid/|$RELEASE_MIRROR/|g" {} +
+```
+
+The inventory check validates links and evidence text. It does not execute archive extraction or mirror substitution. Inspect the private YAML diff and verify the pins separately.
+
+The standalone platform manifests for authentication, the catalog and production security illustrate development inputs. Their version alone does not identify a signed build. For a signed installation, regenerate the complete `spec.images.pinned` list from that build's verified inventory, including `sessionStore/application` for a bundled store. Review the vendor mirror path separately. Changing a prefix does not convert development digests into release digests.
+
+For [independent extensions](extensions/native-extension/#change-the-bundle), recompute and verify both package pins after substitution. Run the selected scenario from this private directory. In a fresh Bash shell, set `private_examples` to the printed absolute path. For example, run `read -r -p "Private extraction root: " private_examples` and paste that path. Never commit or publish the rendered files. The digest-pinned images and allowlists are examples, not a statement of public registry availability.
 
 Assumed for most scenarios unless stated otherwise:
 
-| Requirement          | Notes                                                                    |
-| -------------------- | ------------------------------------------------------------------------ |
-| Kubernetes cluster   | CNCF-conformant; Kind is common for local dev.                           |
-| `kubectl`            | Configured for your cluster context.                                     |
-| Helm 3               | Used with **Helmfile** from the Deploy repo for app scenarios.           |
-| Kustomize            | Via `kubectl apply -k` (built into recent `kubectl`).                    |
-| Namespace `kamiwaza` | Created by Deploy Helmfile’s `prepare` hook before the umbrella release. |
+| Requirement        | Notes                                                                                                      |
+| ------------------ | ---------------------------------------------------------------------------------------------------------- |
+| Kubernetes cluster | Use a version supported by the selected operator release. The current chart accepts `1.34` through `1.37`. |
+| `kubectl`          | Configure it for an explicitly reviewed cluster context.                                                   |
+| Helm 4.2 or later  | Required for the operator and platform chart workflows.                                                    |
+| Kustomize          | Available through `kubectl apply -k` for scenario resources.                                               |
 
-```bash
-kubectl create namespace kamiwaza --dry-run=client -o yaml | kubectl apply -f -
-kubectl config set-context --current --namespace=kamiwaza
-```
+Choose the environment **before installing or upgrading a release**. Check the scenario prerequisites. Use the [operator quickstart](quickstart/platform/) only in the selected environment. Never apply an overlay for a dedicated manager to a shared release. The [identity outage case](troubleshooting/failure-diagnosis/#identity-dependency-outage) requires a dedicated manager and a disposable platform.
 
-**Clone this repository** (standalone or next to Deploy):
+**Use an approved source snapshot.** Distribute only the reviewed file tree without Git history, refs, tags or local evidence directories. Do not publish the working branch or its ancestors. Earlier revisions included private image locations. Verify the signed release inventory separately from the source archive.
 
-```bash
-git clone <YOUR_GIT_REMOTE>/kamiwaza-kubernetes-examples.git
-cd kamiwaza-kubernetes-examples
-```
-
-Use your organization’s fork or this copy when vendored inside the Deploy monorepo.
+For separate review, initialize a new private repository from the approved snapshot. This repository does not include a separate reuse license. Confirm permission with the rights holder before redistribution. A platform license file is not a license for these examples.
 
 ---
 
@@ -45,31 +61,65 @@ Use your organization’s fork or this copy when vendored inside the Deploy mono
 
 Category indexes:
 
-- **Deployment:** [deployment/README.md](deployment/README.md)
+- **Quickstart:** [quickstart/README.md](quickstart/README.md)
+- **Production:** [production/README.md](production/README.md)
+- **Lifecycle:** [lifecycle/README.md](lifecycle/README.md)
+- **Catalog:** [catalog/README.md](catalog/README.md)
+- **Multi-tenancy:** [multi-tenancy/README.md](multi-tenancy/README.md)
 - **Monitoring:** [monitoring/README.md](monitoring/README.md)
 - **Networking:** [networking/README.md](networking/README.md)
-- **Operations:** [operations/README.md](operations/README.md)
 - **Security:** [security/README.md](security/README.md)
 - **Troubleshooting:** [troubleshooting/README.md](troubleshooting/README.md)
 
-| Scenario                                            | Path                                                                                                                                   | Tags                                                        |
-| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| Environment profile matrix (lite/full/dev/dev-full) | [deployment/env-profile-matrix](deployment/env-profile-matrix)                                                                         | #deployment #topology #helmfile                             |
-| Offline bundle download (Keygen)                    | [deployment/offline-bundle-download](deployment/offline-bundle-download)                                                               | #deployment #offline #bundle #keygen                        |
-| Grafana + Prometheus monitoring                     | [monitoring/grafana-prometheus](monitoring/grafana-prometheus)                                                                         | #monitoring #prometheus #grafana #loki                      |
-| Service access patterns                             | [networking/external-access](networking/external-access)                                                                               | #networking #port-forward #ingress                          |
-| Backup and restore                                  | [operations/backup-restore](operations/backup-restore)                                                                                 | #operations #backup #postgres #etcd                         |
-| Kaizen offline template livepatch                   | [security/tls-trust/extensions/kaizen-offline-template-livepatch](security/tls-trust/extensions/kaizen-offline-template-livepatch)     | #security #tls #kaizen #offline #livepatch                  |
-| Kaizen offline frontend font hotfix                 | [security/tls-trust/extensions/kaizen-offline-frontend-font-hotfix](security/tls-trust/extensions/kaizen-offline-frontend-font-hotfix) | #kaizen #offline #frontend #nextjs                          |
-| Consent modal + classification banners              | [security/consent-banner](security/consent-banner)                                                                                     | #security #compliance #helm-values                          |
-| CAC / PIV login (mTLS forwarding)                   | [security/cac](security/cac)                                                                                                           | #security #cac #mtls #helm-values                           |
-| Custom TLS trust + BYO ingress cert                 | [security/tls-trust](security/tls-trust)                                                                                               | #security #tls #pki #ca-trust #bedrock                      |
-| Trial escape hatch: unverified external model hosts | [security/tls-trust/external-model-poc](security/tls-trust/external-model-poc)                                                         | #security #tls #poc #helm-values                            |
-| Edge anchor for GreyMatter / BYO edge certificates  | [security/tls-trust/edge-anchor](security/tls-trust/edge-anchor)                                                                       | #security #tls #greymatter #byo #helm-values                |
-| ReBAC (relationship-based access control)           | [security/rebac](security/rebac)                                                                                                       | #security #rebac #auth #helm-values                         |
-| LDAP + Keycloak federation                          | [security/ldap](security/ldap)                                                                                                         | #security #ldap #keycloak                                   |
-| Diagnostic commands                                 | [troubleshooting/diagnostic-commands](troubleshooting/diagnostic-commands)                                                             | #troubleshooting #diagnostics #health-check                 |
-| Debug container (offline + Claude Code)             | [troubleshooting/debug-container](troubleshooting/debug-container)                                                                     | #troubleshooting #debug-container #claude #bedrock #offline |
+| Scenario                                              | Path                                                                       | Tags                                          |
+| ----------------------------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------- |
+| Fresh operator installation                           | [quickstart/platform](quickstart/platform)                                 | #operator #quickstart #fresh-install          |
+| Reviewed image inventory for platform intent          | [production/image-inventory](production/image-inventory)                   | #operator #images #supply-chain #fips         |
+| Operator namespace scopes                             | [multi-tenancy/namespace-scopes](multi-tenancy/namespace-scopes)           | #operator #rbac #multi-tenant                 |
+| Operator Helm chart upgrade                           | [lifecycle/operator-upgrade](lifecycle/operator-upgrade)                   | #operator #helm #crd                          |
+| Declarative model serving                             | [models/declarative-serving](models/declarative-serving)                   | #operator #models #serving #drift-repair      |
+| Independent extension lifecycle                       | [extensions/native-extension](extensions/native-extension)                 | #operator #extensions                         |
+| Operator drift repair                                 | [lifecycle/drift-repair](lifecycle/drift-repair)                           | #operator #day2 #reconciliation               |
+| Existing installation adoption                        | [lifecycle/adoption](lifecycle/adoption)                                   | #operator #migration #adoption                |
+| Controlled operator upgrade                           | [lifecycle/platform-upgrade](lifecycle/platform-upgrade)                   | #operator #upgrade #migration                 |
+| Platform deletion and retention                       | [lifecycle/deletion](lifecycle/deletion)                                   | #operator #deletion #retention                |
+| Administrator-owned development registry              | [production/private-registry](production/private-registry)                 | #operator #registry #development              |
+| Transport under a strict and a relaxed scope          | [security/transport-scopes](security/transport-scopes)                     | #operator #transport #namespaces #rbac        |
+| First chat quickstart                                 | [quickstart/first-chat](quickstart/first-chat)                             | #operator #quickstart #models                 |
+| Production-secure platform                            | [production/secure-deploy](production/secure-deploy)                       | #operator #security #production               |
+| Organization deployment profiles                      | [production/deployment-profiles](production/deployment-profiles)           | #operator #profiles #helm-values              |
+| Metadata Catalog opt-in                               | [catalog/metadata-catalog](catalog/metadata-catalog)                       | #operator #catalog                            |
+| Retention, deletion, and recovery                     | [lifecycle/retention-recovery](lifecycle/retention-recovery)               | #operator #retention #recovery                |
+| Adoption rehearsal with a source fixture              | [lifecycle/adoption-rehearsal](lifecycle/adoption-rehearsal)               | #operator #adoption #migration                |
+| Condition-driven failure diagnosis                    | [troubleshooting/failure-diagnosis](troubleshooting/failure-diagnosis)     | #operator #troubleshooting #conditions        |
+| Local model-serving matrix                            | [models/local-serving](models/local-serving)                               | #models #serving #gpu                         |
+| Hosted model providers                                | [models/hosted-provider](models/hosted-provider)                           | #models #providers                            |
+| Offline model import (air-gapped, Helm install)       | [models/offline-model-import](models/offline-model-import)                 | #models #offline #air-gapped #helm-values     |
+| HTTP webhook connector                                | [extensions/http-webhook-connector](extensions/http-webhook-connector)     | #extensions #webhook                          |
+| Isolated tool sandbox                                 | [extensions/isolated-tool-sandbox](extensions/isolated-tool-sandbox)       | #extensions #sandbox #isolation               |
+| Persistent multi-service extension                    | [extensions/persistent-multiservice](extensions/persistent-multiservice)   | #extensions #storage                          |
+| Application API autoscaling                           | [scheduling/api-autoscaling](scheduling/api-autoscaling)                   | #scheduling #autoscaling #hpa                 |
+| Multi-zone scheduling and disruption                  | [scheduling/multi-zone](scheduling/multi-zone)                             | #scheduling #availability #disruption         |
+| Controlled outbound access                            | [networking/outbound-access](networking/outbound-access)                   | #networking #egress #networkpolicy            |
+| Platform observability                                | [monitoring/platform-observability](monitoring/platform-observability)     | #monitoring #opentelemetry                    |
+| Enterprise authentication variants                    | [security/authentication](security/authentication)                         | #security #auth #oidc #saml                   |
+| Certificate ownership and rotation                    | [security/certificate-lifecycle](security/certificate-lifecycle)           | #security #tls #cert-manager #rotation        |
+| Apply configuration changes, reinstall, and uninstall | [lifecycle/configuration-changes](lifecycle/configuration-changes)         | #operations #helm #reinstall                  |
+| Healthcheck probe kills a healthy container           | [troubleshooting/healthcheck-probe](troubleshooting/healthcheck-probe)     | #troubleshooting #probes                      |
+| Tomo shared-workroom tenant isolation                 | [multi-tenancy/shared-workrooms](multi-tenancy/shared-workrooms)           | #multi-tenancy #tomo #rebac #models           |
+| Grafana + Prometheus monitoring                       | [monitoring/grafana-prometheus](monitoring/grafana-prometheus)             | #monitoring #prometheus #grafana #loki        |
+| Service access patterns                               | [networking/external-access](networking/external-access)                   | #networking #port-forward #ingress            |
+| Backup and restore                                    | [lifecycle/backup-restore](lifecycle/backup-restore)                       | #operations #backup #postgres #etcd           |
+| Consent modal + classification banners                | [security/consent-banner](security/consent-banner)                         | #security #compliance #helm-values            |
+| Custom TLS trust for the platform                     | [security/tls-trust](security/tls-trust)                                   | #security #tls #pki                           |
+| Relationship authorization posture                    | [security/rebac](security/rebac)                                           | #security #rebac #authz                       |
+| LDAP + Keycloak federation (read-only, pinned)        | [security/ldap](security/ldap)                                             | #security #ldap #keycloak #read-only #pinned  |
+| External edge TLS and client certificates             | [security/external-edge](security/external-edge)                           | #security #transport #external-edge           |
+| Egress destination classes and enforcing proxy        | [security/transport-egress](security/transport-egress)                     | #security #transport #egress #enforcing-proxy |
+| Transport failure modes and their reasons             | [security/transport-failure-modes](security/transport-failure-modes)       | #security #transport #failure #fail-closed    |
+| Staged transport migration                            | [security/transport-adoption](security/transport-adoption)                 | #security #transport #migration #profiles     |
+| Authority rotation and connection drain               | [security/transport-rotation](security/transport-rotation)                 | #security #transport #rotation #drain         |
+| Diagnostic commands                                   | [troubleshooting/diagnostic-commands](troubleshooting/diagnostic-commands) | #troubleshooting #diagnostics #health-check   |
 
 ---
 
@@ -77,16 +127,32 @@ Category indexes:
 
 - **One scenario = one directory** with a `README.md` (goal, prerequisites, steps, verification).
 - **Kustomize** for ConfigMaps built from files (keeps large blobs out of hand-edited YAML).
-- **Optional values snippets** (`*-snippet.yaml`) to merge into Deploy `cluster/values/overrides.yaml` rather than forking charts.
-- **Lab defaults** clearly labeled: demo passwords, `*.kamiwaza.test`, `dc=kamiwaza,dc=local` (aligned with stock Kind / Kamiwaza Deploy dev install).
+- **Lab defaults** are clearly labeled and must be replaced before use outside a disposable cluster.
+- **Helm releases** use a pinned version or a commit-pinned source checkout. The operator chart retains its CRDs and updates them with the manager. Follow the [chart upgrade procedure](lifecycle/operator-upgrade/).
+- **Kubernetes resources** use `kubectl diff` before server-side apply with an explicit field manager. Do not force field conflicts outside a reviewed adoption transfer.
+- **Secrets stay out of Git, custom resources, command output, and status.** Examples create only Secret references or interactive lab inputs.
+- **Use real shipped components.** When a release includes an application such as Tomo, deploy that catalog artifact and inspect its generated resources instead of inventing a demonstration extension.
+- **Keep supported and proposed contracts distinct.** Runnable examples use released APIs. A contract-design example must identify every proposed API, render offline, and remain blocked from server-side apply until its CRD, validation, status, controller, and conformance checks exist.
 
 ---
 
 ## Contributing
 
-Add a subdirectory with `README.md` plus manifests or scripts. Prefer small, composable steps and document ordering (e.g. ConfigMap before Deployment volume mount).
+Add a directory with a `README.md` and the required manifests or scripts. Link it from this index and [record the evidence](VERIFICATION.md). State which steps require a disposable installation.
+
+Check the scenario index and verification entries from the repository root. CI runs the same test:
+
+```bash
+python3 -m unittest discover -s tests -p 'test_scenario_inventory.py'
+```
+
+Run the offline catalog HTTP, manager receipt and worker identity fixtures with Python, PyYAML, Bash and jq. The inventory check covers navigation and evidence text only. The Job suite checks the quickstart receipt handoff. To evaluate the shipped dashboard queries against synthetic series, put Prometheus `promtool` (tested with 2.53.3) on `PATH`. Neither check contacts a live service. They do not qualify the installed dashboards or the catalog API.
+
+```bash
+python3 -m unittest discover -s tests -p test_example_jobs.py
+python3 tests/verify_dashboard_queries.py
+```
 
 **Lint and format** ([pre-commit](https://pre-commit.com)):
 
-- **Inside the Deploy repo** (git root = deploy): `make pre-commit-install` then hooks run on commit for paths under `kamiwaza-kubernetes-examples/`; `make lint-pre-commit` runs all hooks once.
-- **Standalone clone** (git root = this tree): `pre-commit install` from the repository root, then `pre-commit run --all-files`.
+- Run `pre-commit install` from the repository root, then `pre-commit run --all-files`.

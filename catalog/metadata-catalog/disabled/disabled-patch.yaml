@@ -1,0 +1,9 @@
+apiVersion: platform.kamiwaza.ai/v1alpha1
+kind: KamiwazaPlatform
+metadata:
+  name: kamiwaza
+  namespace: kw-metadata-catalog
+spec:
+  components:
+    metadataCatalog:
+      enabled: false

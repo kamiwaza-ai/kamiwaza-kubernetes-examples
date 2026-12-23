@@ -1,0 +1,33 @@
+# made by 100x verify mutate
+# command: python3 -m unittest discover -s tests -p test_webhook_check.py
+# defect: extensions/http-webhook-connector/webhook-check.yaml:92 edit: accept stale records
+# exit: 1
+# digest: 2d378d5762b738da
+FAIL  webhook-recovery. a planted defect made the check fail at extensions/http-webhook-connector/webhook-check.yaml:92: edit: accept stale records (exit 1)
+.E....
+======================================================================
+ERROR: test_preexisting_record_cannot_pass_as_delivery (test_webhook_check.WebhookCheckTest.test_preexisting_record_cannot_pass_as_delivery)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<project>/tests/test_webhook_check.py", line 99, in test_preexisting_record_cannot_pass_as_delivery
+    self.run_phase("normal", [1], [])
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "<project>/tests/test_webhook_check.py", line 78, in run_phase
+    exec(SCRIPT, {})
+    ~~~~^^^^^^^^^^^^
+  File "<string>", line 64, in <module>
+  File "<string>", line 33, in submit
+  File "/usr/lib/python3.13/unittest/mock.py", line 1169, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/unittest/mock.py", line 1173, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/unittest/mock.py", line 1230, in _execute_mock_call
+    result = next(effect)
+StopIteration
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.111s
+
+FAILED (errors=1)

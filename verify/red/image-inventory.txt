@@ -1,0 +1,20 @@
+# made by 100x verify mutate
+# command: python3 -m unittest discover -s production/image-inventory
+# defect: production/image-inventory/render-platform-images.py:50 edit: accept blank platform_version
+# exit: 1
+# digest: a8c63997928f9f6d
+FAIL  image-inventory. a planted defect made the check fail at production/image-inventory/render-platform-images.py:50: edit: accept blank platform_version (exit 1)
+.F....
+======================================================================
+FAIL: test_cli_rejects_blank_version_and_role (test_render_platform_images.RenderPlatformImagesTest.test_cli_rejects_blank_version_and_role)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<project>/production/image-inventory/test_render_platform_images.py", line 96, in test_cli_rejects_blank_version_and_role
+    self.assertEqual(result.returncode, 1)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 1
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.251s
+
+FAILED (failures=1)

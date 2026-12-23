@@ -1,0 +1,80 @@
+# Dedicated disposable manager only. These lists replace existing targets.
+manager:
+  watchNamespaces:
+    - kw-metadata-catalog
+  watchAnyNamespace: false
+adminPolicy:
+  revision: kw-metadata-catalog-r1
+  allowedTargetNamespaces:
+    - kw-metadata-catalog
+  storage:
+    allowedClassNames:
+      - example-rwo
+      - absent-class
+    allowedSharedClassNames: []
+  trust:
+    managementPolicy: CertManager
+    issuer:
+      group: cert-manager.io
+      kind: ClusterIssuer
+      name: infra-ca
+    certificate:
+      privateKey:
+        algorithm: ECDSA
+        size: 384
+        encoding: PKCS8
+        rotationPolicy: Always
+    bundle:
+      configMapName: kamiwaza-trust-bundle
+      sourceSecretName: core-client-tls
+      sourceKey: ca.crt
+  images:
+    requireDigests: true
+    allowedRepositoryPrefixes:
+      - registry.example.invalid/
+      - cgr.dev/kamiwaza/
+      - ghcr.io/authzed/
+    # Only the signer in the manager namespace uses this infrastructure credential here.
+    pullSecretNames:
+      - kamiwaza-image-pull
+  allowedModelRegistries:
+    registry.kw-metadata-catalog.svc.cluster.local:5000: {}
+  metadataCatalog:
+    provider: DataHub
+  observability:
+    allowedModes:
+      - Disabled
+    approvedSinks: []
+    monitoring:
+      allowed: false
+      provider: PrometheusOperator
+  operations:
+    adoptionAllowed: false
+    deleteAllAllowed: false
+  extensions:
+    enabled: true
+    allowedNamespaces:
+      - kw-metadata-catalog
+    allowNamespaceCreation: false
+    allowCrossNamespaceResources: false
+    hostDiscovery: Disabled
+    sandbox: Disabled
+    dynamicRBAC: Disabled
+    platformNamespace: kw-metadata-catalog
+    runtimeNamespace: kw-metadata-catalog
+  dependencies:
+    certManager:
+      managementPolicy: External
+      versionConstraint: ">=1.20.0 <2.0.0"
+      evidenceSource: AdminAttested
+      namespace: cert-manager
+    trustManager:
+      managementPolicy: External
+      versionConstraint: ">=0.22.0 <1.0.0"
+      evidenceSource: AdminAttested
+      namespace: kw-metadata-catalog
+  domains:
+    allocationMode: ExplicitAllowlist
+    allowedDomains:
+      - catalog.example.invalid
+    allowedSuffixes: []

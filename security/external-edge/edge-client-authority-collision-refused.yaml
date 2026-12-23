@@ -1,0 +1,15 @@
+# Negative fixture: the exact operator policy loader must refuse this collision.
+rbac:
+  transportManager:
+    enabled: true
+adminPolicy:
+  revision: examples-edge-client-ca-collision
+  transport:
+    issuance:
+      mode: PlatformIssued
+    trust:
+      bundleConfigMapName: kamiwaza-trust-bundle
+    edge:
+      clientCertificate:
+        mode: RequireValid
+        authorityConfigMapName: kamiwaza-trust-bundle

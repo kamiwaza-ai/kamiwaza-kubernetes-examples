@@ -1,0 +1,78 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: telemetry-check
+  namespace: kamiwaza-examples
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 540
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: check
+          image: docker.io/library/python@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1
+          command:
+            - python
+            - -c
+          args:
+            - |
+              import re, time, urllib.request
+
+              pattern = re.compile(
+                  r"^(otelcol_receiver_accepted_(?:spans|metric_points|log_records)(?:_total)?(?:{[^}]*})?) ([0-9.eE+-]+)$",
+                  re.MULTILINE,
+              )
+
+
+              class NoRedirect(urllib.request.HTTPRedirectHandler):
+                  def redirect_request(self, *args):
+                      return None
+
+
+              opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
+
+
+              def scrape():
+                  with opener.open("http://otel-collector:8888/metrics", timeout=5) as response:
+                      if response.status != 200:
+                          raise SystemExit("Expected HTTP 200 from collector")
+                      text = response.read().decode()
+                  if not re.search(r"^otelcol_\w+", text, re.MULTILINE):
+                      raise SystemExit("Expected collector metrics")
+                  return {name: float(value) for name, value in pattern.findall(text)}
+
+
+              baseline = scrape()
+              print("baseline captured", flush=True)
+              for attempt in range(60):
+                  time.sleep(min(1 + attempt // 5, 5))
+                  current = scrape()
+                  if any(current.get(name, 0) < value for name, value in baseline.items()):
+                      raise SystemExit("Collector counters reset; repeat with a stable collector")
+                  if any(value > baseline.get(name, 0) for name, value in current.items()):
+                      print("collector accepted new telemetry")
+                      break
+              else:
+                  raise SystemExit("no new accepted OTLP signal")
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true

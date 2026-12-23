@@ -1,0 +1,81 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: auth-check-
+  namespace: kw-auth-built-in
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 240
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: check
+          image: docker.io/library/python@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1
+          env:
+            - name: PUBLIC_BASE_URL
+              value: https://auth-built-in.example.invalid
+          command:
+            - python
+            - -c
+          args:
+            - |
+              import base64, json, os, urllib.error, urllib.request
+
+              base = os.environ["PUBLIC_BASE_URL"]
+
+
+              class NoRedirect(urllib.request.HTTPRedirectHandler):
+                  def redirect_request(self, *args, **kwargs):
+                      return None
+
+
+              opener = urllib.request.build_opener(NoRedirect)
+
+
+              assert base.startswith("https://")
+              issuer = base + "/realms/kamiwaza"
+              certs = issuer + "/protocol/openid-connect/certs"
+              with opener.open(issuer + "/.well-known/openid-configuration", timeout=10) as response:
+                  document = json.load(response)
+              assert document["issuer"] == issuer and document["jwks_uri"] == certs
+              with opener.open(certs, timeout=10) as response:
+                  keys = json.load(response)["keys"]
+
+
+              def number(value):
+                  return int.from_bytes(base64.b64decode(value + "=" * (-len(value) % 4), altchars=b"-_", validate=True), "big")
+
+
+              assert any(key.get("use") == "sig" and key.get("kty") == "RSA" and key.get("alg") == "RS256"
+                         and key.get("kid") and number(key["n"]).bit_length() >= 2048 and number(key["e"]) == 65537
+                         for key in keys)
+              request = urllib.request.Request(base + "/api/models/", headers={"Authorization": "Bearer malformed"})
+              try:
+                  opener.open(request, timeout=10)
+              except urllib.error.HTTPError as error:
+                  assert error.code == 401, f"unexpected refusal {error.code}"
+              else:
+                  raise AssertionError("unauthenticated request was accepted")
+              print("built-in discovery and fail-closed checks passed")
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true

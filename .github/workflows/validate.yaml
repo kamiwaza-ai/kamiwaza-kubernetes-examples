@@ -1,0 +1,45 @@
+name: Validate examples
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout exact source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install validation tools
+        run: python -m pip install pre-commit==4.5.1 PyYAML==6.0.3
+      - name: Run repository checks
+        run: pre-commit run --all-files
+      - name: Evaluate dashboard queries with promtool 2.53.3
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsS --max-time 90 -o promtool.deb https://deb.debian.org/debian/pool/main/p/prometheus/promtool_2.53.3+ds1-2_amd64.deb
+          echo 'ff27654eacc95abd846d344e91fe4ba3b4f0588a50d606ed1d2f09ad3408722f  promtool.deb' | sha256sum -c -
+          dpkg-deb -x promtool.deb promtool
+          cd "$GITHUB_WORKSPACE"
+          PATH="$RUNNER_TEMP/promtool/usr/bin:$PATH" python3 tests/verify_dashboard_queries.py
+      - name: Run executable scenario contracts
+        run: |
+          python -m unittest discover -s tests -p 'test_*.py'
+          python -m unittest discover -s production/image-inventory -p 'test_*.py'

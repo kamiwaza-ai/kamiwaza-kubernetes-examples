@@ -1,0 +1,120 @@
+# Stage 2 of the migration: every hop the installation uses is named,
+# including one this installation cannot protect yet.
+#
+# This is the stage a real migration sits in for a while, and it is the reason
+# `Plaintext` exists at all. A policy that could only express protected hops
+# would push the unprotected ones out of the policy and out of status, where
+# nobody would count them. Here the unprotected hop is named, with a
+# justification and an expiry.
+#
+# What this stage adds to stage 1:
+#
+#   * an explicit renewal policy and maintenance window;
+#   * mutual TLS with a platform client certificate on the etcd hop;
+#   * one `Plaintext` hop with a justification and an expiry.
+#
+# The operator evaluates the document against two rule sets:
+#
+#   Full        loads. The plaintext hop is reported as an active exception
+#               with its justification (PlaintextExceptionActive).
+#   Regulated   refused (PlaintextDenied). A regulated profile refuses
+#               plaintext transport.
+#
+# Nothing here is a credential. `Plaintext` on the object-storage hop is a
+# statement about a pinned version, not a preference, and it carries an expiry
+# so it cannot quietly become permanent.
+rbac:
+  # The chart refuses adminPolicy.transport without the transport manager RBAC.
+  transportManager:
+    enabled: true
+adminPolicy:
+  transport:
+    issuance:
+      mode: PlatformIssued
+      platformIssued:
+        # Reissue the authority certificate over the existing key: one rollout
+        # per renewal.
+        expirationPolicy: RenewCertificate
+        privateKeyPolicy:
+          algorithm: ECDSA
+          size: 384
+          rotationPolicy: Always
+        workloadIdentity:
+          source: PlatformIssued
+
+    trust:
+      bundleConfigMapName: kamiwaza-trust-bundle
+      publicRoots: Include
+      targetNamespaces:
+        - kamiwaza-examples
+
+    floor:
+      minimumTLSVersion: TLS1.2
+      hostnameVerification: Required
+
+    internal:
+      defaultTransport: PlatformTLS
+      workloadIngressFloor: true
+      hops:
+        - name: CoreToApplicationDatabase
+          transport: PlatformTLS
+          authentication:
+            type: None
+        - name: InitializationJobToDatastore
+          transport: PlatformTLS
+          authentication:
+            type: None
+        - name: CoreToKeyValueStore
+          transport: PlatformTLS
+          authentication:
+            type: MutualTLS
+            maxConnectionAge: 30m
+            mutualTLS:
+              clientIdentityRef: core-client
+        - name: CoreToDistributedCompute
+          transport: PlatformTLS
+          authentication:
+            type: WorkloadIdentityX509
+            maxConnectionAge: 30m
+            workloadIdentityX509:
+              trustDomain: kamiwaza-examples.example.com
+              acceptedIdentities:
+                - spiffe://kamiwaza-examples.example.com/ns/kamiwaza-examples/sa/core-api
+                - spiffe://kamiwaza-examples.example.com/ns/kamiwaza-examples/sa/core-ray
+                - spiffe://kamiwaza-examples.example.com/ns/kamiwaza-examples/sa/core-scheduler
+        - name: CoreToRetrievalStreamer
+          transport: PlatformTLS
+          authentication:
+            type: WorkloadIdentityX509
+            maxConnectionAge: 30m
+            workloadIdentityX509:
+              trustDomain: kamiwaza-examples.example.com
+              acceptedIdentities:
+                - spiffe://kamiwaza-examples.example.com/ns/kamiwaza-examples/sa/core-api
+        # The honest exemption: this pinned version does not terminate TLS.
+        # Justification and expiry are both required, and the exception appears
+        # in status for as long as it is active.
+        - name: CoreToObjectStorage
+          transport: Plaintext
+          exemption:
+            justification: >-
+              The pinned object-storage version does not terminate TLS; tracked
+              for removal at the next version bump.
+            expires: "2027-06-01"
+          authentication:
+            type: None
+
+    clientIdentities:
+      - name: core-client
+        secretRef:
+          name: kamiwaza-core-client
+        commonName: core-client
+        validity: 2160h
+        renewBefore: 360h
+
+    egress:
+      deniedNetworks:
+        - Loopback
+        - LinkLocal
+        - CloudMetadata
+        - PrivateRanges

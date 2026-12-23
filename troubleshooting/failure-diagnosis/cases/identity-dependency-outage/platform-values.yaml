@@ -1,0 +1,18 @@
+# Configure this provider only on a disposable installation.
+spec:
+  components:
+    identityAndAccess:
+      identityProviders:
+        - name: enterprise-oidc
+          type: OIDC
+          oidc:
+            issuer: https://idp-failure.example.invalid/realms/failure
+            destinationClass: enterprise-idp
+            clientID: kamiwaza
+            clientSecretRef:
+              name: enterprise-oidc-client
+              key: client-secret
+            roleMappings:
+              - claim: groups
+                value: kamiwaza-users
+                role: user

@@ -1,0 +1,186 @@
+manager:
+  watchNamespaces:
+    - kw-production-secure
+  watchAnyNamespace: false
+rbac:
+  transportManager:
+    enabled: true
+adminPolicy:
+  revision: kw-production-secure-r1
+  allowedTargetNamespaces:
+    - kw-production-secure
+  storage:
+    allowedClassNames:
+      - example-rwo
+      - absent-class
+    allowedSharedClassNames: []
+  trust:
+    managementPolicy: CertManager
+    issuer:
+      group: cert-manager.io
+      kind: ClusterIssuer
+      name: infra-ca
+    certificate:
+      # Each platform requests its own certificate lifetimes in
+      # spec.certificates. A request outside these bounds is refused.
+      leafValidity:
+        minimum: 24h
+        maximum: 2160h
+      authorityValidity:
+        minimum: 720h
+        maximum: 8760h
+      privateKey:
+        algorithm: ECDSA
+        size: 384
+        encoding: PKCS8
+        rotationPolicy: Always
+    bundle:
+      configMapName: kamiwaza-trust-bundle
+      sourceSecretName: core-client-tls
+      sourceKey: ca.crt
+  images:
+    requireDigests: true
+    allowedRepositoryPrefixes:
+      - registry.example.invalid/
+      - ghcr.io/authzed/
+      - cgr.dev/kamiwaza/
+    # Only the signer in the manager namespace uses this infrastructure credential here.
+    pullSecretNames:
+      - kamiwaza-image-pull
+  allowedModelRegistries:
+    registry.kw-production-secure.svc.cluster.local:5000: {}
+  metadataCatalog:
+    provider: DataHub
+  observability:
+    allowedModes:
+      - Disabled
+    approvedSinks: []
+    monitoring:
+      allowed: true
+      provider: PrometheusOperator
+  operations:
+    adoptionAllowed: false
+    deleteAllAllowed: false
+  extensions:
+    enabled: true
+    allowedNamespaces:
+      - kw-production-secure
+    allowNamespaceCreation: false
+    allowCrossNamespaceResources: false
+    hostDiscovery: Disabled
+    sandbox: Disabled
+    dynamicRBAC: Disabled
+    platformNamespace: kw-production-secure
+    runtimeNamespace: kw-production-secure
+  dependencies:
+    certManager:
+      managementPolicy: External
+      versionConstraint: ">=1.20.0 <2.0.0"
+      evidenceSource: AdminAttested
+      namespace: cert-manager
+    trustManager:
+      managementPolicy: External
+      versionConstraint: ">=0.22.0 <1.0.0"
+      evidenceSource: AdminAttested
+      namespace: kw-production-secure
+  domains:
+    allocationMode: ExplicitAllowlist
+    allowedDomains:
+      - secure.example.invalid
+    allowedSuffixes: []
+  transport:
+    issuance:
+      mode: PlatformIssued
+      platformIssued:
+        expirationPolicy: ReplaceKey
+        privateKeyPolicy:
+          algorithm: ECDSA
+          size: 384
+          rotationPolicy: Always
+        workloadIdentity:
+          source: PlatformIssued
+          trustDomain: secure.example.invalid
+          attestation: OfflineTokenReview
+          identityLifetime: 24h
+          identityRenewBefore: 8h
+    trust:
+      bundleConfigMapName: kamiwaza-trust-bundle
+      publicRoots: Include
+      maximumBundleBytes: 900000
+      targetNamespaces:
+        - kw-production-secure
+    floor:
+      minimumTLSVersion: TLS1.2
+      hostnameVerification: Required
+    edge:
+      listenerCertificate: PlatformIssued
+      listenerCertificateSecretName: kamiwaza-gateway-tls
+    # Core's key-value store client authenticates with this certificate.
+    clientIdentities:
+      - name: core-client
+        commonName: core-client
+        validity: 2160h
+        renewBefore: 360h
+        secretRef:
+          name: kamiwaza-core-client
+    internal:
+      defaultTransport: PlatformTLS
+      workloadIngressFloor: true
+      # Platform-issued workload identity needs the exact peers each
+      # protected hop accepts. Without them the platform reports
+      # HopUnprotected.
+      hops:
+        - name: CoreToApplicationDatabase
+          transport: PlatformTLS
+          authentication:
+            type: None
+        - name: InitializationJobToDatastore
+          transport: PlatformTLS
+          authentication:
+            type: None
+        - name: CoreToKeyValueStore
+          transport: PlatformTLS
+          authentication:
+            type: MutualTLS
+            maxConnectionAge: 30m
+            mutualTLS:
+              clientIdentityRef: core-client
+        - name: CoreToObjectStorage
+          transport: PlatformTLS
+          authentication:
+            type: None
+        - name: CoreToDistributedCompute
+          transport: PlatformTLS
+          authentication:
+            type: WorkloadIdentityX509
+            maxConnectionAge: 30m
+            workloadIdentityX509:
+              trustDomain: secure.example.invalid
+              acceptedIdentities:
+                - spiffe://secure.example.invalid/ns/kw-production-secure/sa/core-api
+                - spiffe://secure.example.invalid/ns/kw-production-secure/sa/core-ray
+                - spiffe://secure.example.invalid/ns/kw-production-secure/sa/core-scheduler
+        - name: CoreToRetrievalStreamer
+          transport: PlatformTLS
+          authentication:
+            type: WorkloadIdentityX509
+            maxConnectionAge: 30m
+            workloadIdentityX509:
+              trustDomain: secure.example.invalid
+              acceptedIdentities:
+                - spiffe://secure.example.invalid/ns/kw-production-secure/sa/core-api
+        - name: CoreToServedModel
+          transport: PlatformTLS
+          authentication:
+            type: WorkloadIdentityX509
+            maxConnectionAge: 30m
+            workloadIdentityX509:
+              trustDomain: secure.example.invalid
+              acceptedIdentities:
+                - spiffe://secure.example.invalid/ns/kw-production-secure/sa/core-api
+    egress:
+      deniedNetworks:
+        - Loopback
+        - LinkLocal
+        - CloudMetadata
+        - PrivateRanges

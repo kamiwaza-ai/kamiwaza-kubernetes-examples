@@ -1,24 +1,8 @@
 #!/usr/bin/env bash
-# Apply declarative LDAP user federation to Keycloak (idempotent).
+# Apply declarative LDAP user federation to Keycloak (create only).
 #
-# Requires: bash, curl, jq
-#
-# Defaults (export before running to override):
-#   KEYCLOAK_URL              https://kamiwaza.test
-#   KEYCLOAK_ADMIN_PASSWORD   from kubectl secret kamiwaza/keycloak-admin when unset and kubectl works
-#   LDAP_BIND_PASSWORD        from kubectl secret ldap/openldap-secret when unset and kubectl works
-#
-# Optional:
-#   KEYCLOAK_ADMIN            default admin
-#   KEYCLOAK_TOKEN_REALM      default master
-#   KEYCLOAK_INSECURE_TLS=1   skip TLS verify (local dev when CA is not in system trust store)
-#
-# Usage:
-#   ./apply-keycloak-ldap.sh
-#   # or
-#   export KEYCLOAK_URL=https://other.example
-#   export KEYCLOAK_INSECURE_TLS=1
-#   ./apply-keycloak-ldap.sh
+# Requires Bash, curl 7.84+ and jq. Follow the verified transport and
+# credential procedure in ../docs/OPERATOR_GUIDE.md before running.
 
 set -euo pipefail
 
@@ -32,12 +16,19 @@ require_cmd curl
 require_cmd jq
 load_manifest
 
-print_zero_sync_hint() {
-  local sync_json="$1"
-  local added updated
-  added="$(echo "$sync_json" | jq -r '.added // 0')"
-  updated="$(echo "$sync_json" | jq -r '.updated // 0')"
-  [[ $added == "0" && $updated == "0" ]] || return 0
+check_sync() {
+  local sync_json=$1 counts
+  counts=$(jq -ec 'select([.added,.updated,.failed] | all(type=="number" and .>=0 and floor==.)) |
+    {added,updated,failed}' <<<"$sync_json") || {
+    echo 'Invalid sync result. Keep the receipt and review the realm.' >&2
+    return 1
+  }
+  echo "$counts"
+  jq -e '.failed==0' <<<"$counts" >/dev/null || {
+    echo 'Incomplete sync. Keep the receipt and reconcile the users and grants.' >&2
+    return 1
+  }
+  jq -e '.added==0 and .updated==0' <<<"$counts" >/dev/null || return 0
   cat <<EOF >&2
 
   note: sync reported 0 imported / 0 updated users. Common causes:
@@ -45,28 +36,9 @@ print_zero_sync_hint() {
     - OpenLDAP is not in this cluster (expect openldap.ldap.svc.cluster.local).
     - User DN / object classes do not match the LDAP provider (see ldap-provider.json).
 
-  Quick LDAP check (needs kubectl + ldap namespace + LDAP_BIND_PASSWORD):
+  Run the interactive reader check in security/ldap/README.md under Verify. Keep the apply receipt.
 EOF
-  if command -v kubectl >/dev/null 2>&1 && [[ -n ${LDAP_BIND_PASSWORD:-} ]]; then
-    echo '    kubectl exec -n ldap deploy/openldap -- ldapsearch -x \' >&2
-    echo '      -H ldap://127.0.0.1:389 \' >&2
-    echo '      -D "cn=admin,dc=kamiwaza,dc=local" -w "<from openldap-secret>" \' >&2
-    echo '      -b "ou=people,dc=kamiwaza,dc=local" "(objectClass=inetOrgPerson)" dn' >&2
-    echo >&2
-    echo "  diagnostic (live):" >&2
-    if kubectl exec -n ldap deploy/openldap -- ldapsearch -x \
-      -H ldap://127.0.0.1:389 \
-      -D "cn=admin,dc=kamiwaza,dc=local" \
-      -w "$LDAP_BIND_PASSWORD" \
-      -b "ou=people,dc=kamiwaza,dc=local" \
-      "(objectClass=inetOrgPerson)" dn 2>/dev/null | head -40 >&2; then
-      :
-    else
-      echo "  (ldapsearch failed — check deploy/openldap in namespace ldap.)" >&2
-    fi
-  else
-    echo "    (kubectl or LDAP_BIND_PASSWORD unavailable; set password or run kubectl from this host.)" >&2
-  fi
+  return 1
 }
 
 echo "Applying Keycloak LDAP federation from ${DECL_ROOT} (realm: $(realm_name))..."
@@ -78,30 +50,27 @@ LDAP_NAME="$(ldap_provider_name)"
 LDAP_CID="$(find_ldap_component_id "$TOKEN" "$RID")"
 
 if [[ -n $LDAP_CID ]]; then
-  echo "  updating LDAP provider: ${LDAP_NAME} (${LDAP_CID})"
-  EXISTING="$(kc_curl -sS -f "$(kc_admin_api)/realms/$(realm_name)/components/${LDAP_CID}" \
-    -H "Authorization: Bearer ${TOKEN}")"
-  PW="$(ldap_bind_password)"
-  MERGED="$(merge_ldap_config "$EXISTING" "$PW")"
-  kc_curl -sS -f -X PUT "$(kc_admin_api)/realms/$(realm_name)/components/${LDAP_CID}" \
-    -H "Authorization: Bearer ${TOKEN}" \
-    -H "Content-Type: application/json" \
-    -d "$MERGED" >/dev/null
-else
-  echo "  creating LDAP provider: ${LDAP_NAME}"
-  BODY="$(build_ldap_component_body "$RID")"
-  kc_curl -sS -f -X POST "$(kc_admin_api)/realms/$(realm_name)/components" \
-    -H "Authorization: Bearer ${TOKEN}" \
-    -H "Content-Type: application/json" \
-    -d "$BODY" >/dev/null
-  LDAP_CID="$(find_ldap_component_id "$TOKEN" "$RID")"
-  [[ -n $LDAP_CID ]] || {
-    echo "error: LDAP provider created but component id not found" >&2
-    exit 1
-  }
+  echo 'Provider already exists. No changes made.' >&2
+  exit 1
 fi
-
-ensure_top_level_groups_from_manifest "$TOKEN"
+check_fixture_groups "$TOKEN"
+umask 077
+mkdir "${FEDERATION_STATE:?Set a new private receipt directory outside the checkout}"
+: >"$FEDERATION_STATE/grants"
+# Only the creation response identifies the provider created by this request.
+BODY=$(build_ldap_component_body "$RID")
+location=$(kc_curl -fsS -X POST "$(kc_admin_api)/realms/$(realm_name)/components" \
+  -H @<(printf 'Authorization: Bearer %s\n' "$TOKEN") -H 'Content-Type: application/json' \
+  --data-binary @- -o /dev/null -w '%{http_code} %header{location}' <<<"$BODY")
+unset BODY
+[[ $location == "201 "* ]] || exit 1
+LDAP_CID=${location##*/}
+[[ $LDAP_CID =~ ^[a-zA-Z0-9_-]+$ ]] || {
+  echo 'Missing creation ID. Inspect the realm before continuing.' >&2
+  exit 1
+}
+federation_identity >"$FEDERATION_STATE/provider"
+[[ $(find_ldap_component_id "$TOKEN" "$RID") == "$LDAP_CID" ]] || exit 1
 
 _mapper_count="$(jq '.mappers | length' "$_MNF")"
 echo "  applying ${_mapper_count} user federation mapper(s) (includes group-ldap-mapper for LDAP groups → Keycloak groups)..."
@@ -111,26 +80,17 @@ while IFS= read -r row; do
   apply_mapper "$TOKEN" "$LDAP_CID" "$f"
 done < <(jq -c '.mappers[]' "$_MNF")
 
-# One-time cleanup: earlier declarative versions created a duplicate firstName mapper
-# named "ldap-attribute-givenName". Keep only the canonical "first name" mapper.
-LEGACY_GIVEN_NAME_MAPPER_ID="$(find_mapper_component_id "$TOKEN" "$LDAP_CID" "ldap-attribute-givenName")"
-if [[ -n $LEGACY_GIVEN_NAME_MAPPER_ID ]]; then
-  kc_curl -sS -f -X DELETE "$(kc_admin_api)/realms/$(realm_name)/components/${LEGACY_GIVEN_NAME_MAPPER_ID}" \
-    -H "Authorization: Bearer ${TOKEN}" >/dev/null
-  echo "  removed legacy mapper: ldap-attribute-givenName"
-fi
-
-verify_federation_mappers_present "$TOKEN" "$LDAP_CID" || exit 1
+verify_federation_mappers "$TOKEN" "$LDAP_CID" || exit 1
 
 echo "  applying declared group->realm role mappings..."
 apply_declared_group_role_mappings "$TOKEN"
 verify_declared_group_role_mappings "$TOKEN" || exit 1
 
-if [[ "$(mnf '.apply.sync_after_apply // true')" == "true" ]]; then
+if [[ $sync_enabled == true ]]; then
   echo "  running user sync ($(mnf '.apply.sync_action // "triggerFullSync"'))..."
   SYNC_JSON="$(run_full_sync "$TOKEN" "$LDAP_CID")"
-  echo "$SYNC_JSON" | jq .
-  print_zero_sync_hint "$SYNC_JSON"
+  check_sync "$SYNC_JSON"
+  verify_fixture_users "$TOKEN" "$LDAP_CID"
 fi
 
 echo "Done."
