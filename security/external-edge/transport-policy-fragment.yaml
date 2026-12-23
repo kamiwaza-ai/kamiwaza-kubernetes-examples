@@ -1,0 +1,13 @@
+# Requires a dedicated edge-client-ca ConfigMap (key ca.crt) in the platform namespace.
+rbac:
+  transportManager:
+    enabled: true
+adminPolicy:
+  revision: examples-edge-client-cert-r1
+  transport:
+    issuance:
+      mode: PlatformIssued
+    edge:
+      clientCertificate:
+        mode: RequireValid
+        authorityConfigMapName: edge-client-ca

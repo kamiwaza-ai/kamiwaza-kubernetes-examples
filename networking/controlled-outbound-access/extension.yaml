@@ -1,0 +1,143 @@
+# The package artifact. The operator reads it from this ConfigMap and verifies
+# that its SHA-256 digest equals spec.package.digest of the Extension. The
+# ConfigMap name is extension-bundle- plus the first 12 hex digits of the
+# digest. Change one byte of bundle.yaml and you must recompute both.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: extension-bundle-52d143e87ede
+  namespace: kamiwaza-examples
+data:
+  bundle.yaml: |
+    apiVersion: extensions.kamiwaza.ai/bundle-v1alpha1
+    components:
+    - name: client
+      image: docker.io/library/python@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1
+      command:
+      - python
+      - -c
+      args:
+      - |
+        import json, os, socket, ssl, urllib.parse
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+        def fetch_json(url):
+            # The operator sets HTTPS_PROXY to a proxy that requires TLS.
+            # Python's urllib sends CONNECT in plaintext and cannot reach it,
+            # so open TLS to the proxy, then a second TLS session inside it.
+            # Both sessions verify against SSL_CERT_FILE, the trust bundle.
+            target = urllib.parse.urlsplit(url)
+            proxy = urllib.parse.urlsplit(os.environ["HTTPS_PROXY"])
+            context = ssl.create_default_context()
+            outer = context.wrap_socket(
+                socket.create_connection((proxy.hostname, proxy.port), timeout=5),
+                server_hostname=proxy.hostname,
+            )
+            authority = f"{target.hostname}:{target.port or 443}"
+            outer.sendall(f"CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n\r\n".encode())
+            reply = b""
+            while b"\r\n\r\n" not in reply:
+                chunk = outer.recv(4096)
+                if not chunk:
+                    raise OSError("the proxy closed the tunnel")
+                reply += chunk
+            if reply.split(b" ", 2)[1] != b"200":
+                raise OSError("the proxy refused the tunnel")
+            incoming, outgoing = ssl.MemoryBIO(), ssl.MemoryBIO()
+            inner = context.wrap_bio(incoming, outgoing, server_hostname=target.hostname)
+
+            def pump(operation, *args):
+                while True:
+                    try:
+                        result = operation(*args)
+                        outer.sendall(outgoing.read())
+                        return result
+                    except ssl.SSLWantReadError:
+                        outer.sendall(outgoing.read())
+                        chunk = outer.recv(65536)
+                        if chunk:
+                            incoming.write(chunk)
+                        else:
+                            incoming.write_eof()
+
+            pump(inner.do_handshake)
+            path = target.path + ("?" + target.query if target.query else "")
+            pump(inner.write, f"GET {path} HTTP/1.0\r\nHost: {target.hostname}\r\n\r\n".encode())
+            response = b""
+            while True:
+                try:
+                    chunk = pump(inner.read, 65536)
+                except (ssl.SSLZeroReturnError, ssl.SSLEOFError):
+                    break
+                if not chunk:
+                    break
+                response += chunk
+            outer.close()
+            head, _, body = response.partition(b"\r\n\r\n")
+            if head.split(b" ", 2)[1] != b"200":
+                raise OSError("the destination did not return 200")
+            return json.loads(body)
+
+
+        class Handler(BaseHTTPRequestHandler):
+            def respond(self, code, body):
+                payload = json.dumps(body, separators=(",", ":")).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def do_GET(self):
+                self.respond(200, {"healthy": True})
+
+            def do_POST(self):
+                request = json.loads(
+                    self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                )
+                if self.path == "/fetch" and request == {"destinationClass": "reviewed-echo"}:
+                    document = fetch_json(os.environ["DESTINATION_URL"])
+                    marker = document.get("args", {}).get("marker")
+                    self.respond(200, {"allowed": marker == "kamiwaza-egress"})
+                    return
+                self.respond(400, {"error": "unsupported request"})
+
+            def log_message(self, *args):
+                pass
+
+
+        ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
+      envFromSecret: extension-egress
+      ports:
+      - name: http
+        port: 8080
+      resources:
+        requests:
+          cpu: 25m
+          memory: 32Mi
+        limits:
+          cpu: 200m
+          memory: 128Mi
+      volumes:
+      - name: tmp
+        mountPath: /tmp
+        kind: scratch
+---
+apiVersion: extensions.kamiwaza.io/v1alpha1
+kind: Extension
+metadata:
+  name: outbound-client
+  namespace: kamiwaza-examples
+spec:
+  type: service
+  package:
+    digest: sha256:52d143e87ede62f100502a7e5d6c4b0d0a023245c66bdb0a40af2c45ba70cc15
+  state: running
+  secrets:
+    existing:
+      name: extension-egress
+  networking:
+    # The only outbound grant. The class is declared in administrator policy.
+    # The Extension names no host, port, proxy, or credential.
+    destinationClassRefs:
+      - reviewed-echo

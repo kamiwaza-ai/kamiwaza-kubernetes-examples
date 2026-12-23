@@ -1,0 +1,114 @@
+# Stage 3 of the migration: the same installation with every exception fixed
+# that the current operator lets you fix.
+#
+# The diff from stage 2 is short and is the whole exercise:
+#
+#   * the plaintext object-storage hop is gone -- the pinned version was moved
+#     to one that terminates TLS, and the hop is `PlatformTLS`;
+#   * renewal replaces the key (`ReplaceKey`, the three-phase rotation) and
+#     the workload identity lifetime is stated;
+#   * the bundle size limit is stated rather than defaulted.
+#
+# No exception stays, so the regulated rule set accepts this document. It runs
+# no Ray workers: adding workers needs a `MeshDelegated` hop on
+# DistributedComputeInternal, which the regulated rule set refuses because a
+# mesh is attested, not observed.
+#
+# Getting here is not a configuration change: each removed exception was
+# removed because the thing it excused was fixed. Editing the exceptions out
+# without fixing them produces a policy that loads and an installation that
+# does not work.
+rbac:
+  # The chart refuses adminPolicy.transport without the transport manager RBAC.
+  transportManager:
+    enabled: true
+adminPolicy:
+  transport:
+    issuance:
+      mode: PlatformIssued
+      platformIssued:
+        expirationPolicy: ReplaceKey
+        privateKeyPolicy:
+          algorithm: ECDSA
+          size: 384
+          rotationPolicy: Always
+        workloadIdentity:
+          # The default source. It projects the identity the platform already
+          # attests into a short-lived certificate, and needs no node component,
+          # no admission webhook, and no permission beyond what every
+          # ServiceAccount holds.
+          source: PlatformIssued
+          trustDomain: kamiwaza-examples.example.com
+          attestation: OfflineTokenReview
+          identityLifetime: 24h
+          identityRenewBefore: 8h
+
+    trust:
+      bundleConfigMapName: kamiwaza-trust-bundle
+      publicRoots: Include
+      maximumBundleBytes: 900000
+      targetNamespaces:
+        - kamiwaza-examples
+
+    floor:
+      minimumTLSVersion: TLS1.2
+      hostnameVerification: Required
+
+    internal:
+      defaultTransport: PlatformTLS
+      workloadIngressFloor: true
+      hops:
+        - name: CoreToApplicationDatabase
+          transport: PlatformTLS
+          authentication:
+            type: None
+        - name: InitializationJobToDatastore
+          transport: PlatformTLS
+          authentication:
+            type: None
+        - name: CoreToKeyValueStore
+          transport: PlatformTLS
+          authentication:
+            type: MutualTLS
+            maxConnectionAge: 30m
+            mutualTLS:
+              clientIdentityRef: core-client
+        - name: CoreToObjectStorage
+          transport: PlatformTLS
+          authentication:
+            type: None
+        - name: CoreToDistributedCompute
+          transport: PlatformTLS
+          authentication:
+            type: WorkloadIdentityX509
+            maxConnectionAge: 30m
+            workloadIdentityX509:
+              trustDomain: kamiwaza-examples.example.com
+              acceptedIdentities:
+                - spiffe://kamiwaza-examples.example.com/ns/kamiwaza-examples/sa/core-api
+                - spiffe://kamiwaza-examples.example.com/ns/kamiwaza-examples/sa/core-ray
+                - spiffe://kamiwaza-examples.example.com/ns/kamiwaza-examples/sa/core-scheduler
+        - name: CoreToRetrievalStreamer
+          transport: PlatformTLS
+          authentication:
+            type: WorkloadIdentityX509
+            maxConnectionAge: 30m
+            workloadIdentityX509:
+              trustDomain: kamiwaza-examples.example.com
+              acceptedIdentities:
+                - spiffe://kamiwaza-examples.example.com/ns/kamiwaza-examples/sa/core-api
+
+    clientIdentities:
+      - name: core-client
+        secretRef:
+          name: kamiwaza-core-client
+        commonName: core-client
+        validity: 2160h
+        renewBefore: 360h
+
+    egress:
+      deniedNetworks:
+        - Loopback
+        - LinkLocal
+        - CloudMetadata
+        - PrivateRanges

@@ -4,31 +4,40 @@ This folder follows a scenario-first layout: one subdirectory per runnable secur
 
 ## Dimensions
 
-| Dimension           | Options in this repo today                                           |
-| ------------------- | -------------------------------------------------------------------- |
-| Identity source     | Keycloak local users, LDAP federation, CAC/PIV cert flow             |
-| Authorization model | RBAC baseline, optional ReBAC tenant-aware checks                    |
-| TLS / mTLS          | Standard TLS, Traefik mTLS for CAC endpoint                          |
-| Secret handling     | Kubernetes Secrets (templates + kustomize generation for local labs) |
-| Values integration  | Merge snippets into Deploy `cluster/values/overrides.yaml`           |
+| Dimension           | Options in this repo today                                                       |
+| ------------------- | -------------------------------------------------------------------------------- |
+| Identity source     | Keycloak local users, LDAP federation, OIDC/SAML profiles                        |
+| Authorization model | RBAC baseline, optional ReBAC tenant-aware checks                                |
+| TLS / mTLS          | Server TLS and optional client-certificate validation at the operator Envoy edge |
+| Transport planes    | Issuance, trust distribution, edge, internal hops, egress                        |
+| Secret handling     | Kubernetes Secrets (templates + kustomize generation for local labs)             |
+| Values integration  | Operator chart values (`adminPolicy`) and `KamiwazaPlatform` spec patches        |
 
 ## Scenario matrix
 
-| Scenario                                                     | Identity source              | Authorization                | TLS / mTLS                                                    | Key toggles / knobs                                                                             | Main artifacts                                                                                                        |
-| ------------------------------------------------------------ | ---------------------------- | ---------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| [consent-banner](consent-banner)                             | Pre-login consent UX         | N/A                          | TLS                                                           | `core.security.consent.enabled`, `core.security.banner.enabled`                                 | Kustomize ConfigMap + values snippet                                                                                  |
-| [cac](cac)                                                   | CAC/PIV certificate login    | RBAC/ReBAC compatible        | mTLS + cert-forwarding                                        | `AUTH_GATEWAY_CAC_*`, `AUTH_GATEWAY_MTLS_REQUIRED`, Traefik `tlsOptions.mtls`                   | Values snippet + secret templates + kustomize secret generator                                                        |
-| [rebac](rebac)                                               | Keycloak JWT claims          | ReBAC (tenant-scoped tuples) | TLS                                                           | `core.rebac.*`, `core.scheduler.rebac.*`, optional tenant registry enforcement                  | Values snippets + tenant manifest examples                                                                            |
-| [ldap](ldap)                                                 | LDAP via Keycloak federation | RBAC/ReBAC compatible        | TLS                                                           | `auth.enabled: true` + declarative Keycloak federation bundle                                   | Kustomize stack (OpenLDAP, UI, Jobs) + declarative Keycloak bundle + optional LDIF samples                            |
-| [tls-trust](tls-trust)                                       | N/A (transport trust)        | N/A                          | Custom CA + BYO TLS                                           | `core.trustManager.enabled`, `AWS_CA_BUNDLE`/`SSL_CERT_FILE`, `build-trust-bundle-configmap.sh` | Values snippet + CA Secret (kustomize/template) + build-trust-bundle-configmap.sh + BYO ingress manifests + verify.sh |
-| [tls-trust/external-model-poc](tls-trust/external-model-poc) | N/A (transport trust)        | N/A                          | Verification off for listed external model hosts (trial only) | `core.scheduler.externalTlsInsecureWithDnsRetargetingRisk` (1.4+)                               | Values snippet                                                                                                        |
-| [tls-trust/edge-anchor](tls-trust/edge-anchor)               | N/A (transport trust)        | N/A                          | Edge CA for GreyMatter/BYO edge certificates (1.4 preflight)  | `global.trust.edgeAnchor.pem`, `.publiclyTrusted`, `core.context.embedding.verifySsl` (1.4+)    | Values snippet                                                                                                        |
+| Scenario                         | Identity source                        | Authorization                      | TLS / mTLS                               | Key toggles / knobs                                                                | Main artifacts                                                                   |
+| -------------------------------- | -------------------------------------- | ---------------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| [authentication](authentication) | Built-in Keycloak, OIDC, SAML variants | ReBAC                              | TLS                                      | `spec.components.identityAndAccess.identityProviders` and `sessions`               | Operator values + one platform per variant + in-cluster auth checks              |
+| [consent-banner](consent-banner) | Pre-login consent UX                   | N/A                                | TLS                                      | Core `PUT /api/security/admin/config` (`consent_enabled`, `banner_enabled`)        | Consent HTML + settings JSON                                                     |
+| [rebac](rebac)                   | Keycloak JWT claims                    | ReBAC posture                      | TLS                                      | `spec.components.identityAndAccess.rebac`                                          | Platform chart values and decision checks                                        |
+| [ldap](ldap)                     | Standalone LDAP lab                    | Read-only binds                    | Plaintext LDAP, isolated lab only        | Customer directories require LDAPS or mandatory StartTLS                           | Directory fixture and lab federation procedure                                   |
+| [tls-trust](tls-trust)           | N/A                                    | N/A                                | Custom CA projection                     | `transport.trust.additionalAuthorities`                                            | CA source and operator policy                                                    |
+| [external-edge](external-edge)   | N/A                                    | Separate application authorization | Envoy client certificates                | `transport.edge.clientCertificate`                                                 | Policy and CA collision refusal                                                  |
+| [egress](egress)                 | N/A (outbound)                         | N/A                                | TLS and mutual TLS per destination class | `transport.egress.destinations[]`, `enforcementMode`, `transport.egress.proxies[]` | Transport policy fragment with five destination classes + two refused fragments  |
+| [failure-modes](failure-modes)   | N/A                                    | N/A                                | `AdministratorSupplied` issuance         | `transport.issuance.mode: AdministratorSupplied`, `expiryWarningBefore`            | The reason and retry-class table + one loadable fragment + two refused fragments |
+| [migration](migration)           | N/A                                    | N/A                                | staged adoption of the transport planes  | absence of `transport` means today's behaviour; `expirationPolicy`                 | Three staged policy fragments, one accepted in Full and refused in regulated     |
+| [rotation-drain](rotation-drain) | N/A                                    | N/A                                | authority rotation, connection drain     | `expirationPolicy`, `maxConnectionAge`, `transport.kamiwaza.ai/rotate-authority`   | Transport policy fragment + rotation request patch + one refused fragment        |
+
+For issuer selection, renewal and key replacement, use [Certificate lifecycle](certificate-lifecycle/). Run rotation only on a dedicated installation.
 
 ## Structure expectations for new scenarios
 
 Keep each scenario self-contained:
 
 1. `README.md` with goal, prerequisites, steps, and verification.
-2. `*-snippet.yaml` for Helm values overlays (when chart settings are needed).
+2. Operator chart values or `KamiwazaPlatform` merge patches when platform settings are needed. Never Helmfile values: the operator does not read them.
 3. Kubernetes manifests and/or kustomization files in the same scenario folder.
 4. Optional sample data/scripts clearly marked as lab-only.
+5. `*-fragment.yaml` for administrator policy fragments, with the root key the published schema declares, so a fragment can be validated before it is merged.
+6. At least one refused example per scenario, named `*-refused.yaml`, with the observed refusal quoted in its header. A directory that only shows the happy path teaches nothing about what a cluster does when a dependency is missing, which is when the example is read.
+7. A "How this example was validated" section naming the validator per file and its result. Validate against a parser, a schema, or the platform's own loader — never by eye. A published example that does not load costs a reader their own debugging time on somebody else's mistake.

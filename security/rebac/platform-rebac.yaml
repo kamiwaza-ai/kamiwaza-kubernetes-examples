@@ -1,0 +1,10 @@
+# Platform chart values. Apply after the installed platform values.
+spec:
+  components:
+    identityAndAccess:
+      rebac:
+        enabled: true
+        backend: spicedb
+        # A fallback that decides access when the relationship store cannot
+        # answer is a second authorization path. Keep it off.
+        allowCommunityFallback: false

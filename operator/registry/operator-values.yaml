@@ -1,0 +1,6 @@
+# Add only the destination grant to the reviewed quickstart manager policy.
+# Preserve any other approved authorities and use a new policy revision.
+adminPolicy:
+  revision: examples-registry-r2
+  allowedModelRegistries:
+    registry.kamiwaza-examples.svc.cluster.local:5000: {}

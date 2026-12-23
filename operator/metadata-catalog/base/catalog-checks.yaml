@@ -1,0 +1,221 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: catalog-ingest-
+  namespace: kw-metadata-catalog
+spec:
+  activeDeadlineSeconds: 540
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: ingest
+          image: docker.io/library/python@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1
+          command:
+            - python
+            - -c
+          args:
+            - |
+              import json, os, ssl, uuid, urllib.request
+
+              root = os.environ["CATALOG_URL"]
+              class NoRedirect(urllib.request.HTTPRedirectHandler):
+                  def redirect_request(self, *args, **kwargs):
+                      return None
+
+
+              context = ssl.create_default_context(cafile="/trust/ca.crt")
+              opener = urllib.request.build_opener(NoRedirect, urllib.request.HTTPSHandler(context=context))
+              if not os.environ["CATALOG_URL"].startswith("https://"):
+                  raise SystemExit("expected an approved HTTPS catalog URL")
+              headers = {"Authorization": "Bearer " + os.environ["TOKEN"]}
+
+
+              def call(method, path, body=None):
+                  data = (
+                      json.dumps(body, separators=(",", ":")).encode() if body is not None else None
+                  )
+                  request = urllib.request.Request(
+                      root + path,
+                      data=data,
+                      headers={**headers, **({"Content-Type": "application/json"} if data else {})},
+                      method=method,
+                  )
+                  response = opener.open(request, timeout=15)
+                  if response.status not in ((200, 201) if method == "POST" else (200,)):
+                      response.close()
+                      raise SystemExit("unexpected catalog API status")
+                  return response
+
+
+              def listing(path):
+                  with call("GET", path) as response:
+                      return json.load(response)
+
+
+              run = uuid.UUID(os.environ["RUN_ID"]).hex
+              folder = "catalog-example-" + run
+              sample = "catalog-sample-" + run
+              for path, name in [("/containers/", folder), ("/datasets/", sample)]:
+                  if any(item["name"] == name for item in listing(path)):
+                      raise SystemExit("catalog fixture already present")
+
+
+              def create(path, name, **fields):
+                  with call("POST", path, {
+                      "name": name, "platform": "kamiwaza", "tags": ["declarative-example"],
+                      "properties": {"classification": "example"}, "description": "Isolated catalog check",
+                      **fields,
+                  }) as response:
+                      urn = json.load(response)
+                  if not isinstance(urn, str) or not urn.startswith("urn:"):
+                      raise SystemExit("expected a catalog URN")
+                  return urn
+
+
+              print(json.dumps({"run": run}), flush=True)
+              container = create("/containers/", folder)
+              print(json.dumps({"run": run, "container": container}), flush=True)
+              dataset = create("/datasets/", sample, environment="PROD", container_urn=container)
+              print(json.dumps({"container": container, "dataset": dataset, "run": run}), flush=True)
+          env:
+            - name: CATALOG_URL
+              value: https://catalog.example.invalid/api/catalog
+            - name: TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: catalog-client
+                  key: token
+          volumeMounts:
+            - name: platform-ca
+              mountPath: /trust
+              readOnly: true
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+      volumes:
+        - name: platform-ca
+          configMap:
+            name: kamiwaza-trust-bundle
+            items:
+              - key: ca-certificates.crt
+                path: ca.crt
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: catalog-query-
+  namespace: kw-metadata-catalog
+spec:
+  activeDeadlineSeconds: 540
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: query
+          image: docker.io/library/python@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1
+          command:
+            - python
+            - -c
+          args:
+            - |
+              import json, os, ssl, time, urllib.error, urllib.parse, urllib.request
+
+              class NoRedirect(urllib.request.HTTPRedirectHandler):
+                  def redirect_request(self, *args, **kwargs):
+                      return None
+
+
+              context = ssl.create_default_context(cafile="/trust/ca.crt")
+              opener = urllib.request.build_opener(NoRedirect, urllib.request.HTTPSHandler(context=context))
+              if not os.environ["CATALOG_URL"].startswith("https://"):
+                  raise SystemExit("expected an approved HTTPS catalog URL")
+              expected = json.loads(os.environ["RECEIPT"])
+
+
+              def read(kind):
+                  urn = urllib.parse.quote(expected[kind], safe="")
+                  url = os.environ["CATALOG_URL"] + "/" + kind + "s/by-urn?urn=" + urn
+                  request = urllib.request.Request(url, headers={"Authorization": "Bearer " + os.environ["TOKEN"]})
+                  with opener.open(request, timeout=15) as response:
+                      if response.status != 200:
+                          raise SystemExit("unexpected catalog read status")
+                      return json.load(response)
+
+
+              for attempt in range(60):
+                  try:
+                      dataset = read("dataset")
+                      container = read("container")
+                      if (dataset["urn"] == expected["dataset"] and container["urn"] == expected["container"]
+                              and dataset["container_urn"] == expected["container"]
+                              and dataset["properties"]["classification"] == "example"
+                              and expected["dataset"] in container.get("datasets", [])):
+                          print("verified relationship for run", expected["run"])
+                          break
+                  except urllib.error.HTTPError as error:
+                      if error.code not in (404, 429, 500, 502, 503, 504):
+                          raise
+                  time.sleep(5)
+              else:
+                  raise SystemExit("catalog relationship does not match the ingest receipt")
+          env:
+            - name: CATALOG_URL
+              value: https://catalog.example.invalid/api/catalog
+            - name: TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: catalog-client
+                  key: token
+          volumeMounts:
+            - name: platform-ca
+              mountPath: /trust
+              readOnly: true
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+      volumes:
+        - name: platform-ca
+          configMap:
+            name: kamiwaza-trust-bundle
+            items:
+              - key: ca-certificates.crt
+                path: ca.crt

@@ -1,0 +1,62 @@
+# Additions for the local-serving scenario. Merge into the installed operator
+# policy in a private site file. Preserve the installed issuer and merge lists.
+# Served-model Pods in the platform namespace have no direct external egress.
+# This fragment approves one enforcing proxy for model artifact downloads.
+# The transport section below needs the transport manager's RBAC.
+#
+# A declared transport section protects CoreToServedModel by default, and the
+# proxy in each served-model Pod admits Core only by X.509 workload identity.
+# Without the hop below, the platform's modelServing component reports
+# WorkloadIdentityRejected and the ModelDeployment waits with
+# WorkloadIdentityPending. SPIFFE IDs use the platform domain as the trust
+# domain when no workload identity trust domain is declared. Replace
+# `kamiwaza-examples.example.com` and `kamiwaza-examples` with your platform
+# domain and namespace.
+rbac:
+  transportManager:
+    enabled: true
+adminPolicy:
+  revision: local-serving-r1
+  transport:
+    # A declared transport section must name its issuance mode.
+    issuance:
+      mode: PlatformIssued
+    trust:
+      additionalAuthorities:
+        - name: model-egress-proxy-ca
+          configMapRef:
+            name: model-egress-proxy-ca
+            key: ca.crt
+    egress:
+      destinations:
+        - name: huggingface-artifacts
+          kind: ModelArtifactRegistry
+          hosts:
+            - huggingface.co
+            - cas-bridge.xethub.hf.co
+            - us.aws.cdn.hf.co
+          ports: [443]
+          transport: TLS
+          authentication:
+            type: None
+          enforcementMode: EnforcingProxy
+          proxyRef: model-egress-proxy
+      proxies:
+        - name: model-egress-proxy
+          url: https://model-egress-proxy.egress-proxy.svc.cluster.local:3128
+          authorityName: model-egress-proxy-ca
+          enforcesDestinationPolicy: true
+          evidenceRef:
+            name: model-egress-proxy-evidence
+            key: conformance.json
+    internal:
+      hops:
+        - name: CoreToServedModel
+          transport: PlatformTLS
+          authentication:
+            type: WorkloadIdentityX509
+            maxConnectionAge: 30m
+            workloadIdentityX509:
+              trustDomain: kamiwaza-examples.example.com
+              acceptedIdentities:
+                - spiffe://kamiwaza-examples.example.com/ns/kamiwaza-examples/sa/core-api

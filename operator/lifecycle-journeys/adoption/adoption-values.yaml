@@ -1,0 +1,23 @@
+# Overlay for the platform release from ../../quickstart/. Pass it after the
+# quickstart platform values. It requests a read-only adoption Preview of the
+# two fixture resources that the operator may transfer.
+spec:
+  adoption:
+    mode: Preview
+    allowResources:
+      - apiVersion: v1
+        kind: Service
+        namespace: kamiwaza-examples
+        name: core-api
+      - apiVersion: v1
+        kind: PersistentVolumeClaim
+        namespace: kamiwaza-examples
+        name: legacy-core-data
+    # Every field manager on an allowlisted resource must be named here, or
+    # Preview counts the resource as a conflict. The fixture is applied as
+    # legacy-helmfile. The PersistentVolume binder adds its own manager to the
+    # PVC: kube-controller-manager on most clusters. Replace it with the
+    # manager that step 1 of the README shows.
+    allowFieldManagers:
+      - legacy-helmfile
+      - kube-controller-manager

@@ -1,0 +1,187 @@
+manager:
+  watchNamespaces:
+    - kw-auth-built-in
+    - kw-auth-oidc
+    - kw-auth-saml
+  watchAnyNamespace: false
+# The transport section below needs the transport manager's RBAC.
+rbac:
+  transportManager:
+    enabled: true
+adminPolicy:
+  revision: kw-auth-built-in-r1
+  allowedTargetNamespaces:
+    - kw-auth-built-in
+    - kw-auth-oidc
+    - kw-auth-saml
+  storage:
+    allowedClassNames:
+      - example-rwo
+      - absent-class
+    allowedSharedClassNames: []
+  trust:
+    managementPolicy: CertManager
+    issuer:
+      group: cert-manager.io
+      kind: ClusterIssuer
+      name: infra-ca
+    certificate:
+      privateKey:
+        algorithm: ECDSA
+        size: 384
+        encoding: PKCS8
+        rotationPolicy: Always
+    bundle:
+      configMapName: kamiwaza-trust-bundle
+      sourceSecretName: core-client-tls
+      sourceKey: ca.crt
+  images:
+    requireDigests: true
+    allowedRepositoryPrefixes:
+      - registry.example.invalid/
+      - cgr.dev/kamiwaza/
+    # Only the signer in the manager namespace uses this infrastructure credential here.
+    pullSecretNames:
+      - kamiwaza-image-pull
+  allowedModelRegistries:
+    registry.kw-auth-built-in.svc.cluster.local:5000: {}
+    registry.kw-auth-oidc.svc.cluster.local:5000: {}
+    registry.kw-auth-saml.svc.cluster.local:5000: {}
+  metadataCatalog:
+    provider: DataHub
+  observability:
+    allowedModes:
+      - Disabled
+    approvedSinks: []
+    monitoring:
+      allowed: false
+      provider: PrometheusOperator
+  operations:
+    adoptionAllowed: false
+    deleteAllAllowed: false
+  extensions:
+    # The sandbox provider runs in the runtime namespace, so that namespace
+    # must be one the manager watches.
+    platformNamespace: kw-auth-built-in
+    runtimeNamespace: kw-auth-built-in
+    enabled: true
+    allowedNamespaces:
+      - kw-auth-built-in
+    allowNamespaceCreation: false
+    allowCrossNamespaceResources: false
+    hostDiscovery: Disabled
+    sandbox: Disabled
+    dynamicRBAC: Disabled
+  dependencies:
+    certManager:
+      managementPolicy: External
+      versionConstraint: ">=1.20.0 <2.0.0"
+      evidenceSource: AdminAttested
+      namespace: cert-manager
+    trustManager:
+      managementPolicy: External
+      versionConstraint: ">=0.22.0 <1.0.0"
+      evidenceSource: AdminAttested
+      namespace: kw-auth-built-in
+  domains:
+    allocationMode: ExplicitAllowlist
+    allowedDomains:
+      - auth-built-in.example.invalid
+      - auth-oidc.example.invalid
+      - auth-saml.example.invalid
+    allowedSuffixes: []
+  transport:
+    issuance:
+      mode: PlatformIssued
+      platformIssued:
+        expirationPolicy: ReplaceKey
+        privateKeyPolicy:
+          algorithm: ECDSA
+          size: 384
+          rotationPolicy: Always
+    trust:
+      bundleConfigMapName: kamiwaza-trust-bundle
+      publicRoots: Include
+      maximumBundleBytes: 900000
+      targetNamespaces:
+        - kw-auth-built-in
+        - kw-auth-oidc
+        - kw-auth-saml
+      additionalAuthorities:
+        - name: enterprise-root-2026
+          description: Retiring enterprise root, retained for the rotation overlap
+          secretRef:
+            name: enterprise-trust
+            key: root-2026.pem
+        - name: enterprise-root-2027
+          secretRef:
+            name: enterprise-trust
+            key: root-2027.pem
+    floor:
+      minimumTLSVersion: TLS1.2
+      hostnameVerification: Required
+    edge:
+      listenerCertificate: PlatformIssued
+      listenerCertificateSecretName: kamiwaza-gateway-tls
+    internal:
+      defaultTransport: PlatformTLS
+      workloadIngressFloor: true
+      hops:
+        - name: CoreToApplicationDatabase
+          transport: PlatformTLS
+          authentication:
+            type: MutualTLS
+            maxConnectionAge: 30m
+            mutualTLS:
+              clientIdentityRef: core-client
+        - name: CoreToKeyValueStore
+          transport: PlatformTLS
+          authentication:
+            type: MutualTLS
+            maxConnectionAge: 30m
+            mutualTLS:
+              clientIdentityRef: core-client
+        - name: CoreToIdentityProvider
+          transport: PlatformTLS
+          authentication:
+            type: None
+        # CoreToServedModel is not declared: these variants serve no local
+        # model. A protected served-model hop admits Core only by
+        # WorkloadIdentityX509, and its identity names the platform domain
+        # and namespace, which differ for each variant here.
+        - name: ExtensionToCore
+          transport: PlatformTLS
+          authentication:
+            type: WorkloadIdentityJWT
+            maxConnectionAge: 30m
+            workloadIdentityJWT:
+              audience: kamiwaza-workload-sts
+              attestationProfiles:
+                - OfflineTokenReview
+    clientIdentities:
+      - name: core-client
+        secretRef:
+          name: kamiwaza-core-client
+        commonName: core-client
+        validity: 2160h
+        renewBefore: 360h
+    egress:
+      deniedNetworks:
+        - Loopback
+        - LinkLocal
+        - CloudMetadata
+        - PrivateRanges
+      destinations:
+        - name: enterprise-idp
+          kind: IdentityProvider
+          hosts:
+            - login.example.com
+          ports:
+            - 443
+          transport: TLS
+          authentication:
+            type: None
+          enforcementMode: PolicyAwareDialer
+          requiredAuthorities:
+            - enterprise-root-2026
+            - enterprise-root-2027

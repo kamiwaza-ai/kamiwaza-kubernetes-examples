@@ -1,0 +1,41 @@
+$ python3 -m unittest discover -s tests -p test_scenario_inventory.py
+mutate inventory
+files VERIFICATION.md, README.md, operator/first-chat/README.md, operator/README.md, tests/test_scenario_inventory.py, security/tls-trust/README.md, operator/quickstart/README.md
+planted 26 edits from the list you wrote.
+killed    26. The check failed on a planted defect.
+survived  0. The check passed with the defect in place.
+invalid   0. The edit left code that does not parse, so it was not run.
+score     26 of 26 caught of the defects that ran, 100%.
+
+What this cannot show. A survivor is a defect the check did not notice, or an edit that changes nothing a person could see (an equivalent defect). Only a reader can tell which.
+A count is about the defects planted and says nothing about the ones that were not.
+Edits are single and come from a fixed list, so a defect that needs two is not measured.
+The automatic edits read JavaScript and TypeScript. --edits takes a list of edits for any other language.
+
+every defect
+  killed    VERIFICATION.md:95  edit: duplicate replacing a scenario. exit 1
+  killed    VERIFICATION.md:307  edit: omit the named runbook. exit 1
+  killed    VERIFICATION.md:399  edit: drop a supporting guide. exit 1
+  killed    VERIFICATION.md:95  edit: hide an entry. exit 1
+  killed    VERIFICATION.md:97  edit: empty evidence. exit 1
+  killed    VERIFICATION.md:202  edit: broken report anchor. exit 1
+  killed    README.md:7  edit: broken index anchor. exit 1
+  killed    operator/first-chat/README.md:3  edit: wrong direct result. exit 1
+  killed    operator/README.md:45  edit: unreachable category entry. exit 1
+  killed    VERIFICATION.md:97  edit: label without evidence. exit 1
+  killed    VERIFICATION.md:159  edit: invisible prerequisite. exit 1
+  killed    VERIFICATION.md:97  edit: entity whitespace only. exit 1
+  killed    VERIFICATION.md:95  edit: hide anchor in tilde fence. exit 1
+  killed    operator/first-chat/README.md:3  edit: literal instead of clickable handoff. exit 1
+  killed    VERIFICATION.md:157  edit: reference definition instead of measurement. exit 1
+  killed    operator/first-chat/README.md:3  edit: indented code instead of handoff. exit 1
+  killed    operator/first-chat/README.md:3  edit: definition hides the link. exit 1
+  killed    operator/first-chat/README.md:3  edit: quoted indented code. exit 1
+  killed    operator/first-chat/README.md:3  edit: HTML attribute hides the link. exit 1
+  killed    tests/test_scenario_inventory.py:46  edit: accepted identities do not match supported scenarios. exit 1
+  killed    security/tls-trust/README.md:5  edit: custom CA link rendered as inline code. exit 1
+  killed    operator/README.md:38  edit: category link inside inline code. exit 1
+  killed    operator/quickstart/README.md:388  edit: incorrect cleanup fragment. exit 1
+  killed    README.md:62  edit: hide root category link in inline code. exit 1
+  killed    README.md:62  edit: inactive category image. exit 1
+  killed    README.md:62  edit: inactive category escape. exit 1

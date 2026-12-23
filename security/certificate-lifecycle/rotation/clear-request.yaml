@@ -1,0 +1,8 @@
+# Server-side apply this file with the same field manager as the request.
+# It names no annotations, so server-side apply removes the two annotations
+# that manager owns. Then a new request can be applied.
+apiVersion: platform.kamiwaza.ai/v1alpha1
+kind: KamiwazaPlatform
+metadata:
+  name: kamiwaza
+  namespace: kw-cert-platform

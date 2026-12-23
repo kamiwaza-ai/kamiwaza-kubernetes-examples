@@ -1,0 +1,31 @@
+# Additions for the http-webhook-connector scenario. Merge into the installed
+# operator release with `helm upgrade --reuse-values -f operator-values.yaml`.
+# Helm replaces lists. Before you apply, make each list below the union of the
+# entries the release already has (at least `kamiwaza-examples`) and these entries.
+manager:
+  watchNamespaces:
+    - kamiwaza-examples
+    - kw-webhook
+# The transport section below needs the transport manager's RBAC.
+rbac:
+  transportManager:
+    enabled: true
+adminPolicy:
+  revision: kw-webhook-r1
+  images:
+    runAsUserByImage:
+      "docker.io/library/python@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1": 65532
+    allowedRepositoryPrefixes:
+      - docker.io/library/
+  extensions:
+    allowedNamespaces:
+      - kamiwaza-examples
+      - kw-webhook
+  transport:
+    # A declared transport section must name its issuance mode.
+    issuance:
+      mode: PlatformIssued
+    trust:
+      targetNamespaces:
+        - kamiwaza-examples
+        - kw-webhook

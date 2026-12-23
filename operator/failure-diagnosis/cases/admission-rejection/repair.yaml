@@ -1,0 +1,13 @@
+# Repair: the same object with a served spec.state value.
+apiVersion: serving.kamiwaza.io/v1alpha1
+kind: ModelDeployment
+metadata:
+  name: failure-admission
+spec:
+  deploymentId: a0e75703-a515-40d5-858d-8f7deb532407
+  modelId: openai/gpt-4o-mini
+  state: running
+  external:
+    provider: openrouter
+    credentialSecretRef:
+      name: failure-provider-credential

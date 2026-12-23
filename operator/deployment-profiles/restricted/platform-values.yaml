@@ -1,0 +1,14 @@
+# Restricted posture. Overlay for the platform release from ../../quickstart/.
+# Pass it after the quickstart platform values. It enables the fewest optional
+# capabilities and sends no telemetry to an external destination.
+spec:
+  profile: Full
+  components:
+    metadataCatalog:
+      enabled: false
+    applicationAPI:
+      compute:
+        replicas: 0
+  observability:
+    mode: Disabled
+  deletionPolicy: RetainData

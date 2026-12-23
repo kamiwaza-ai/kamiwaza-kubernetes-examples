@@ -1,0 +1,156 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: webhook-check-
+  namespace: kw-webhook
+spec:
+  activeDeadlineSeconds: 240
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: webhook-check
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: check
+          image: docker.io/library/python@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1
+          command:
+            - python
+            - -c
+          args:
+            - |
+              import hashlib, hmac, http.client, json, os, re, ssl, time, urllib.request, uuid
+              from pathlib import Path
+
+              domain = os.environ["PLATFORM_DOMAIN"]
+              edge = os.environ["EDGE_ADDRESS"]
+              token = Path("/credentials/token").read_text(encoding="utf-8").strip()
+              body = b'{"event":"example.created","value":1}'
+              key = os.environ.get("EVENT_KEY") or uuid.uuid4().hex
+              phase = os.environ.get("CHECK_PHASE", "normal")
+              if not re.fullmatch("[A-Za-z0-9][A-Za-z0-9_-]{0,63}", key):
+                  raise SystemExit("Invalid event key")
+              if phase != "normal" and not os.environ.get("EVENT_KEY"):
+                  raise SystemExit("A shared event key is required for recovery checks")
+              signature = hmac.new(
+                  Path("/credentials/webhook-key").read_bytes(), body, hashlib.sha256
+              ).hexdigest()
+              context = ssl.create_default_context(cafile="/trust/ca.crt")
+
+
+              def submit(signature, authorized):
+                  headers = {
+                      "Host": domain,
+                      "Accept": "application/json",
+                      "Content-Type": "application/json",
+                      "Idempotency-Key": key,
+                      "X-Signature": signature,
+                  }
+                  if authorized:
+                      headers["Authorization"] = "Bearer " + token
+                  connection = http.client.HTTPSConnection(edge, 443, context=context, timeout=10)
+                  try:
+                      connection.request("POST", "/hooks", body, headers)
+                      return connection.getresponse().status
+                  finally:
+                      connection.close()
+
+
+              class NoRedirect(urllib.request.HTTPRedirectHandler):
+                  def redirect_request(self, *args, **kwargs):
+                      return None
+
+
+              receiver = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
+
+
+              def count():
+                  with receiver.open(
+                      "http://webhook-receiver:8080/results/" + key, timeout=5
+                  ) as response:
+                      if response.status != 200:
+                          raise SystemExit(f"Unexpected receiver status {response.status}")
+                      result = json.load(response)
+                  if result["idempotencyKey"] != key:
+                      raise SystemExit("Wrong event key")
+                  print("receiver records:", result["total"])
+                  return result["accepted"]
+
+
+              if phase not in ("normal", "before", "submit", "after"):
+                  raise SystemExit("Unknown check phase")
+              if phase in ("normal", "before") and count() != 0:
+                  raise SystemExit("Event already recorded; choose a fresh key")
+              if phase in ("normal", "submit"):
+                  if submit(signature, authorized=False) not in (401, 403):
+                      raise SystemExit("Expected authorization refusal")
+                  if submit("invalid", authorized=True) != 401:
+                      raise SystemExit("Expected signature refusal")
+                  for _ in range(2):
+                      if submit(signature, authorized=True) != 202:
+                          raise SystemExit("Expected accepted submission")
+              if phase in ("normal", "after"):
+                  for attempt in range(20):
+                      accepted = count()
+                      if accepted == 1:
+                          break
+                      if accepted != 0 or attempt == 19:
+                          raise SystemExit("Expected one receiver record")
+                      time.sleep(min(1 + attempt // 4, 5))
+              print(phase, key, "passed")
+          env:
+            - name: PLATFORM_DOMAIN
+              value: kamiwaza-examples.example.com
+            - name: EDGE_ADDRESS
+              value: kamiwaza-envoy.kamiwaza-examples.svc.cluster.local
+          volumeMounts:
+            - name: edge-ca
+              mountPath: /trust
+              readOnly: true
+            - name: credentials
+              mountPath: /credentials
+              readOnly: true
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+      volumes:
+        - name: edge-ca
+          configMap:
+            name: edge-ca
+            items:
+              - key: ca.crt
+                path: ca.crt
+        - name: credentials
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: webhook-check-credential
+                  items:
+                    - key: token
+                      path: token
+              - secret:
+                  name: webhook-signing
+                  items:
+                    - key: WEBHOOK_SECRET
+                      path: webhook-key

@@ -1,166 +1,87 @@
-# Backup and restore
+# Backup and restore verification
 
-**Scenario:** back up and restore the two stateful Kamiwaza components — **core-postgres** (application database) and **core-etcd** (distributed key-value store). All commands run via `kubectl exec` — no client binaries required on your workstation.
+The operator does not take backups or restore database rows. A `RetainData` reinstall reuses volumes. It does not replay a backup and does not prove recovery from volume loss.
 
-**Tags:** #operations #backup #restore #postgres #etcd
+**Verification:** A Kind lab closed a writer gate, restored archived volumes in a separate namespace and recovered both databases in place from the logical archives with the expected application behavior. See [backup and restore](../../VERIFICATION.md#backup-and-restore). The native check read both logical archives without restoring them.
 
-## What you get
+## 1. Capture logical backups
 
-| Component | Backup method | Restore method | Data at risk without backup |
-| --- | --- | --- | --- |
-| **core-postgres** | `pg_dump` (logical SQL dump) | `psql` (replay SQL) | Models, deployments, configs, users, activity, contexts |
-| **core-etcd** | `etcdctl snapshot save` | `etcdctl snapshot restore` | Runtime state, leader election, distributed coordination |
-
-## Prerequisites
-
-- Kamiwaza deployed with `core-postgres` and `core-etcd` running.
-- `kubectl` configured for your cluster.
-
-## PostgreSQL backup
-
-### Create backup
+Use a Ready platform. From the independently approved backup plan set `EXPECTED_CONTEXT`, `SOURCE_PLATFORM_UID`, `CORE_SYSTEM_ID`, `IDENTITY_SYSTEM_ID` and `RECOVERY_POINT`. Record the approved application and identity quiescence boundary. Do not derive approval from the following checks. Store the output in approved, encrypted backup storage outside the cluster. These archives contain private data. For a consistent application recovery point, coordinate the database exports and storage snapshots with the application and identity owners. The two commands below do not create one cross-service snapshot.
 
 ```bash
-# Dump the kamiwaza database to a local file
-kubectl exec -n kamiwaza core-postgres-0 -- \
-  pg_dump -U core -d kamiwaza --clean --if-exists \
-  > kamiwaza-postgres-backup.sql
-
-# Verify the dump is valid (should show CREATE TABLE statements)
-head -50 kamiwaza-postgres-backup.sql
-wc -l kamiwaza-postgres-backup.sql
+set -euo pipefail
+umask 077
+NS=kamiwaza-examples
+[[ ${DUMP_DEADLINE:?Set a positive site-sized limit in seconds per dump} =~ ^[1-9][0-9]*$ ]]
+backup_dir=$(mktemp -d "${BACKUP_ROOT:?Set an approved backup directory}/kamiwaza.XXXXXXXX")
+check_source() {
+  test "$(kubectl config current-context)" = "${EXPECTED_CONTEXT:?}"
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s -n "$NS" get kamiwazaplatform kamiwaza -o json |
+    jq -e --arg uid "${SOURCE_PLATFORM_UID:?}" '.metadata.generation as $g | .metadata.uid==$uid and
+      any(.status.conditions[]; .type=="Ready" and .status=="True" and .observedGeneration==$g)' >/dev/null
+  for user in core keycloak; do
+    expected=${CORE_SYSTEM_ID:?}
+    if [[ $user == keycloak ]]; then expected=${IDENTITY_SYSTEM_ID:?}; fi
+    id=$(timeout -k 5s 30s kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" exec "${user}-postgres-0" -c postgres -- \
+      psql -X -U "$user" -d postgres -Atc 'select system_identifier from pg_control_system()')
+    test "$id" = "$expected"
+  done
+}
+check_source
+timeout -k 10s "$DUMP_DEADLINE" kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" exec core-postgres-0 -c postgres -- \
+  pg_dump -U core -d kamiwaza --format=custom >"$backup_dir/core.partial"
+check_source
+timeout -k 10s "$DUMP_DEADLINE" kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" exec keycloak-postgres-0 -c postgres -- \
+  pg_dump -U keycloak -d keycloak --format=custom >"$backup_dir/keycloak.partial"
+for db in core keycloak; do
+  pg_restore --file=/dev/null "$backup_dir/$db.partial"
+done
+check_source
+printf '%s\n' "$EXPECTED_CONTEXT" "$NS" "$SOURCE_PLATFORM_UID" "$CORE_SYSTEM_ID" "$IDENTITY_SYSTEM_ID" \
+  "${RECOVERY_POINT:?}" "$(date -u +%FT%TZ)" >"$backup_dir/source.txt"
+for db in core keycloak; do mv "$backup_dir/$db.partial" "$backup_dir/$db.dump"; done
+(cd "$backup_dir" && sha256sum source.txt core.dump keycloak.dump >checksums.partial && mv checksums.partial SHA256SUMS)
 ```
 
-### Verify backup contents
+Use GNU timeout. Exit 124 or 137 indicates a timeout. On any failure, treat the entire set as incomplete. Accept only a complete pair with its protected `SHA256SUMS` record. Verify `sha256sum -c SHA256SUMS` in the private directory before restoring. Never restore a partial archive. Record source version, time, and checksums with the backup. Unlike `--list`, `--file=/dev/null` reads the archive payloads without sending SQL to a database. Use a compatible PostgreSQL client. The native test piped each dump directly into this check with `pipefail`; it did not test backup storage or restoration.
+
+## 2. Restore both databases on an independent target
+
+Provision a disposable PostgreSQL server outside the source platform. Match the versions and required extensions of the source databases, including `vector` where used. Create two empty databases on that server. Use a dedicated PostgreSQL service file with entries `core-restore-check` and `keycloak-restore-check` that resolve **only** to that server. Configure TLS and credentials in the approved client configuration. Do not reuse a live platform endpoint, database, or service file.
+
+Confirm the target identity and database names before you restore. Connect as an account that can create the restored objects. The commands do not drop existing objects:
 
 ```bash
-# Count tables in the dump
-grep -c '^CREATE TABLE' kamiwaza-postgres-backup.sql
-
-# Check dump size
-ls -lh kamiwaza-postgres-backup.sql
+export PGSERVICEFILE="${RESTORE_SERVICE_FILE:?Set the disposable target service file}"
+psql 'service=core-restore-check' -X -Atc 'SELECT current_database(), inet_server_addr()'
+psql 'service=keycloak-restore-check' -X -Atc 'SELECT current_database(), inet_server_addr()'
 ```
 
-### Restore from backup
+**Stop here.** Compare both database names and server addresses with the independent provisioning record. Require the intended empty databases on the disposable target. Stop on any error, missing address, mismatch or uncertainty. Do not change the service file or connection environment between checks and restore.
+
+Only after confirming both targets, restore the archives:
 
 ```bash
-# Copy dump into the pod and replay it
-kubectl cp kamiwaza-postgres-backup.sql \
-  kamiwaza/core-postgres-0:/tmp/kamiwaza-postgres-backup.sql
-
-kubectl exec -n kamiwaza core-postgres-0 -- \
-  psql -U core -d kamiwaza -f /tmp/kamiwaza-postgres-backup.sql
-
-# Clean up
-kubectl exec -n kamiwaza core-postgres-0 -- rm /tmp/kamiwaza-postgres-backup.sql
+set -euo pipefail
+pg_restore --dbname='service=core-restore-check' \
+  --exit-on-error --single-transaction --no-owner --no-privileges "$backup_dir/core.dump"
+pg_restore --dbname='service=keycloak-restore-check' \
+  --exit-on-error --single-transaction --no-owner --no-privileges "$backup_dir/keycloak.dump"
 ```
 
-### Restore to a new database (safer for validation)
+Verify representative application rows and realm metadata against the backup record. Do not print user records, hashes, or credentials. Use a separate disposable platform to verify application reads and test-user sign-in before you mark recovery as passed.
 
-```bash
-# Create a temporary database, restore into it, then validate before swapping
-kubectl exec -n kamiwaza core-postgres-0 -- \
-  psql -U core -d postgres -c "CREATE DATABASE kamiwaza_restore OWNER core;"
+## 3. Plan recovery of non-database state
 
-kubectl cp kamiwaza-postgres-backup.sql \
-  kamiwaza/core-postgres-0:/tmp/kamiwaza-postgres-backup.sql
+Use a supported storage-vendor workflow for object storage and durable model artifacts. Protect the required external Secrets and identity material separately. Verify a snapshot by restoring it to another volume and checking application data, not only PVC binding.
 
-kubectl exec -n kamiwaza core-postgres-0 -- \
-  psql -U core -d kamiwaza_restore -f /tmp/kamiwaza-postgres-backup.sql
+An etcd snapshot saved with the matching etcd tooling is diagnostic evidence until you test restoration on an independent cluster. The operator supplies no etcd restore input. Never replace a running member's data directory.
 
-# Validate row counts match
-kubectl exec -n kamiwaza core-postgres-0 -- \
-  psql -U core -d kamiwaza_restore -c "SELECT schemaname, tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename;"
+## Production recovery boundary
 
-# Drop the test database when done
-kubectl exec -n kamiwaza core-postgres-0 -- \
-  psql -U core -d postgres -c "DROP DATABASE kamiwaza_restore;"
-```
+Do not replay these archives into a running platform. A production recovery plan must enforce a writer gate for API, background jobs, and identity before restore. Keep that gate until the authorized operators verify both databases, other retained state, and application behavior. Use the release-specific recovery procedure for the writer gate, storage handoff, and rollback decisions.
 
-## etcd backup
+The lab learned two things about a writer gate:
 
-The etcd container is a distroless image — it has `etcdctl` but not `tar`, `cat`, or `rm`. Snapshots are saved to the data PVC (`/data`) and extracted via a lightweight helper pod.
-
-### Create snapshot
-
-```bash
-# Save snapshot to the data PVC inside the etcd pod
-kubectl exec -n kamiwaza core-etcd-0 -- \
-  etcdctl snapshot save /data/backup-snapshot.db
-
-# Extract snapshot to your workstation via a helper pod
-# (needed because distroless etcd has no tar for kubectl cp)
-NODE=$(kubectl get pod core-etcd-0 -n kamiwaza -o jsonpath='{.spec.nodeName}')
-kubectl run etcd-backup-extract --rm -i --restart=Never \
-  --image=busybox:1.36 \
-  --overrides="{
-    \"spec\": {
-      \"nodeSelector\": {\"kubernetes.io/hostname\": \"$NODE\"},
-      \"containers\": [{
-        \"name\": \"cp\",
-        \"image\": \"busybox:1.36\",
-        \"command\": [\"sh\", \"-c\", \"cat /data/backup-snapshot.db\"],
-        \"stdin\": true,
-        \"volumeMounts\": [{\"name\": \"data\", \"mountPath\": \"/data\"}]
-      }],
-      \"volumes\": [{
-        \"name\": \"data\",
-        \"persistentVolumeClaim\": {\"claimName\": \"core-etcd-data-core-etcd-0\"}
-      }]
-    }
-  }" \
-  -n kamiwaza > etcd-snapshot.db
-
-ls -lh etcd-snapshot.db
-
-# Clean up snapshot from the data PVC
-kubectl run etcd-cleanup --rm -i --restart=Never \
-  --image=busybox:1.36 \
-  --overrides="{
-    \"spec\": {
-      \"nodeSelector\": {\"kubernetes.io/hostname\": \"$NODE\"},
-      \"containers\": [{
-        \"name\": \"rm\",
-        \"image\": \"busybox:1.36\",
-        \"command\": [\"rm\", \"/data/backup-snapshot.db\"],
-        \"volumeMounts\": [{\"name\": \"data\", \"mountPath\": \"/data\"}]
-      }],
-      \"volumes\": [{
-        \"name\": \"data\",
-        \"persistentVolumeClaim\": {\"claimName\": \"core-etcd-data-core-etcd-0\"}
-      }]
-    }
-  }" \
-  -n kamiwaza
-```
-
-### Verify cluster health (pre-restore check)
-
-```bash
-kubectl exec -n kamiwaza core-etcd-0 -- etcdctl endpoint health
-kubectl exec -n kamiwaza core-etcd-0 -- etcdctl endpoint status --write-out=table
-kubectl exec -n kamiwaza core-etcd-0 -- etcdctl member list --write-out=table
-```
-
-## Automation
-
-For production environments, wrap backup commands in a Kubernetes CronJob:
-
-```bash
-# Example: daily postgres backup at 2am (adapt the image and storage destination)
-kubectl create cronjob postgres-backup \
-  --namespace=kamiwaza \
-  --image=bitnami/postgresql:16 \
-  --schedule="0 2 * * *" \
-  --dry-run=client -o yaml -- \
-  sh -c 'PGPASSWORD=$PG_PASS pg_dump -h core-postgres -U core -d kamiwaza > /backup/kamiwaza-$(date +%Y%m%d).sql'
-```
-
-The CronJob YAML is a starting point — add a PVC for `/backup`, inject the password from the `core-postgres` Secret, and configure retention.
-
-## Notes
-
-- **pg_dump `--clean --if-exists`** generates `DROP TABLE IF EXISTS` + `CREATE TABLE` statements, making restores idempotent.
-- **etcd snapshots** are point-in-time; the application may need to re-sync state after restore.
-- Back up **before** upgrades, scaling operations, or any destructive maintenance.
-- Store backups off-cluster (S3, NFS, local workstation) — PVC-only backups are lost if the cluster is lost.
+- A Deployment reports zero replicas while its Pods still terminate and hold database sessions. Wait until the Pods are gone, then require no other client sessions in `pg_stat_activity` on both servers.
+- The operator must stop before the writers, or it restores their replicas. While it is stopped, platform status keeps its last `Ready=True` at the current generation. `check_source` then proves identity only, not readiness.

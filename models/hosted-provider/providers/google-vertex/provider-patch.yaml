@@ -1,0 +1,12 @@
+- op: replace
+  path: /spec/modelId
+  value: gemini-2.0-flash
+- op: replace
+  path: /spec/external
+  value:
+    provider: google_vertex
+    project: replace-project
+    location: us-central1
+    credentialSecretRef:
+      name: model-provider-vertex
+      key: credential
