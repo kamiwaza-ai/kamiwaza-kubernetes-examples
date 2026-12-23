@@ -27,8 +27,8 @@ Two policy blocks name certificates, and they are separate:
 
 ## Prerequisites
 
-- A dedicated cluster that meets the [quickstart prerequisites](../../operator/quickstart/). Each variant sets its own watch scope. Do not replace the policy on a shared installation.
-- No Ray worker replicas. The variants declare no mesh hop, so the operator refuses a Ray worker above zero replicas with `HopUnprotected`; see [../migration/](../migration/#why-stage-1-is-more-than-one-field).
+- A dedicated cluster that meets the [quickstart prerequisites](../../quickstart/platform/). Each variant sets its own watch scope. Do not replace the policy on a shared installation.
+- No Ray worker replicas. The variants declare no mesh hop, so the operator refuses a Ray worker above zero replicas with `HopUnprotected`; see [../transport-adoption/](../transport-adoption/#why-stage-1-is-more-than-one-field).
 - A TLS path to the Envoy edge for the variant's domain. Use an administrator-owned front door if needed. Its client connection must verify with the published bundle.
 - `ControllerIssued` only: the ClusterIssuer that `transport.issuance.controllerIssued.issuerRef` names (`example-ca` here).
 - `AdministratorSupplied` only: the Secrets `supplied-server-authority` and `supplied-client-authority` (key `ca.crt`) in the operator namespace, issued by your PKI.

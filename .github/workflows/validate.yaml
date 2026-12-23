@@ -42,4 +42,4 @@ jobs:
       - name: Run executable scenario contracts
         run: |
           python -m unittest discover -s tests -p 'test_*.py'
-          python -m unittest discover -s operator/reviewed-image-inventory -p 'test_*.py'
+          python -m unittest discover -s production/image-inventory -p 'test_*.py'

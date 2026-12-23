@@ -134,7 +134,7 @@ kubectl() {
                 result = self.guide(directory,clients+'\nAPI_TARGET=http\n'+code+'\napi_pods', RS=json.dumps(rs),
                                     POD=json.dumps(pod),SERVICE=json.dumps(named),SLICES=json.dumps(slices))
                 self.assertEqual(result.returncode,0,result.stderr)
-                load = (ROOT/'scheduling/application-api-autoscaling/README.md').read_text()
+                load = (ROOT/'scheduling/api-autoscaling/README.md').read_text()
                 start = load.index('for object in job/bounded-request-load')
                 capture = load[start:load.index('```', start)]
                 load_clients = clients.replace('case "$*" in', '''case "$*" in
@@ -150,7 +150,7 @@ echo jobuid >"$scale_record/job"; echo hpauid >"$scale_record/hpa"
                         live = json.loads(json.dumps(service))
                         if drift:
                             live['spec']['selector'] = {'app':'other'}
-                        result = self.guide('scheduling/application-api-autoscaling',load_clients + capture,
+                        result = self.guide('scheduling/api-autoscaling',load_clients + capture,
                                             STATE=state,scale_record=folder,RS=json.dumps(rs),POD=json.dumps(pod),
                                             SERVICE=json.dumps(live),SLICES=json.dumps(slices))
                         valid = state=='Complete' and not drift
@@ -194,9 +194,9 @@ kubectl() {
                     result = self.guide(directory, clients + code + '\nmodel_backend', NS='tenant', FAULT=fault, created=json.dumps(dict(spec=spec)), POD=json.dumps(pod))
                     self.assertEqual(result.returncode == 0, fault=='none', result.stderr)
                     if vendor=='cpu':
-                        first = (ROOT/'operator/first-chat/README.md').read_text()
+                        first = (ROOT/'quickstart/first-chat/README.md').read_text()
                         backend = first[first.index('  model_backend() {'):first.index('  backend=$(model_backend)')]
-                        result = self.guide('operator/first-chat', clients + backend + '\nmodel_backend', NS='tenant', FAULT=fault,
+                        result = self.guide('quickstart/first-chat', clients + backend + '\nmodel_backend', NS='tenant', FAULT=fault,
                                             created=json.dumps(dict(spec=spec)), POD=json.dumps(pod))
                         self.assertEqual(result.returncode==0, fault=='none', result.stderr)
 
@@ -232,7 +232,7 @@ kubectl() {
             self.assertEqual(result.returncode==0, fault=='none', result.stderr)
 
     def test_failed_catalog_job_keeps_last_valid_checkpoint(self):
-        directory = 'operator/metadata-catalog'
+        directory = 'catalog/metadata-catalog'
         guide = (ROOT / directory / 'README.md').read_text()
         code = guide[guide.index('run_job() {'):guide.index('run_job ingest')]
         clients = r"""
@@ -280,9 +280,9 @@ helm() {
   echo '{"namespace":"kamiwaza-examples-system","name":"kamiwaza-platform-operator","version":1,"info":{"status":"deployed"}}'
 }
 """
-        for guide, function in [('operator/retention-recovery', 'manager_identity'),
-                                ('operations/apply-overrides-reinstall', 'revision'),
-                                ('operator/failure-diagnosis', 'release_guard')]:
+        for guide, function in [('lifecycle/retention-recovery', 'manager_identity'),
+                                ('lifecycle/configuration-changes', 'revision'),
+                                ('troubleshooting/failure-diagnosis', 'release_guard')]:
             text = (ROOT / guide / 'README.md').read_text()
             start = text.index(function + '() {')
             script = Path(self.state) / 'guard.sh'
@@ -298,7 +298,7 @@ helm() {
                     self.assertEqual(result.returncode == 0, uid == 'original', result.stderr)
 
         # Exercise the published write boundary, not just the standalone guard.
-        text = (ROOT / 'operator/failure-diagnosis/README.md').read_text()
+        text = (ROOT / 'troubleshooting/failure-diagnosis/README.md').read_text()
         start = text.index('release_guard() {')
         create = text.index('create secret generic enterprise-oidc-client')
         code = text[start:text.index('\n}', start)+2] + '\n' + text[text.rindex('```bash\n',0,create)+8:text.index('\n```',create)+1]
@@ -320,7 +320,7 @@ helm() {
             with self.subTest(failure=failure):
                 for name in ('platform', 'operator'):
                     (Path(self.state)/(name+'.before')).write_text('2' if failure=='revision' else '1')
-                result = self.guide('operator/failure-diagnosis', clients + code, FAILURE=failure, fault=self.state, MANAGER_RECORD=str(record),
+                result = self.guide('troubleshooting/failure-diagnosis', clients + code, FAILURE=failure, fault=self.state, MANAGER_RECORD=str(record),
                                     NS='tenant', PLATFORM_NS_UID='ns', MANAGER_NS_UID='ns', PLATFORM='kamiwaza', OLD_UID='tenant',
                                     OPERATOR_NS='kamiwaza-examples-system', OPERATOR_RELEASE='kamiwaza-platform-operator',
                                     PLATFORM_RELEASE='kamiwaza', OIDC_FILE='not-read', TENANT_NS='other' if failure=='namespace' else 'ns',
@@ -377,7 +377,7 @@ timeout(){
         self.assertEqual((Path(self.state)/'recovered').read_text().splitlines(), ['24 240','25 250'])
 
     def test_dedicated_chart_inputs_before_writes(self):
-        for directory in ('security/authentication','security/certificate-lifecycle','operator/production-secure'):
+        for directory in ('security/authentication','security/certificate-lifecycle','production/secure-deploy'):
             text = (ROOT/directory/'README.md').read_text()
             start = text.index('case "${CHART_REPOSITORY:')
             code = text[start:text.index('_record=$(mktemp',start)].rsplit('\n',1)[0]
@@ -425,7 +425,7 @@ kubectl(){
             self.assertEqual((Path(self.state)/(mode+'-created')).exists(),mode=='valid')
 
     def test_metrics_recovery_requires_current_samples_and_hpa(self):
-        directory = 'scheduling/application-api-autoscaling'
+        directory = 'scheduling/api-autoscaling'
         text = (ROOT/directory/'README.md').read_text()
         start = text.index('restored=$(<')
         code = text[start:text.index('```',start)].replace('source ../core-target.sh','api=(kubectl)')
@@ -493,7 +493,7 @@ kubectl(){
         executable = Path(self.state)/'kubectl'
         executable.write_text('#!/bin/sh\necho "$$" >"$TMPDIR/pid"\necho "Forwarding from 127.0.0.1:1234 -> 8080"\nexec sleep 6\n')
         executable.chmod(0o700)
-        for directory in ('operator/first-chat','models/local-serving'):
+        for directory in ('quickstart/first-chat','models/local-serving'):
             guide = (ROOT/directory/'README.md').read_text()
             start = guide.index('  log=$(mktemp)',guide.index('  model_backend() {'))
             forward = guide[start:guide.index('  current=$(model_backend)',start)]
@@ -505,8 +505,8 @@ kubectl(){
                     os.kill(pid, 0)
 
     def test_extraction_root_must_be_absolute_without_errexit(self):
-        for name in ('quickstart','first-chat'):
-            text = (ROOT/'operator'/name/'README.md').read_text()
+        for name in ('platform','first-chat'):
+            text = (ROOT/'quickstart'/name/'README.md').read_text()
             start = text.index('[[ ${private_examples:')
             code = text[start:text.index(' || exit 1', text.index('cd "$private_examples', start))+10]
             for path in ('.',str(ROOT)):
@@ -653,7 +653,7 @@ kubectl() {
         for desired, available, generation in [(0, 0, 2), (2, 1, 2), (2, 2, 1), (2, 2, 2)]:
             deployment = dict(metadata=dict(generation=2), spec=dict(replicas=desired),
                               status=dict(observedGeneration=generation, availableReplicas=available))
-            result = run(ROOT / 'operator/quickstart/verify.sh', """
+            result = run(ROOT / 'quickstart/platform/verify.sh', """
 kubectl() {
   case "$*" in
     *'get deployment '*) echo "$DEPLOYMENT";;
@@ -664,7 +664,7 @@ kubectl() {
             self.assertEqual(result.returncode == 0, desired == available == generation == 2)
 
     def test_replacement_cannot_receive_destructive_confirmation(self):
-        text = (ROOT / 'operator/retention-recovery/README.md').read_text()
+        text = (ROOT / 'lifecycle/retention-recovery/README.md').read_text()
         helpers = 'revision()' + text.split('revision()', 1)[1].split('approved_platform "${OLD_UID')[0]
         confirm = re.search(r'```bash\n(GENERATION=.*?)```', text, re.S)[1]
         with tempfile.TemporaryDirectory() as tmp:
@@ -687,7 +687,7 @@ kubectl() {
                 self.assertEqual(result.stdout.strip(), 'delete:approved:8' if uid == 'approved' else '')
 
     def test_private_helm_diff_separates_hooks_and_ordinary_changes(self):
-        tool = ROOT / 'operations/apply-overrides-reinstall/compare-release.py'
+        tool = ROOT / 'lifecycle/configuration-changes/compare-release.py'
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             ordinary = dict(kind='ConfigMap', metadata=dict(name='example'), data=dict(private='synthetic-marker', mode='preview'))
@@ -703,8 +703,8 @@ kubectl() {
             self.assertEqual((work / 'hooks.diff').read_text(), '')
 
     def test_apply_and_rollback_ignore_other_helm_context(self):
-        apply = (ROOT / 'operations/apply-overrides-reinstall/README.md').read_text()
-        rollback = (ROOT / 'operator/upgrades/README.md').read_text()
+        apply = (ROOT / 'lifecycle/configuration-changes/README.md').read_text()
+        rollback = (ROOT / 'lifecycle/platform-upgrade/README.md').read_text()
         preview, upgrade = re.findall(r'```bash\n(.*?)```', apply, re.S)[:2]
         rollback = re.findall(r'```bash\n(.*?)```', rollback, re.S)[-1]
         with tempfile.TemporaryDirectory() as tmp:
@@ -728,14 +728,14 @@ kubectl() {
   if [[ $* == *' get '* ]]; then echo "$LIVE"; fi
 }
 """, TMPDIR=tmp, HELM_KUBECONTEXT='other', EXPECTED_CONTEXT='fixture', LIVE=identity,
-                                 COMPARE=str(ROOT / 'operations/apply-overrides-reinstall/compare-release.py'),
+                                 COMPARE=str(ROOT / 'lifecycle/configuration-changes/compare-release.py'),
                                  TARGET='platform', OLD_UID='approved', EXPECTED_REVISION='3',
                                  SOURCE_REVISION='2', CHART='local', OVERLAY='/dev/null')
                     self.assertEqual(result.returncode == 0, identity == 'approved', result.stderr)
                     self.assertEqual(action in result.stdout.splitlines(), identity == 'approved')
 
     def test_deletion_requires_original_uid_and_revision(self):
-        guide = (ROOT / 'operator/deletion/README.md').read_text()
+        guide = (ROOT / 'lifecycle/deletion/README.md').read_text()
         baseline, uninstall = re.findall(r'```bash\n(.*?)```', guide, re.S)[:2]
         guard = baseline.split('timeout -k 5s')[0]
         with tempfile.TemporaryDirectory() as tmp:

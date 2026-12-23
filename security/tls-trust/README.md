@@ -34,9 +34,9 @@ adminPolicy:
             key: ca.crt
 ```
 
-For a policy-aware caller, reference `organization-server-ca` in the destination's `requiredAuthorities`. For an arbitrary extension or model image, use an [enforcing proxy](../egress/) and its approved trust and evidence. Adding a CA does not grant network access or disable TLS verification.
+For a policy-aware caller, reference `organization-server-ca` in the destination's `requiredAuthorities`. For an arbitrary extension or model image, use an [enforcing proxy](../transport-egress/) and its approved trust and evidence. Adding a CA does not grant network access or disable TLS verification.
 
-Apply the updated policy with the [operator release workflow](../../operations/apply-overrides-reinstall/). Keep the same reviewed chart and image pins when only the policy changes.
+Apply the updated policy with the [operator release workflow](../../lifecycle/configuration-changes/). Keep the same reviewed chart and image pins when only the policy changes.
 
 ## 3. Verify from the approved consumer
 
@@ -48,4 +48,4 @@ To change the site CA, replace the certificate in the same ConfigMap. The platfo
 
 Use [external edge TLS](../external-edge/) for public listener certificates and client mTLS. The two trust directions have separate authorities.
 
-For an extension, declare the destination in [egress policy](../egress/). Do not patch application images, mutate running Pods, or disable certificate verification to work around a missing authority.
+For an extension, declare the destination in [egress policy](../transport-egress/). Do not patch application images, mutate running Pods, or disable certificate verification to work around a missing authority.

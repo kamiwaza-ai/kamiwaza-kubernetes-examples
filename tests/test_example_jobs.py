@@ -17,7 +17,7 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SECURE = ROOT / "operator/production-secure"
+SECURE = ROOT / "production/secure-deploy"
 
 
 def response(data, status=200):
@@ -44,7 +44,7 @@ def run_check(path, replies):
 
 class JobTest(unittest.TestCase):
     def test_source_service_check_finishes_before_workstation_deadline(self):
-        job = yaml.safe_load((ROOT / "operator/lifecycle-journeys/adoption/pre-change-check.yaml").read_text())
+        job = yaml.safe_load((ROOT / "lifecycle/adoption-rehearsal/adoption/pre-change-check.yaml").read_text())
         deadline = job["spec"]["activeDeadlineSeconds"]
         self.assertTrue(0 < deadline < 300)
         check = job["spec"]["template"]["spec"]["containers"][0]["args"][0]
@@ -54,7 +54,7 @@ class JobTest(unittest.TestCase):
             self.assertTrue(0 < int(value[1]) < deadline)
 
     def test_catalog_jobs_reject_redirects_and_unexpected_statuses(self):
-        jobs = yaml.safe_load_all((ROOT / "operator/metadata-catalog/base/catalog-checks.yaml").read_text())
+        jobs = yaml.safe_load_all((ROOT / "catalog/metadata-catalog/base/catalog-checks.yaml").read_text())
         for job in jobs:
             script = job["spec"]["template"]["spec"]["containers"][0]["args"][0]
             readback = "def read(kind)" in script
@@ -88,7 +88,7 @@ class JobTest(unittest.TestCase):
                             with self.assertRaises(SystemExit):
                                 scope["create"]("/datasets/", "sample")
     def test_partial_catalog_ingest_keeps_created_container(self):
-        job = next(yaml.safe_load_all((ROOT / "operator/metadata-catalog/base/catalog-checks.yaml").read_text()))
+        job = next(yaml.safe_load_all((ROOT / "catalog/metadata-catalog/base/catalog-checks.yaml").read_text()))
         script = job["spec"]["template"]["spec"]["containers"][0]["args"][0]
         replies = [response([]), response([]), response("urn:created", 201), response({}, 503)]
         with patch.dict(os.environ, RUN_ID="a" * 32, CATALOG_URL="https://catalog.invalid/api/catalog", TOKEN="test"), \
@@ -159,7 +159,7 @@ class JobTest(unittest.TestCase):
                 check(document, provided, status)
 
     def test_check_jobs_finish_before_client_wait(self):
-        files = [SECURE / "policy-check.yaml", ROOT / "networking/controlled-outbound-access/egress-checks.yaml"]
+        files = [SECURE / "policy-check.yaml", ROOT / "networking/outbound-access/egress-checks.yaml"]
         files.extend((ROOT / "security/authentication/variants").glob("*/auth-checks.yaml"))
         files.extend([ROOT / "extensions/isolated-tool-sandbox/tool-check.yaml",
                       ROOT / "extensions/persistent-multiservice/workflow-check.yaml"])
@@ -170,7 +170,7 @@ class JobTest(unittest.TestCase):
                 self.assertTrue(0 < job["spec"]["activeDeadlineSeconds"] < (1800 if path.parent == SECURE else 300))
 
     def test_quickstart_manager_handoff_rejects_same_revision_reinstall(self):
-        quickstart = (ROOT / "operator/quickstart/README.md").read_text()
+        quickstart = (ROOT / "quickstart/platform/README.md").read_text()
         start = quickstart.index('test "$(kubectl --request-timeout=15s get namespace kamiwaza-examples-system')
         producer = quickstart[start:quickstart.index('revision=$(helm -n kamiwaza-examples status', start)]
         clients = r"""
@@ -221,7 +221,7 @@ helm() {
     def test_health_and_metrics_jobs_refuse_redirects(self):
         for path in ["monitoring/platform-observability/telemetry-check.yaml",
                      "scheduling/multi-zone/service-continuity-check.yaml",
-                     "scheduling/application-api-autoscaling/autoscaling.yaml"]:
+                     "scheduling/api-autoscaling/autoscaling.yaml"]:
             docs = yaml.safe_load_all((ROOT / path).read_text())
             job = next(doc for doc in docs if doc["kind"] == "Job")
             script = job["spec"]["template"]["spec"]["containers"][0]["args"][0]

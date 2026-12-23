@@ -4,7 +4,7 @@
 
 **Scenario:** an air-gapped site receives only container images. It must run a Hugging Face model on the platform's own engines (llama.cpp, vLLM). Without internet access a model download fails with HTTP 503 and `Model hub (huggingface.co) unreachable: ...`. Pack the model into an image on a connected machine, carry the image in with the release images, and import it with one Helm value.
 
-**Applies to:** Kamiwaza 1.4.1 and later, **installed with the Kamiwaza Helm chart and field kit**. The value is `core.offlineModelImports` in the chart's values. A platform managed by the Kamiwaza Platform Operator does not read this value. There, stage verified weights as in [declarative model serving](../../operator/model-serving/) instead.
+**Applies to:** Kamiwaza 1.4.1 and later, **installed with the Kamiwaza Helm chart and field kit**. The value is `core.offlineModelImports` in the chart's values. A platform managed by the Kamiwaza Platform Operator does not read this value. There, stage verified weights as in [declarative model serving](../declarative-serving/) instead.
 
 **Tags:** #models #offline #air-gapped #helm-values
 

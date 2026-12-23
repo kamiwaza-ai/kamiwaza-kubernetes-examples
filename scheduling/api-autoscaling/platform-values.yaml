@@ -1,0 +1,13 @@
+# Overlay for release 2, the kamiwaza-platform chart.
+#
+# Follow ../../lifecycle/configuration-changes/ for the installed release.
+# Use its saved current.yaml as the baseline and reconcile lists before applying.
+spec:
+  scaling:
+    components:
+      # External authority gives the replica count of the application API to
+      # the scale subresource of the PlatformScaleTarget. The HPA in
+      # autoscaling.yaml writes it. The operator keeps the count inside the
+      # bounds it publishes in spec.minReplicas and spec.maxReplicas.
+      - name: applicationAPI
+        authority: External

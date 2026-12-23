@@ -1,29 +1,20 @@
 # made by 100x verify mutate
-# command: python3 -m unittest discover -s operator/reviewed-image-inventory
-# defect: operator/reviewed-image-inventory/render-platform-images.py:72 edit: accept blank capability names
+# command: python3 -m unittest discover -s production/image-inventory
+# defect: production/image-inventory/render-platform-images.py:50 edit: accept blank platform_version
 # exit: 1
-# digest: 73b4f5e7d29f2ab8
-FAIL  image-inventory. a planted defect made the check fail at operator/reviewed-image-inventory/render-platform-images.py:72: edit: accept blank capability names (exit 1)
-..FF...
+# digest: a8c63997928f9f6d
+FAIL  image-inventory. a planted defect made the check fail at production/image-inventory/render-platform-images.py:50: edit: accept blank platform_version (exit 1)
+.F....
 ======================================================================
-FAIL: test_cli_rejects_malformed_capability_even_on_unselected_images (test_render_platform_images.RenderPlatformImagesTest.test_cli_rejects_malformed_capability_even_on_unselected_images) (capability='')
+FAIL: test_cli_rejects_blank_version_and_role (test_render_platform_images.RenderPlatformImagesTest.test_cli_rejects_blank_version_and_role)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "<project>/operator/reviewed-image-inventory/test_render_platform_images.py", line 82, in test_cli_rejects_malformed_capability_even_on_unselected_images
-    self.assertEqual(result.returncode, 1)
-    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
-AssertionError: 0 != 1
-
-======================================================================
-FAIL: test_cli_rejects_malformed_capability_even_on_unselected_images (test_render_platform_images.RenderPlatformImagesTest.test_cli_rejects_malformed_capability_even_on_unselected_images) (capability='  ')
-----------------------------------------------------------------------
-Traceback (most recent call last):
-  File "<project>/operator/reviewed-image-inventory/test_render_platform_images.py", line 82, in test_cli_rejects_malformed_capability_even_on_unselected_images
+  File "<project>/production/image-inventory/test_render_platform_images.py", line 96, in test_cli_rejects_blank_version_and_role
     self.assertEqual(result.returncode, 1)
     ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
 AssertionError: 0 != 1
 
 ----------------------------------------------------------------------
-Ran 6 tests in 0.200s
+Ran 6 tests in 0.251s
 
-FAILED (failures=2)
+FAILED (failures=1)

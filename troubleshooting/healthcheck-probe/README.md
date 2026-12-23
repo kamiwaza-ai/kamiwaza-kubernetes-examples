@@ -136,7 +136,7 @@ The Kamiwaza Platform Operator (`kamiwaza-platform-operator`, in `kamiwaza-syste
 **Native `Extension` (`extensions.kamiwaza.io/v1alpha1`).** The probe comes from the pinned extension artifact, not from the custom resource. Each component in the artifact declares `health` with either `path` and `port` (HTTP) or `exec.command`, plus `initialDelaySeconds`, `periodSeconds`, `timeoutSeconds`, `failureThreshold`, and `startPeriod`. The operator renders one `health` block as the startup, liveness, and readiness probes. To fix the probe:
 
 1. Correct the component `health` in the extension artifact source.
-2. Follow [Change the bundle](../../operator/extensions/#change-the-bundle) to compute both pins in a private copy. Before any write, inventory the existing Secret bindings, sandbox pool and administrator digest approvals. Ask their owners to review the old and new digests and the rollback plan. This direct repair is **only** for packages with no bound Secret, sandbox or digest-specific administrator dependency. Stop for a coordinated change if one applies or policy is unknown. In particular, do not use this patch alone for `persistent-workflow` or `isolated-tool`. Their owners must plan the corresponding binding or approval change and its reversal before rollout.
+2. Follow [Change the bundle](../../extensions/native-extension/#change-the-bundle) to compute both pins in a private copy. Before any write, inventory the existing Secret bindings, sandbox pool and administrator digest approvals. Ask their owners to review the old and new digests and the rollback plan. This direct repair is **only** for packages with no bound Secret, sandbox or digest-specific administrator dependency. Stop for a coordinated change if one applies or policy is unknown. In particular, do not use this patch alone for `persistent-workflow` or `isolated-tool`. Their owners must plan the corresponding binding or approval change and its reversal before rollout.
 
 Set `PACKAGE_APPROVAL` to the new full digest from the independent policy review. Verify the original installed identity before creating the new ConfigMap:
 
@@ -319,5 +319,5 @@ remediation; the durable fix is in the extension image.
 ## Related
 
 - [`../diagnostic-commands/`](../diagnostic-commands/) — the general triage this branches off.
-- [`../../operations/apply-overrides-reinstall/`](../../operations/apply-overrides-reinstall/) — apply config changes (overrides) and roll workloads safely.
-- [Custom CA trust](../../security/tls-trust/) and [extension egress policy](../../security/egress/).
+- [`../../lifecycle/configuration-changes/`](../../lifecycle/configuration-changes/) — apply config changes (overrides) and roll workloads safely.
+- [Custom CA trust](../../security/tls-trust/) and [extension egress policy](../../security/transport-egress/).

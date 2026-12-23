@@ -41,7 +41,7 @@ The controller requests deletion after 15 seconds. On restart and every 15 secon
 
 ## Prerequisites
 
-- A [quickstart](../../operator/quickstart/) installation is dedicated to this test. Never change the sandbox provider on a shared manager.
+- A [quickstart](../../quickstart/platform/) installation is dedicated to this test. Never change the sandbox provider on a shared manager.
 - No other extension in the install uses the `ExtensionManaged` provider. `sandboxNamespace` is one namespace for the whole install.
 - Nodes can pull `docker.io/library/python` by digest.
 - The controller can reach the Kubernetes API. Check where the CNI applies policy relative to Service address translation. The operator allows the API Service on TCP 443 and `component=kube-apiserver` Pods in `kube-system` on TCP 6443. A host process does not match that Pod selector.

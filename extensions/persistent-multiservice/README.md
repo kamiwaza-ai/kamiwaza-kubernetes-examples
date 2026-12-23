@@ -19,7 +19,7 @@ Run a two-component extension. The `api` component depends on the `worker` compo
 
 ## Prerequisites
 
-- The [shared operator quickstart](../../operator/quickstart/) is installed.
+- The [shared operator quickstart](../../quickstart/platform/) is installed.
 - The first entry of `adminPolicy.storage.allowedClassNames` is a StorageClass that provisions durable `ReadWriteOnce` volumes. The Extension does not name a class, so the operator uses that entry.
 - Nodes can pull `docker.io/library/python` by digest.
 

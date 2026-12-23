@@ -1,6 +1,6 @@
 # Overlay for release 2, the kamiwaza-platform chart.
 #
-# Follow ../../operations/apply-overrides-reinstall/ for the installed release.
+# Follow ../../lifecycle/configuration-changes/ for the installed release.
 # Use its saved current.yaml as the baseline and reconcile lists before applying.
 spec:
   availability:

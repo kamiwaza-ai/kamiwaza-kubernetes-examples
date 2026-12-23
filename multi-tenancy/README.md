@@ -4,9 +4,10 @@ These scenarios use real Kamiwaza applications and authorization boundaries.
 They do not manufacture tenant-specific Kubernetes APIs that the current
 platform does not expose.
 
-| Scenario                                                 | Tenant boundary                                             | Shared resources                                                           |
-| -------------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------- |
-| [Tomo shared-workroom isolation](tomo-shared-workrooms/) | Authenticated tenant and workroom context enforced by ReBAC | One Kamiwaza platform, one Tomo deployment, administrator-published models |
+| Scenario                                            | Tenant boundary                                                           | Shared resources                                                           |
+| --------------------------------------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| [Manager namespace scopes](namespace-scopes/)       | Manager placement and watch authority chosen by the cluster administrator | One shared manager                                                         |
+| [Tomo shared-workroom isolation](shared-workrooms/) | Authenticated tenant and workroom context enforced by ReBAC               | One Kamiwaza platform, one Tomo deployment, administrator-published models |
 
 ## Current Kubernetes API boundary
 

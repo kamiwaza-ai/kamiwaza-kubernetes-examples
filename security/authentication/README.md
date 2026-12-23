@@ -38,7 +38,7 @@ Create routine users, groups, admission decisions, and grants through authentica
 
 ## Prerequisites
 
-- A dedicated cluster that meets the [quickstart prerequisites](../../operator/quickstart/). Use operator Envoy for public discovery. Configure DNS and a verified CA for each tested hostname.
+- A dedicated cluster that meets the [quickstart prerequisites](../../quickstart/platform/). Use operator Envoy for public discovery. Configure DNS and a verified CA for each tested hostname.
 - The operator chart. This scenario installs its own operator release, because the admin policy is immutable and names three watch namespaces. Do not run it against a shared operator release.
 - In each variant namespace, the Secrets and ConfigMaps that its platform names:
 
@@ -49,7 +49,7 @@ Create routine users, groups, admission decisions, and grants through authentica
 | OIDC     | `enterprise-oidc-client` (key `client-secret`)                                         | none                                          |
 | SAML     | none                                                                                   | `enterprise-saml-signing` (key `signing.pem`) |
 
-Each platform’s `spec.modelRegistry` also requires `kamiwaza-registry-credentials` (keys `username` and `password`) in the selected platform namespace. Supply the [registry](../../operator/registry/) and supply a separate `model-registry-reader` pull-only Docker config and trust the registry CA. The selected authority must match the administrator allowlist.
+Each platform’s `spec.modelRegistry` also requires `kamiwaza-registry-credentials` (keys `username` and `password`) in the selected platform namespace. Supply the [registry](../../production/private-registry/) and supply a separate `model-registry-reader` pull-only Docker config and trust the registry CA. The selected authority must match the administrator allowlist.
 
 ## Install and run one variant
 

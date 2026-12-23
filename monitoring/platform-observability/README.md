@@ -24,7 +24,7 @@ infrastructure, not a production backend.
 
 ## Prerequisites
 
-- The [fresh platform quickstart](../../operator/quickstart/) inputs. This
+- The [fresh platform quickstart](../../quickstart/platform/) inputs. This
   scenario adds one overlay to release 1 and one overlay to release 2.
 
 ## Files
