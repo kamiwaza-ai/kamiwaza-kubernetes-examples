@@ -48,7 +48,7 @@ Set `PLATFORM_NS` from the selected installation receipt. The catalog namespace 
 kubectl -n "${PLATFORM_NS:?}" wait \
   --for=condition=Ready kamiwazaplatform/kamiwaza \
   --timeout=45m
-kubectl -n "${PLATFORM_NS:?}" get modeldeployments.serving.kamiwaza.io \
+kubectl -n "${PLATFORM_NS:?}" get modeldeployments.serving.kamiwaza.ai \
   -o custom-columns='NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,ID:.spec.deploymentId'
 ```
 
@@ -85,7 +85,7 @@ Find the generated resource. Match it to the deployment you just created.
 If several resources match the catalog identifier, do not select the first.
 
 ```bash
-kubectl get kamiwazaextensions.extensions.kamiwaza.io -A \
+kubectl get kamiwazaextensions.extensions.kamiwaza.ai -A \
   -l extensions.kamiwaza.io/name=kaizen
 
 test -n "${TOMO_NAMESPACE:?Set the namespace of the reviewed deployment}"
@@ -166,7 +166,7 @@ kubectl -n "${TOMO_NAMESPACE}" get kamiwazaextension "${TOMO_EXTENSION}" \
   -o jsonpath='{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\n"}{end}'
 kubectl -n "${PLATFORM_NS:?}" get kamiwazaplatform kamiwaza \
   -o custom-columns='READY:.status.conditions[?(@.type=="Ready")].status,CURRENT:.status.currentVersion,OBSERVED:.status.observedGeneration'
-kubectl -n "${PLATFORM_NS:?}" get modeldeployments.serving.kamiwaza.io
+kubectl -n "${PLATFORM_NS:?}" get modeldeployments.serving.kamiwaza.ai
 ```
 
 The evidence must show one healthy main platform, the real Tomo extension Running, shared models Ready, same-tenant collaboration working, and cross-tenant direct access denied.

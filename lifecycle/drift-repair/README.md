@@ -59,7 +59,7 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get secrets \
   -l platform.kamiwaza.ai/cluster-id \
   -o custom-columns=NAME:.metadata.name,UID:.metadata.uid,VERSION:.metadata.resourceVersion \
   > "$proof"/drift-secrets-before.txt
-kubectl --context "${EXPECTED_CONTEXT:?}" get kamiwazaextensions.extensions.kamiwaza.io,extensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io \
+kubectl --context "${EXPECTED_CONTEXT:?}" get kamiwazaextensions.extensions.kamiwaza.ai,extensions.extensions.kamiwaza.ai,modeldeployments.serving.kamiwaza.ai \
   -n "${NS}" -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid,GENERATION:.metadata.generation \
   > "$proof"/drift-roots-before.txt
 ```
@@ -106,7 +106,7 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get jobs -l app.kubernetes.
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get secrets -l platform.kamiwaza.ai/cluster-id \
   -o custom-columns=NAME:.metadata.name,UID:.metadata.uid,VERSION:.metadata.resourceVersion \
   > "$proof"/drift-secrets-after.txt
-kubectl --context "${EXPECTED_CONTEXT:?}" get kamiwazaextensions.extensions.kamiwaza.io,extensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io \
+kubectl --context "${EXPECTED_CONTEXT:?}" get kamiwazaextensions.extensions.kamiwaza.ai,extensions.extensions.kamiwaza.ai,modeldeployments.serving.kamiwaza.ai \
   -n "${NS}" -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid,GENERATION:.metadata.generation \
   > "$proof"/drift-roots-after.txt
 diff "$proof"/drift-jobs-before.txt "$proof"/drift-jobs-after.txt

@@ -8,7 +8,7 @@ Serve one pinned SmolLM2 artifact through one `ModelDeployment` on CPU, NVIDIA, 
 
 ## Contract
 
-- `ModelDeployment` is `serving.kamiwaza.io/v1alpha1`. A served model sets `spec.engineName` and `spec.carriedPodTemplate`, and never `spec.external`.
+- `ModelDeployment` is `serving.kamiwaza.ai/v1alpha1`. A served model sets `spec.engineName` and `spec.carriedPodTemplate`, and never `spec.external`.
 - `spec.deploymentId` is a UUID. It is immutable.
 - `spec.state` is `running`, `paused`, or `stopped`.
 - `spec.gpuCount` and `spec.requiredVendor` (`nvidia` or `amd`) make the operator add the device request (`nvidia.com/gpu` or `amd.com/gpu`) to the first container.
@@ -244,7 +244,7 @@ Use the creation UID, never a UID read from a replacement. A conflict means stop
 model_target
 jq -n --arg uid "${MODEL_UID:?Use only the recorded creation UID}" \
   '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
-  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s delete --raw '/apis/serving.kamiwaza.io/v1alpha1/namespaces/kamiwaza-examples/modeldeployments/smollm2' -f - >/dev/null
+  kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=15s delete --raw '/apis/serving.kamiwaza.ai/v1alpha1/namespaces/kamiwaza-examples/modeldeployments/smollm2' -f - >/dev/null
 ```
 
 Follow [first chat cleanup](../../quickstart/first-chat/#cleanup) for the operator policy only. If the run's revision is no longer current, have the administrator remove only unused example entries from the current values. Never roll back another change.

@@ -162,7 +162,7 @@ data:
         mountPath: /tmp
         kind: scratch
 ---
-apiVersion: extensions.kamiwaza.io/v1alpha1
+apiVersion: extensions.kamiwaza.ai/v1alpha1
 kind: Extension
 metadata:
   name: persistent-workflow
