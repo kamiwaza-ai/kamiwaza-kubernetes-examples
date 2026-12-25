@@ -242,13 +242,6 @@ kube-state-metrics:
                       type: [type]
                       reason: [reason]
                     valueFrom: [status]
-              - name: ready_replicas
-                help: Warm sandboxes that are ready.
-                each:
-                  type: Gauge
-                  gauge:
-                    path: [status, readyReplicas]
-                    nilIsZero: true
 
 kubelet:
   enabled: true
