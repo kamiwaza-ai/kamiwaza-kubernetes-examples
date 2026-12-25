@@ -4,7 +4,7 @@
 # Fault: the Pod requests 99 nvidia.com/gpu devices. No node has them, so
 # kube-scheduler reports Unschedulable with "Insufficient nvidia.com/gpu". The
 # ModelDeployment reports Ready=False, reason Unschedulable, phase NoFit.
-apiVersion: serving.kamiwaza.io/v1alpha1
+apiVersion: serving.kamiwaza.ai/v1alpha1
 kind: ModelDeployment
 metadata:
   name: failure-placement

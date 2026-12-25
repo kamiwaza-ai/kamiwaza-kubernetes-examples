@@ -97,7 +97,7 @@ kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n kamiwaza-exam
 
 # An extension's own transport condition, which is where a selected class that
 # cannot be satisfied surfaces.
-kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n kamiwaza-examples get extensions.extensions.kamiwaza.io,kamiwazaextensions.extensions.kamiwaza.io -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{range .status.conditions[?(@.type=="TransportReady")]}{.status}{"\t"}{.reason}{"\t"}{.message}{end}{"\n"}{end}'
+kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n kamiwaza-examples get extensions.extensions.kamiwaza.ai,kamiwazaextensions.extensions.kamiwaza.ai -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{range .status.conditions[?(@.type=="TransportReady")]}{.status}{"\t"}{.reason}{"\t"}{.message}{end}{"\n"}{end}'
 
 # The floor that keeps an arbitrary image off the internet. Its egress rules
 # should reach the approved proxy and nothing else.

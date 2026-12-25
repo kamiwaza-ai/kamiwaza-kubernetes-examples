@@ -167,8 +167,8 @@ kubectl version
 kubectl get storageclass "${KAMIWAZA_STORAGE_CLASS}"
 kubectl get crd certificates.cert-manager.io
 kubectl get clusterissuer "${KAMIWAZA_CLUSTER_ISSUER}"
-kubectl get crd modeldeployments.serving.kamiwaza.io \
-  kamiwazaextensions.extensions.kamiwaza.io --ignore-not-found
+kubectl get crd modeldeployments.serving.kamiwaza.ai \
+  kamiwazaextensions.extensions.kamiwaza.ai --ignore-not-found
 ```
 
 The last command must print nothing on a fresh cluster.
@@ -321,7 +321,7 @@ Keep this installation shell and maintain exclusive access through verification.
 A finished `helm install` does not mean the platform is Ready. The operator
 reconciles the platform asynchronously.
 
-This platform declares no model. `ModelDeployment` in `serving.kamiwaza.io` is
+This platform declares no model. `ModelDeployment` in `serving.kamiwaza.ai` is
 the only served-model surface, and Core writes it when a user deploys a model.
 The [model serving](../../models/declarative-serving/) scenario covers that lifecycle.
 

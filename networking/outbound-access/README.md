@@ -134,7 +134,7 @@ for kind in ConfigMap Extension; do
     jq -er '[.metadata.name,.metadata.uid] | @tsv' >"$app_record/$kind"
 done
 "${client[@]}" wait --for=condition=Ready \
-  extension.extensions.kamiwaza.io/outbound-client --timeout=10m
+  extension.extensions.kamiwaza.ai/outbound-client --timeout=10m
 set -euo pipefail
 umask 077
 application_target
@@ -153,7 +153,7 @@ The Job has a 240-second deadline. On failure inspect the original `job/egress-c
 ## Verification
 
 ```bash
-"${client[@]}" --request-timeout=15s get extension.extensions.kamiwaza.io outbound-client \
+"${client[@]}" --request-timeout=15s get extension.extensions.kamiwaza.ai outbound-client \
   -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.reason}{"\n"}{end}'
 "${client[@]}" --request-timeout=15s get networkpolicy kamiwaza-egress-boundary-extension
 read -r extension_name extension_uid <"$app_record/Extension"
@@ -211,8 +211,8 @@ remove_created() {
 if [[ -s $app_record/Extension ]]; then
   read -r name uid <"$app_record/Extension"
   test "$name" = outbound-client
-  remove_created "/apis/extensions.kamiwaza.io/v1alpha1/namespaces/$NS/extensions/$name" "$uid"
-  "${client[@]}" wait --for=delete "extension.extensions.kamiwaza.io/$name" --timeout=5m
+  remove_created "/apis/extensions.kamiwaza.ai/v1alpha1/namespaces/$NS/extensions/$name" "$uid"
+  "${client[@]}" wait --for=delete "extension.extensions.kamiwaza.ai/$name" --timeout=5m
 fi
 if [[ -s $app_record/ConfigMap ]]; then
   read -r name uid <"$app_record/ConfigMap"

@@ -15,7 +15,7 @@ Introduce one declarative fault at a time on an installed platform. Diagnose it 
 Start with the resource that reports the fault. Look for `ErrImagePull` or `Unschedulable` on the model.
 
 - `KamiwazaPlatform` (`platform.kamiwaza.ai/v1alpha1`) reports the `Ready`, `Progressing`, `Blocked`, `PrerequisitesReady`, and `UpgradePreflightReady` conditions, one `status.components[]` entry for each component with `state` and `reason`, and `status.capabilities[]`.
-- `ModelDeployment` (`serving.kamiwaza.io/v1alpha1`) reports a `Ready` condition and a derived `status.phase`: `Ready`, `Pending`, `Failed`, or `NoFit`. The `Ready` condition is the source of truth. The phase exists for Core, which waits on it (ADR-0064).
+- `ModelDeployment` (`serving.kamiwaza.ai/v1alpha1`) reports a `Ready` condition and a derived `status.phase`: `Ready`, `Pending`, `Failed`, or `NoFit`. The `Ready` condition is the source of truth. The phase exists for Core, which waits on it (ADR-0064).
 - Neither resource has a `retryClass` status field. A condition reason and its observed recovery tell you whether a fault is transient or terminal.
 
 ## Prerequisites
@@ -50,7 +50,7 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get kamiwazaplatform "${PLA
 
 ```bash
 # Model deployments only, with the Ready reason and the derived phase.
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get modeldeployments.serving.kamiwaza.io \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get modeldeployments.serving.kamiwaza.ai \
   -o custom-columns='NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,REASON:.status.conditions[?(@.type=="Ready")].reason,PHASE:.status.phase,GEN:.metadata.generation,OBSERVED:.status.observedGeneration'
 
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "$NS" get pods
@@ -138,7 +138,7 @@ After checking its UID, delete only `modeldeployment/failure-image-pull`.
 kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=30s -n "${NS}" create -f cases/unsatisfied-model-placement/failure.yaml -o jsonpath='{.metadata.uid}{"\n"}'
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" wait modeldeployments.serving.kamiwaza.io/failure-placement \
   --for=jsonpath='{.status.phase}'=NoFit --timeout=5m
-kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get modeldeployments.serving.kamiwaza.io failure-placement -o jsonpath='{.status.noFit}{"\n"}'
+kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get modeldeployments.serving.kamiwaza.ai failure-placement -o jsonpath='{.status.noFit}{"\n"}'
 kubectl --context "${EXPECTED_CONTEXT:?}" -n "${NS}" get pod -l serving.kamiwaza.ai/deployment-name=failure-placement \
   -o jsonpath='{range .items[*]}{.status.conditions[?(@.type=="PodScheduled")].message}{"\n"}{end}'
 ```

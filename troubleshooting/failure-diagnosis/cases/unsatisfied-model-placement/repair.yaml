@@ -3,7 +3,7 @@
 # place without a model download or an egress path.
 # Reference state after repair. Remove only gpuCount and requiredVendor
 # from the live fixture as described in the guide. Keep injected containers.
-apiVersion: serving.kamiwaza.io/v1alpha1
+apiVersion: serving.kamiwaza.ai/v1alpha1
 kind: ModelDeployment
 metadata:
   name: failure-placement

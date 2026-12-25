@@ -76,11 +76,11 @@ done
 
 installed() {
   local resources kind
-  resources=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s api-resources --api-group=extensions.kamiwaza.io -o name) || return 1
-  grep -Eq '^(kamiwaza)?extensions\.extensions\.kamiwaza\.io$' <<<"$resources" || return 1
+  resources=$(kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s api-resources --api-group=extensions.kamiwaza.ai -o name) || return 1
+  grep -Eq '^(kamiwaza)?extensions\.extensions\.kamiwaza\.ai$' <<<"$resources" || return 1
   for kind in extensions kamiwazaextensions; do
-    grep -Fxq "$kind.extensions.kamiwaza.io" <<<"$resources" || continue
-    kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NAMESPACE" get "$kind.extensions.kamiwaza.io" -l extensions.kamiwaza.io/name=kaizen \
+    grep -Fxq "$kind.extensions.kamiwaza.ai" <<<"$resources" || continue
+    kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "$NAMESPACE" get "$kind.extensions.kamiwaza.ai" -l extensions.kamiwaza.io/name=kaizen \
       -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' |
       awk -v kind="$kind" 'NF {print $1,kind}' || return 1
   done

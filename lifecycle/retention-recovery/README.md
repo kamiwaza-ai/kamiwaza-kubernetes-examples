@@ -246,7 +246,7 @@ test -s "$proof/owned"
 test -s "$proof/protected"
 comm -12 "$proof/owned" "$proof/protected" >"$proof/overlap"
 test ! -s "$proof/overlap"
-roots=kamiwazaextensions.extensions.kamiwaza.io,extensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io
+roots=kamiwazaextensions.extensions.kamiwaza.ai,extensions.extensions.kamiwaza.ai,modeldeployments.serving.kamiwaza.ai
 identities "$roots" >"$proof/roots"
 ```
 

@@ -1,4 +1,4 @@
-apiVersion: serving.kamiwaza.io/v1alpha1
+apiVersion: serving.kamiwaza.ai/v1alpha1
 kind: ModelDeployment
 metadata:
   name: smollm2

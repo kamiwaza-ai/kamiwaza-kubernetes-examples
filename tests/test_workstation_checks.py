@@ -526,7 +526,7 @@ kubectl() {
   case "$*" in
     *'get namespace fixture'*) echo "$SOURCE";;
     *'get namespace monitoring'*) echo monitor;;
-    *api-resources*) echo extensions.extensions.kamiwaza.io;;
+    *api-resources*) echo extensions.extensions.kamiwaza.ai;;
     *'get extensions.'*) echo sample;;
     *'get pods'*) echo '{"items":[{"metadata":{"labels":{"kamiwaza.io/extension":"sample","kamiwaza.io/component":"api-backend"}}}]}';;
     *'create -f -'*) if grep -q '^kind: PodMonitor' ;then echo second;else echo original;fi;;
@@ -562,7 +562,7 @@ kubectl() {
   case "$*" in
     'config current-context') echo approved;;
     *'get namespace '*) echo namespace;;
-    *api-resources*) echo extensions.extensions.kamiwaza.io;;
+    *api-resources*) echo extensions.extensions.kamiwaza.ai;;
     *'get extensions.'*) echo sample;;
     *'get pods'*) echo '{"items":[{"metadata":{"labels":{"kamiwaza.io/extension":"sample","kamiwaza.io/component":"api-backend"}}}]}';;
     *'get NetworkPolicy'*)
@@ -946,7 +946,7 @@ kubectl() {
 kubectl() {
   case "$*" in
     'config current-context') echo approved;;
-    *'api-resources'*) echo kamiwazaextensions.extensions.kamiwaza.io;;
+    *'api-resources'*) echo kamiwazaextensions.extensions.kamiwaza.ai;;
     *'get kamiwazaextensions.'*) printf 'a\\nb\\n';;
     *'get pods'*'api-backend'*)
       ext=$*; ext=${ext#*deployment-id=}
@@ -965,7 +965,7 @@ kubectl() {
 kubectl() {
   case "$*" in
     'config current-context') echo approved;;
-    *'api-resources'*) echo extensions.extensions.kamiwaza.io;;
+    *'api-resources'*) echo extensions.extensions.kamiwaza.ai;;
     *'get extensions.'*) return 1;;
     *' get '*) echo installed;;
     *) echo "unexpected mutation: $*" >&2; return 1;;
@@ -989,7 +989,7 @@ kubectl() {
   case "$*" in
     'config current-context') echo approved;;
     *'get namespace '*) echo namespace;;
-    *'api-resources'*) echo "$KIND.extensions.kamiwaza.io";;
+    *'api-resources'*) echo "$KIND.extensions.kamiwaza.ai";;
     *"get $KIND."*) echo shared;;
     *'get pods'*postgres*) echo 'unexpected database discovery' >&2; return 1;;
     *'get pods'*) echo "$API_PODS";;
@@ -1018,7 +1018,7 @@ kubectl() {
 kubectl() {
   case "$*" in
     'config current-context') echo approved;;
-    *api-resources*) echo extensions.extensions.kamiwaza.io; echo kamiwazaextensions.extensions.kamiwaza.io;;
+    *api-resources*) echo extensions.extensions.kamiwaza.ai; echo kamiwazaextensions.extensions.kamiwaza.ai;;
     *' get '*) echo same;;
     *) echo unexpected >&2; return 1;;
   esac
@@ -1036,7 +1036,7 @@ kubectl() {
             result = run(TOMO, """
 kubectl() {
   case "$*" in
-    *api-resources*) echo extensions.extensions.kamiwaza.io;;
+    *api-resources*) echo extensions.extensions.kamiwaza.ai;;
     'config current-context') echo approved;;
     *'get namespace '*) echo namespace;;
     *'get NetworkPolicy'*) echo '{"metadata":{"uid":"first","managedFields":[]}}';;

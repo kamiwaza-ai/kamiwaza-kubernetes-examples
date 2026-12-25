@@ -8,7 +8,7 @@ Observe how a served model is deployed in this release, and prove that the servi
 
 ## Contract
 
-`ModelDeployment` in `serving.kamiwaza.io/v1alpha1` is the only surface that deploys a served model. The `KamiwazaPlatform` CRD declares no model intent, so a platform never deploys a model by default.
+`ModelDeployment` in `serving.kamiwaza.ai/v1alpha1` is the only surface that deploys a served model. The `KamiwazaPlatform` CRD declares no model intent, so a platform never deploys a model by default.
 
 - One object is one deployment. `spec.deploymentId` is a UUID and is immutable. `spec.modelId` names the model.
 - A served model sets `spec.engineName` and `spec.carriedPodTemplate`. A hosted model sets `spec.external` instead.
@@ -45,7 +45,7 @@ The platform reports this work as component `modelServing` with reason `ModelSer
 ## Observe what is requested and what is serving
 
 ```bash
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get modeldeployments.serving.kamiwaza.io \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get modeldeployments.serving.kamiwaza.ai \
   -o custom-columns=NAME:.metadata.name,UID:.metadata.uid,DEPLOYMENT_ID:.spec.deploymentId,MODEL:.spec.modelId,ENGINE:.spec.engineName,STATE:.spec.state,PHASE:.status.phase,READY:.status.readyReplicas
 
 kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatform kamiwaza \
@@ -70,7 +70,7 @@ The platform applies hardening to the request itself, not to a copy:
 : "${MODEL_DEPLOYMENT:?Set the model name from the preceding list}"
 
 # Hardened Pod security context on the engine-authored template.
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get modeldeployments.serving.kamiwaza.io "${MODEL_DEPLOYMENT}" \
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get modeldeployments.serving.kamiwaza.ai "${MODEL_DEPLOYMENT}" \
   -o jsonpath='{.spec.carriedPodTemplate.spec.securityContext}{"\n"}'
 
 # Pull Secrets on the controller-owned ServiceAccount. Only names appear.

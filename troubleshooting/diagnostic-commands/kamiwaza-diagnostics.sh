@@ -168,7 +168,7 @@ done
 # ---------------------------------------------------------------
 section "Model deployments"
 # ---------------------------------------------------------------
-if ! MODELS=$(kubectl --request-timeout=15s -n "$NAMESPACE" get modeldeployments.serving.kamiwaza.io -o json |
+if ! MODELS=$(kubectl --request-timeout=15s -n "$NAMESPACE" get modeldeployments.serving.kamiwaza.ai -o json |
   jq -ec '.items | arrays'); then
   fail "cannot list ModelDeployments"
 elif [[ $MODELS == '[]' ]]; then

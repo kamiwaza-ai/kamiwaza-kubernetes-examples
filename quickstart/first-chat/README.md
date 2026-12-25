@@ -183,7 +183,7 @@ The subshell closes its forward. Delete the model only if you created it for thi
 ```bash
 jq -n --arg uid "${MODEL_UID:?Use only the recorded creation UID}" \
   '{apiVersion:"v1",kind:"DeleteOptions",preconditions:{uid:$uid}}' |
-  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s delete --raw '/apis/serving.kamiwaza.io/v1alpha1/namespaces/kamiwaza-examples/modeldeployments/smollm2' -f - >/dev/null
+  kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s delete --raw '/apis/serving.kamiwaza.ai/v1alpha1/namespaces/kamiwaza-examples/modeldeployments/smollm2' -f - >/dev/null
 ```
 
 If the cluster administrator changed the egress policy for this run, ask that
