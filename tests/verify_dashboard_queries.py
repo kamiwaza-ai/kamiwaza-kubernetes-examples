@@ -61,10 +61,15 @@ def main():
     requests = 'kaizen_member_request_total{namespace="lab",extension="sample",outcome="success"}'
     errors = requests.replace("success", "server_error")
     ready = 'kamiwaza_extension_condition{namespace="work",name="sample",type="Ready"}'
+    pool_available = 'kamiwaza_sandbox_pool_condition{namespace="lab",name="warm",type="Available",reason="Admitted"}'
+    pool_unavailable = pool_available.replace('"warm"', '"cold"').replace("Admitted", "Refused")
     healthy = 'up{namespace="lab",instance="a"}'
     failed = 'up{namespace="lab",instance="b"}'
     tests = [
         check(extensions["elements"], "ext-ready", {ready: "1+0x2", ready.replace("work", "lab"): "1+0x2"}, 1),
+        check(extensions["elements"], "sandboxes", {}, 0),
+        check(extensions["elements"], "sandboxes", {pool_available: "1+0x2", pool_unavailable: "0+0x2",
+                                                    pool_available.replace("lab", "other"): "1+0x2"}, 1),
         check(readiness, "ready", {}, None), check(readiness, "ready", {ready.replace("work", "lab"): "1+0x2"}, 1),
         check(events, "targets-down", {}, None), check(events, "targets-down", {healthy: "1+0x2"}, 0),
         check(events, "targets-down", {healthy: "1+0x2", failed: "0+0x2"}, 1),
