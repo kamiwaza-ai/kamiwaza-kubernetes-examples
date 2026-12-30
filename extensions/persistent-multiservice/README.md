@@ -8,7 +8,7 @@ Run a two-component extension. The `api` component depends on the `worker` compo
 
 ## Contract
 
-- `Extension` is `extensions.kamiwaza.io/v1alpha1`. It names the package digest, the state, one existing Secret, and pass-through configuration. It names no image, route, or Service.
+- `Extension` is `extensions.kamiwaza.ai/v1alpha1`. It names the package digest, the state, one existing Secret, and pass-through configuration. It names no image, route, or Service.
 - The component graph is in a content-addressed artifact: ConfigMap `extension-bundle-<first 12 hex of the digest>`, key `bundle.yaml`, format `extensions.kamiwaza.ai/bundle-v1alpha1`. The operator verifies the SHA-256 of `bundle.yaml` against `spec.package.digest` before it renders anything.
 - The operator renders one Deployment, Service, ServiceAccount, and NetworkPolicy per component. Object names are `<extension>-<component>-<10 hex>`. A component finds a sibling through the environment variable `KAMIWAZA_COMPONENT_HOST_<COMPONENT>`.
 - A `state` volume becomes a PVC with no owner reference. The PVC stays after the Extension is deleted.

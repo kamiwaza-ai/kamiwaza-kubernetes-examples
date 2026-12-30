@@ -4,7 +4,7 @@ resources:
   - ../base
 patches:
   - target:
-      group: serving.kamiwaza.io
+      group: serving.kamiwaza.ai
       version: v1alpha1
       kind: ModelDeployment
       name: smollm2

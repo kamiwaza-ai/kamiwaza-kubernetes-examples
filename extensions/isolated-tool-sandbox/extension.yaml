@@ -204,7 +204,7 @@ data:
 ---
 # Declared capacity. Under the ExtensionManaged provider the operator admits
 # it against image policy; the approved sandbox controller serves it.
-apiVersion: extensions.kamiwaza.io/v1alpha1
+apiVersion: extensions.kamiwaza.ai/v1alpha1
 kind: SandboxPool
 metadata:
   name: kamiwaza-sandbox
@@ -212,7 +212,7 @@ metadata:
 spec:
   workerImage: docker.io/library/python@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1
 ---
-apiVersion: extensions.kamiwaza.io/v1alpha1
+apiVersion: extensions.kamiwaza.ai/v1alpha1
 kind: Extension
 metadata:
   name: isolated-tool

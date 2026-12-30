@@ -75,7 +75,7 @@ timeout -k 5s "${DB_DEADLINE:?}" kubectl --context "$EXPECTED_CONTEXT" --request
   > "$baseline"/deletion-identity-db-before.txt
 test -s "$baseline"/deletion-core-db-before.txt
 test -s "$baseline"/deletion-identity-db-before.txt
-kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "${NS}" get kamiwazaextensions.extensions.kamiwaza.io,extensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io \
+kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "${NS}" get kamiwazaextensions.extensions.kamiwaza.ai,extensions.extensions.kamiwaza.ai,modeldeployments.serving.kamiwaza.ai \
   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid \
   > "$baseline"/deletion-roots-before.txt
 ```
@@ -102,7 +102,7 @@ The optional inventory read prints nothing if deletion has completed. Other API 
 ```bash
 retained "$OLD_UID" >"$baseline/deletion-retained-after.txt"
 diff "$baseline"/deletion-retained-before.txt "$baseline"/deletion-retained-after.txt
-kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "${NS}" get kamiwazaextensions.extensions.kamiwaza.io,extensions.extensions.kamiwaza.io,modeldeployments.serving.kamiwaza.io \
+kubectl --context "$EXPECTED_CONTEXT" --request-timeout=15s -n "${NS}" get kamiwazaextensions.extensions.kamiwaza.ai,extensions.extensions.kamiwaza.ai,modeldeployments.serving.kamiwaza.ai \
   -o custom-columns=KIND:.kind,NAME:.metadata.name,UID:.metadata.uid \
   > "$baseline"/deletion-roots-after.txt
 diff "$baseline"/deletion-roots-before.txt "$baseline"/deletion-roots-after.txt

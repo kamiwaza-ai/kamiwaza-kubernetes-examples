@@ -1,7 +1,7 @@
 # Fault: spec.state uses a value the served schema does not accept. The served
 # values are lowercase: running, paused, and stopped. The API server rejects
 # the object before it is stored, so no generation, status, or child exists.
-apiVersion: serving.kamiwaza.io/v1alpha1
+apiVersion: serving.kamiwaza.ai/v1alpha1
 kind: ModelDeployment
 metadata:
   name: failure-admission

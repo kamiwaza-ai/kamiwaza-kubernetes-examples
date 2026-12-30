@@ -10,7 +10,7 @@ Use a dedicated disposable quickstart namespace and manager under an exclusive c
 
 ## Contract
 
-- `Extension` is `extensions.kamiwaza.io/v1alpha1`. It names a pinned artifact by `spec.package.digest`. It does not declare its components.
+- `Extension` is `extensions.kamiwaza.ai/v1alpha1`. It names a pinned artifact by `spec.package.digest`. It does not declare its components.
 - The artifact is a component graph (`bundle.yaml`, format `extensions.kamiwaza.ai/bundle-v1alpha1`). It is delivered in the extension's namespace as ConfigMap `extension-bundle-<first 12 hex characters of the digest>`, key `bundle.yaml`.
 - The operator verifies the SHA-256 of the ConfigMap content against the digest before it renders anything. A different content never matches.
 - `spec.state` is `running`, `paused`, or `stopped`. `stopped` scales the workloads to zero and keeps every record, credential, and volume.
@@ -62,7 +62,7 @@ check_namespace() {
 }
 consumers() {
   check_namespace
-  "${ext[@]}" get extensions.extensions.kamiwaza.io -o json |
+  "${ext[@]}" get extensions.extensions.kamiwaza.ai -o json |
     jq -e --arg digest "$digest" --arg uid "$1" '
       [.items[] | select(.spec.package.digest==$digest) | .metadata.uid] == (if $uid=="" then [] else [$uid] end)' >/dev/null
 }
@@ -91,10 +91,10 @@ The extension is an independent aggregate root. Its controller alone owns extens
 ## Observe
 
 ```bash
-kubectl --context "$EXPECTED_CONTEXT" -n kamiwaza-examples get extensions.extensions.kamiwaza.io example-web \
+kubectl --context "$EXPECTED_CONTEXT" -n kamiwaza-examples get extensions.extensions.kamiwaza.ai example-web \
   -o jsonpath='{.status.resolvedDigest}{"\n"}{range .status.conditions[*]}{.type}{"\t"}{.status}{"\t"}{.reason}{"\n"}{end}'
 kubectl --context "$EXPECTED_CONTEXT" -n kamiwaza-examples wait --for=condition=Ready \
-  extensions.extensions.kamiwaza.io/example-web --timeout=10m
+  extensions.extensions.kamiwaza.ai/example-web --timeout=10m
 kubectl --context "$EXPECTED_CONTEXT" -n kamiwaza-examples get deployment,service,networkpolicy \
   -l kamiwaza.ai/extension=example-web
 kubectl --context "$EXPECTED_CONTEXT" -n kamiwaza-examples get extension example-web -o jsonpath='{.status.routes}{"\n"}'
@@ -139,7 +139,7 @@ remove_created() {
 }
 consumers "${EXT_UID:?}"
 platform_before=$("${ext[@]}" get kamiwazaplatform kamiwaza -o jsonpath='{.metadata.uid}:{.metadata.generation}')
-remove_created "$EXT_UID" /apis/extensions.kamiwaza.io/v1alpha1/namespaces/kamiwaza-examples/extensions/example-web
+remove_created "$EXT_UID" /apis/extensions.kamiwaza.ai/v1alpha1/namespaces/kamiwaza-examples/extensions/example-web
 kubectl --context "$EXPECTED_CONTEXT" -n kamiwaza-examples wait --for=delete extension/example-web --timeout=5m
 consumers ''
 remove_created "$CM_UID" "/api/v1/namespaces/kamiwaza-examples/configmaps/$CONFIGMAP"

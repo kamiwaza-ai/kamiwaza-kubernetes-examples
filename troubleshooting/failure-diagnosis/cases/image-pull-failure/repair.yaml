@@ -2,7 +2,7 @@
 # model-fetch image and sleeps. It gives the serving controller a real Pod to
 # place without a model download or an egress path.
 # Repair: the same object with the reviewed image digest.
-apiVersion: serving.kamiwaza.io/v1alpha1
+apiVersion: serving.kamiwaza.ai/v1alpha1
 kind: ModelDeployment
 metadata:
   name: failure-image-pull

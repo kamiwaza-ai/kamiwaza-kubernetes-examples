@@ -173,7 +173,7 @@ kubectl -n "${NS}" get networkpolicies
 ### Model deployments
 
 ```bash
-kubectl -n "${NS}" get modeldeployments.serving.kamiwaza.io \
+kubectl -n "${NS}" get modeldeployments.serving.kamiwaza.ai \
   -o custom-columns='NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,REASON:.status.conditions[?(@.type=="Ready")].reason,PHASE:.status.phase'
 kubectl -n "${NS}" get pods -l serving.kamiwaza.ai/deployment-name=<name>
 ```
@@ -185,10 +185,10 @@ kubectl -n "${NS}" get pods -l serving.kamiwaza.ai/deployment-name=<name>
 Extension workloads run in the namespace that the operator chart value `adminPolicy.extensions.runtimeNamespace` names. The chart default is `kamiwaza`. Set `EXT_NS` to that namespace before you run these commands.
 
 ```bash
-kubectl -n "${EXT_NS}" get extensions.extensions.kamiwaza.io \
+kubectl -n "${EXT_NS}" get extensions.extensions.kamiwaza.ai \
   -o custom-columns='NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,REASON:.status.conditions[?(@.type=="Ready")].reason'
 # Legacy kind; the API server prints a deprecation warning.
-kubectl -n "${EXT_NS}" get kamiwazaextensions.extensions.kamiwaza.io
+kubectl -n "${EXT_NS}" get kamiwazaextensions.extensions.kamiwaza.ai
 ```
 
 ### Storage

@@ -43,4 +43,4 @@ kubectl --request-timeout=15s -n "${namespace}" get "${resource}" "${platform}" 
   -o jsonpath='{range .status.components[*]}{.name}{"\t"}{.state}{"\t"}{.reason}{"\n"}{end}'
 
 echo "Model deployments"
-kubectl --request-timeout=15s -n "${namespace}" get modeldeployments.serving.kamiwaza.io
+kubectl --request-timeout=15s -n "${namespace}" get modeldeployments.serving.kamiwaza.ai

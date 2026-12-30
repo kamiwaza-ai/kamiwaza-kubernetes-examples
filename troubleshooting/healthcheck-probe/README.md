@@ -133,7 +133,7 @@ jq -e '.metadata | {uid,generation,ownerReferences}' "$probe_record/before" >"$p
 
 The Kamiwaza Platform Operator (`kamiwaza-platform-operator`, in `kamiwaza-system` by default) renders extension Deployments. It re-renders a Deployment that you edit directly, so change the owner instead. Extension workloads run in the namespace named by the administrator policy value `extensions.runtimeNamespace`.
 
-**Native `Extension` (`extensions.kamiwaza.io/v1alpha1`).** The probe comes from the pinned extension artifact, not from the custom resource. Each component in the artifact declares `health` with either `path` and `port` (HTTP) or `exec.command`, plus `initialDelaySeconds`, `periodSeconds`, `timeoutSeconds`, `failureThreshold`, and `startPeriod`. The operator renders one `health` block as the startup, liveness, and readiness probes. To fix the probe:
+**Native `Extension` (`extensions.kamiwaza.ai/v1alpha1`).** The probe comes from the pinned extension artifact, not from the custom resource. Each component in the artifact declares `health` with either `path` and `port` (HTTP) or `exec.command`, plus `initialDelaySeconds`, `periodSeconds`, `timeoutSeconds`, `failureThreshold`, and `startPeriod`. The operator renders one `health` block as the startup, liveness, and readiness probes. To fix the probe:
 
 1. Correct the component `health` in the extension artifact source.
 2. Follow [Change the bundle](../../extensions/native-extension/#change-the-bundle) to compute both pins in a private copy. Before any write, inventory the existing Secret bindings, sandbox pool and administrator digest approvals. Ask their owners to review the old and new digests and the rollback plan. This direct repair is **only** for packages with no bound Secret, sandbox or digest-specific administrator dependency. Stop for a coordinated change if one applies or policy is unknown. In particular, do not use this patch alone for `persistent-workflow` or `isolated-tool`. Their owners must plan the corresponding binding or approval change and its reversal before rollout.
@@ -146,7 +146,7 @@ k=(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=20s -n "${EXT_NS:
 test "$("${k[@]}" get namespace "$EXT_NS" -o jsonpath='{.metadata.uid}')" = "${EXT_NS_UID:?}"
 digest=$(sha256sum bundle.yaml | cut -d' ' -f1)
 test "sha256:$digest" = "${PACKAGE_APPROVAL:?}"
-"${k[@]}" get extensions.extensions.kamiwaza.io "${EXT_NAME:?}" -o json |
+"${k[@]}" get extensions.extensions.kamiwaza.ai "${EXT_NAME:?}" -o json |
   jq -e --arg uid "${EXT_UID:?}" --arg old "${OLD_DIGEST:?}" '
     select(.metadata.uid==$uid and .spec.package.digest==$old and .metadata.deletionTimestamp==null) |
     {secrets:.spec.secrets,sandbox:.spec.sandbox} | select(.secrets==null and .sandbox==null)'
@@ -165,7 +165,7 @@ change=$(jq -cn --arg rv "${rv:?}" --arg uid "${EXT_UID:?}" --arg old "${OLD_DIG
   [{op:"test",path:"/metadata/uid",value:$uid},{op:"test",path:"/metadata/resourceVersion",value:$rv},
    {op:"test",path:"/spec/package/digest",value:$old},
    {op:"replace",path:"/spec/package/digest",value:$new}]')
-patch_extension=(patch extensions.extensions.kamiwaza.io "${EXT_NAME:?}" --type=json -p "$change")
+patch_extension=(patch extensions.extensions.kamiwaza.ai "${EXT_NAME:?}" --type=json -p "$change")
 "${k[@]}" "${patch_extension[@]}" --dry-run=server -o yaml
 ```
 
@@ -197,13 +197,13 @@ done
 
 The operator verifies the digest before it renders. An artifact that does not hash to the declared digest is refused.
 
-**Legacy `KamiwazaExtension` (`extensions.kamiwaza.io/v1alpha1`).** This kind is deprecated and frozen (ADR-0020), and the API server prints a deprecation warning. The operator still reconciles it. Its probes come from `spec.services[].healthCheck`. Patch the custom resource:
+**Legacy `KamiwazaExtension` (`extensions.kamiwaza.ai/v1alpha1`).** This kind is deprecated and frozen (ADR-0020), and the API server prints a deprecation warning. The operator still reconciles it. Its probes come from `spec.services[].healthCheck`. Patch the custom resource:
 
 ```bash
 set -euo pipefail
 legacy=(kubectl --context "${EXPECTED_CONTEXT:?}" --request-timeout=20s -n "${EXT_NS:?}")
 test "$("${legacy[@]}" get namespace "$EXT_NS" -o jsonpath='{.metadata.uid}')" = "${EXT_NS_UID:?}"
-resource="kamiwazaextensions.extensions.kamiwaza.io/${EXT_NAME:?}"
+resource="kamiwazaextensions.extensions.kamiwaza.ai/${EXT_NAME:?}"
 installed=$("${legacy[@]}" get "$resource" -o json)
 jq -e --arg uid "${EXT_UID:?}" 'select(.metadata.uid==$uid) | .spec.services | to_entries[] | {index:.key,name:.value.name}' <<<"$installed"
 ```

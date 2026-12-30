@@ -98,13 +98,13 @@ kube-state-metrics:
       - apiGroups: [platform.kamiwaza.ai]
         resources: [kamiwazaplatforms]
         verbs: [list, watch]
-      - apiGroups: [serving.kamiwaza.io]
+      - apiGroups: [serving.kamiwaza.ai]
         resources: [modeldeployments]
         verbs: [list, watch]
       # Catalog KamiwazaExtension resources carry the application's generated
       # credentials in spec.secrets.data. Listing them would put those values
       # in the exporter's cache, so that kind is deliberately not exported.
-      - apiGroups: [extensions.kamiwaza.io]
+      - apiGroups: [extensions.kamiwaza.ai]
         resources: [extensions, sandboxpools]
         verbs: [list, watch]
   customResourceState:
@@ -162,7 +162,7 @@ kube-state-metrics:
                       current_version: [status, currentVersion]
                       operator_version: [status, operatorVersion]
           - groupVersionKind:
-              group: serving.kamiwaza.io
+              group: serving.kamiwaza.ai
               version: v1alpha1
               kind: ModelDeployment
             metricNamePrefix: kamiwaza_model_deployment
@@ -195,7 +195,7 @@ kube-state-metrics:
                     path: [status, desiredReplicas]
                     nilIsZero: true
           - groupVersionKind:
-              group: extensions.kamiwaza.io
+              group: extensions.kamiwaza.ai
               version: v1alpha1
               kind: Extension
             metricNamePrefix: kamiwaza_extension
@@ -224,7 +224,7 @@ kube-state-metrics:
                       product: [metadata, labels, extensions.kamiwaza.io/name]
                       version: [metadata, labels, extensions.kamiwaza.io/version]
           - groupVersionKind:
-              group: extensions.kamiwaza.io
+              group: extensions.kamiwaza.ai
               version: v1alpha1
               kind: SandboxPool
             metricNamePrefix: kamiwaza_sandbox_pool

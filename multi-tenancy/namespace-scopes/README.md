@@ -91,7 +91,7 @@ check no patch deployments.apps -n "$OUTSIDE_NS"
 
 Compare the reported namespace, watch mode and policy revision with the approved values. Require a current `Ready=True` condition. An API error does not prove denial.
 
-Run `check yes watch modeldeployments.serving.kamiwaza.io -n "$OUTSIDE_NS"` only for all-namespace watch. For either bounded mode, run the same check with `no`. Repeat the checks after you restore the original scope.
+Run `check yes watch modeldeployments.serving.kamiwaza.ai -n "$OUTSIDE_NS"` only for all-namespace watch. For either bounded mode, run the same check with `no`. Repeat the checks after you restore the original scope.
 
 ## Invariants
 

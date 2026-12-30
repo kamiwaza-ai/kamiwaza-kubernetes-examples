@@ -36,11 +36,11 @@ while read -r kind name uid extra; do
   Extension | ConfigMap | SandboxPool)
     case "$namespace/$kind/$name" in
     kw-tool-sandbox/Extension/isolated-tool | kw-persistent-extension/Extension/persistent-workflow)
-      group=apis/extensions.kamiwaza.io/v1alpha1
+      group=apis/extensions.kamiwaza.ai/v1alpha1
       resource=extensions
       ;;
     kw-tool-sandbox/SandboxPool/kamiwaza-sandbox)
-      group=apis/extensions.kamiwaza.io/v1alpha1
+      group=apis/extensions.kamiwaza.ai/v1alpha1
       resource=sandboxpools
       ;;
     "$namespace/ConfigMap/extension-bundle-${digest:7:12}")
@@ -88,7 +88,7 @@ while read -r kind name uid extra; do
     exit 1
   fi
   if [[ $kind == ConfigMap || $kind == SandboxPool ]]; then
-    "${client[@]}" --request-timeout=15s -n "$namespace" get extensions.extensions.kamiwaza.io -o json |
+    "${client[@]}" --request-timeout=15s -n "$namespace" get extensions.extensions.kamiwaza.ai -o json |
       jq -e '.items | arrays | length==0' >/dev/null
   fi
   # Foreground keeps a Job until its Pods are gone, so no check Pod outlives its policies.

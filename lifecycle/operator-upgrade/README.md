@@ -80,11 +80,11 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system get deploy
 kubectl --context "${EXPECTED_CONTEXT:?}" get crd \
   kamiwazaplatforms.platform.kamiwaza.ai \
   platformscaletargets.platform.kamiwaza.ai \
-  extensions.extensions.kamiwaza.io \
-  extensionscaletargets.extensions.kamiwaza.io \
-  sandboxpools.extensions.kamiwaza.io \
-  kamiwazaextensions.extensions.kamiwaza.io \
-  modeldeployments.serving.kamiwaza.io \
+  extensions.extensions.kamiwaza.ai \
+  extensionscaletargets.extensions.kamiwaza.ai \
+  sandboxpools.extensions.kamiwaza.ai \
+  kamiwazaextensions.extensions.kamiwaza.ai \
+  modeldeployments.serving.kamiwaza.ai \
   -o custom-columns=NAME:.metadata.name,STORED_VERSIONS:.status.storedVersions
 kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai kamiwaza \
   -o custom-columns=DESIRED:.status.desiredVersion,CURRENT:.status.currentVersion,OPERATOR:.status.operatorVersion,POLICY:.status.adminPolicyRevision
@@ -183,8 +183,8 @@ kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples-system logs \
   --since=10m
 kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get kamiwazaplatforms.platform.kamiwaza.ai \
   -o 'custom-columns=NAME:.metadata.name,OPERATOR:.status.operatorVersion,POLICY:.status.adminPolicyRevision,READY:.status.conditions[?(@.type=="Ready")].status'
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get extensions.extensions.kamiwaza.io,kamiwazaextensions.extensions.kamiwaza.io
-kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get modeldeployments.serving.kamiwaza.io
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get extensions.extensions.kamiwaza.ai,kamiwazaextensions.extensions.kamiwaza.ai
+kubectl --context "${EXPECTED_CONTEXT:?}" -n kamiwaza-examples get modeldeployments.serving.kamiwaza.ai
 ```
 
 Require one manager Deployment, the expected digest-pinned image, healthy

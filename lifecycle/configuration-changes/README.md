@@ -108,7 +108,7 @@ For permanent removal, use the same [guarded procedure](../deletion/) through th
 ## Extensions
 
 Extensions have their own lifecycle. An `Extension`
-(`extensions.kamiwaza.io/v1alpha1`) is a tenant object, not part of a Helm
+(`extensions.kamiwaza.ai/v1alpha1`) is a tenant object, not part of a Helm
 release. Change the `Extension` and its package ConfigMap. The operator
 renders the workloads again. See
 [independent extension lifecycle](../../extensions/native-extension/).

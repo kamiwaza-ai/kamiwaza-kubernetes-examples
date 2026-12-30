@@ -2,7 +2,7 @@
 # namespace. The serving controller reports Ready=False with reason
 # ProviderCredentialPending and phase Pending. Creating the Secret repairs it;
 # the ModelDeployment itself does not change.
-apiVersion: serving.kamiwaza.io/v1alpha1
+apiVersion: serving.kamiwaza.ai/v1alpha1
 kind: ModelDeployment
 metadata:
   name: failure-missing-secret
