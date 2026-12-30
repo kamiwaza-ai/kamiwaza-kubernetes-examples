@@ -559,8 +559,8 @@
         "kind": "Panel",
         "spec": {
           "id": 5,
-          "title": "Warm sandboxes",
-          "description": "Ready sandboxes across SandboxPools",
+          "title": "Available sandbox pools",
+          "description": "SandboxPools whose Available condition is True",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -577,7 +577,7 @@
                         "name": "${datasource}"
                       },
                       "spec": {
-                        "expr": "sum(kamiwaza_sandbox_pool_ready_replicas{namespace=\"$namespace\"}) or vector(0)",
+                        "expr": "count(kamiwaza_sandbox_pool_condition{namespace=\"$namespace\",type=\"Available\"} == 1) or vector(0)",
                         "legendFormat": "",
                         "instant": true,
                         "range": false
